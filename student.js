@@ -296,11 +296,21 @@
       prototypeExamDraft: migrating && saved?.activeExam ? { exam: saved.activeExam, answers: saved.examDraft ?? [] } : saved?.prototypeExamDraft ?? null,
       prototypeAchievements: migrating ? {} : saved?.prototypeAchievements ?? {},
       achievements: {},
+      campusLog: {},
       social: plainObject(saved?.social) ? saved.social : null,
       position: Number.isFinite(saved?.position?.x) && Number.isFinite(saved?.position?.y)
         && ['up', 'down', 'left', 'right'].includes(saved.position.dir) ? saved.position : null,
       examDraft: [],
     };
+    for (const [day, record] of Object.entries(saved?.campusLog || {})) {
+      if (!plainObject(record) || !/^\d+$/.test(day) || +day >= EXAM_DAY || +day > savedDay) continue;
+      state.campusLog[day] = {
+        meal: record.meal === true, study: record.study === true, photo: record.photo === true,
+        stamp: record.stamp === true,
+        choice: ['help', 'focus'].includes(record.choice) ? record.choice : null,
+        call: typeof record.call === 'string' ? record.call : '',
+      };
+    }
     let attendanceCursor = 0;
     const isEnrolled = session => state.enrollment.includes(session.courseId);
     const daySessions = dayIndex => (sessionsByDay[dayIndex] ?? []).filter(isEnrolled);
@@ -324,6 +334,26 @@
       for (const [key, value] of Object.entries(changes)) {
         state.life[key] = clamp(state.life[key] + value, 0, key === 'allowance' ? Infinity : 100);
       }
+    }
+
+    function journal() {
+      const day = dayOf(state.absoluteMinute);
+      return day < EXAM_DAY ? (state.campusLog[day] ??= {}) : {};
+    }
+
+    function answerRollCall() {
+      if (!state.activeClass || journal().call === state.activeClass.id) return;
+      journal().call = state.activeClass.id;
+      save();
+    }
+
+    function chooseMoment(choice) {
+      if (!state.activeClass || journal().choice || !['help', 'focus'].includes(choice)) return fail('今天的课堂插曲已经结束。');
+      if (choice === 'help' && state.life.energy < 2) return fail('精力不足，先照顾好自己。');
+      journal().choice = choice;
+      adjust(choice === 'help' ? { energy: -2, mood: 4 } : { stress: -3 });
+      save();
+      return succeed(choice === 'help' ? '和同桌一起完成了记录。心情 +4，精力 −2。' : '理清了自己的思路。压力 −3。');
     }
 
     function unlock(id, title) {
@@ -570,6 +600,7 @@
       state.mastery[courseId] = round(clamp(state.mastery[courseId] + (tired ? 0.9 : 1.8)));
       adjust({ energy: -9, stress: 2 });
       advance(state.absoluteMinute + 30);
+      journal().study = true;
       unlock('first-study', '第一次课外自习');
       save();
       return succeed(tired ? '自习结束。精力不足，掌握度收益降低。' : '自习结束，科目掌握度提高。', { advanceTo: state.absoluteMinute });
@@ -593,7 +624,10 @@
       if (state.life.allowance < price) return fail('生活费不足。');
       adjust({ allowance: -price, hunger, energy, health, mood });
       advance(state.absoluteMinute + minutes);
-      if (kind === 'meal') unlock('first-meal', '尝过校园食堂');
+      if (kind === 'meal') {
+        journal().meal = true;
+        unlock('first-meal', '尝过校园食堂');
+      }
       save();
       return succeed(`吃了${name}，花费 ${price} 元。`, { advanceTo: state.absoluteMinute });
     }
@@ -608,10 +642,14 @@
       return succeed(`买了一份日用品，花费 ${supplies.price} 元。`, { advanceTo: state.absoluteMinute });
     }
 
-    function sleep() {
+    function sleep(earnedStamp = false) {
       const busy = checkFreeTime();
       if (busy) return busy;
-      const dayIndex = dayOf(state.absoluteMinute) + 1;
+      const dayIndex = dayOf(state.absoluteMinute) + Number(state.absoluteMinute % DAY >= FIRST_MINUTE);
+      if (earnedStamp && dayIndex > dayOf(state.absoluteMinute) && dayIndex <= EXAM_DAY) {
+        journal().stamp = true;
+        unlock('campus-day', '第一枚校园日章');
+      }
       advance(dayIndex * DAY + FIRST_MINUTE, true);
       adjust({ energy: 90, hunger: 18, health: 5, mood: 8, stress: -20 });
       save();
@@ -723,6 +761,7 @@
       startClass, takeClassSegment: (mode, courseId) => progressClass(mode, courseId, false),
       finishClass: (mode, courseId) => progressClass(mode, courseId, true),
       startExam, submitExam, doHomework, study, spendTime, eat, buySupplies, sleep,
+      answerRollCall, chooseMoment,
     };
   }
 

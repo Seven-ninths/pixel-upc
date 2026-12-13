@@ -5,6 +5,27 @@
   const view = window.PixelView;
   const byId = id => document.getElementById(id);
   const scene = byId('scene');
+  const canvas3d = byId('scene3d');
+  const settings = byId('view-options');
+  document.addEventListener('toggle', event => {
+    if (event.target instanceof HTMLDialogElement && event.target.open && three) spatial.mute();
+  }, true);
+  const modeButton = byId('mode-toggle');
+  const status = byId('status');
+  let statusTimer;
+  function announce(message, timeout = 5500) {
+    clearTimeout(statusTimer);
+    status.textContent = message;
+    if (message) statusTimer = setTimeout(() => { status.textContent = ''; }, timeout);
+  }
+  const curtain = byId('loading3d');
+  let spatial = null;
+  let three = false;
+  let loading = false;
+  let pending = null;
+  let conversation = null;
+  const readPref = key => { try { return localStorage.getItem('upc-' + key); } catch { return null; } };
+  const writePref = (key, value) => { try { localStorage.setItem('upc-' + key, value); } catch {} };
   const map = byId('full-map');
   const mapDialog = byId('map-dialog');
   const zoomIn = byId('zoom-in');
@@ -35,6 +56,18 @@
     const location = world.labels.find(label => label.name === details.name);
     return location ? [{ ...location, ...details }] : [];
   });
+  const venueInfo = {
+    '南教楼': '在这里上高等数学。打开学生手册查看本周的上课时间，到教学楼前可以进入教室、挑选座位并参加课堂活动。',
+    '工科楼A': '这里是游戏里程序设计基础的上课地点。到楼前查看本日的课程安排，学期末也要留意考试时间。',
+    '19号学生公寓': '学生模式中的住处。晚上回到这里休息，睡到第二天可以恢复精力，也可以看看室友的消息。',
+    '唐岛湾餐厅': '课后可以在这里吃正餐、买零食或补充日用品。记得查看生活费和饥饿程度。',
+    '荟萃苑餐厅': '位于生活区的用餐地点。学生模式中可以在此用餐、购买日用品，或和同学相约吃饭。',
+    '玉兰苑餐厅': '学生模式中的用餐地点。两节课之间可以来这里吃一顿饭，也可以只买一份零食。',
+    '学苑餐厅': '学生模式中的用餐地点。购买正餐、零食和生活用品的花费会记入本学期的生活开销。',
+  };
+  const landmarkNames = new Set(landmarks.map(landmark => landmark.name));
+  const venues = new Set(['19号学生公寓', '玉兰苑餐厅', '学苑餐厅', ...window.PixelStudentGame.courses.map(item => item.landmark)]);
+  const mapDestinations = [...landmarks, ...world.labels.filter(label => (label.entrance || venues.has(label.name)) && !landmarkNames.has(label.name))];
   const areas = [
     ['南门', '滨海入口'], ['荟萃广场', '生活区'], ['体育馆', '文体区'],
     ['子元广场', '教学区'], ['讲堂群', '教学区'], ['图书馆东馆', '东馆一带'],
@@ -42,7 +75,7 @@
     const label = world.labels.find(item => item.name === name);
     return label ? [{ ...label, area }] : [];
   });
-  for (const landmark of landmarks) landmarkSelect.add(new Option(landmark.name, landmark.name));
+  for (const destination of mapDestinations) landmarkSelect.add(new Option(destination.name, destination.name));
 
   function contains(points, x, y) {
     let inside = false;
@@ -127,14 +160,82 @@
   const landmarkTargets = landmarks.map(makeLandmarkTarget);
   const studentTargets = new Map();
   const seasonNames = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
-  const modalOpen = () => mapDialog.open || chatDialog.open || photoDialog.open || helpDialog.open || studentUi?.open;
+  const modalOpen = () => loading || settings.open || mapDialog.open || chatDialog.open || photoDialog.open || helpDialog.open || studentUi?.open;
+
+  function switchView(enabled, remember = true) {
+    clearInput();
+    three = enabled;
+    loading = false;
+    curtain.hidden = true;
+    document.body.classList.toggle('is-3d', three);
+    canvas3d.hidden = !three;
+    byId('world-labels').hidden = !three;
+    byId('camera-actions').hidden = !three;
+    scene.hidden = three;
+    modeButton.textContent = three ? '切换 2D' : '进入 3D';
+    byId('walk-fast').hidden = !three;
+    if (!three) {
+      delete player.bearing;
+      spatial?.suspend();
+    } else {
+      spatial.reset(player);
+      if (travel) {
+        travel.route = spatial.correctRoute([{x:player.x,y:player.y}, ...travel.route.slice(travel.next)]);
+        travel.next = 0;
+      }
+      spatial.sound(byId('audio3d').checked);
+    }
+    activities.setSpatial(three);
+    if (remember) writePref('view', three ? '3d' : '2d');
+    lastFrame = undefined;
+    resize();
+    updateCampusHud();
+  }
+
+  function failed3D(error) {
+    console.warn('3D 校园未能显示', error);
+    spatial?.dispose();
+    pending = spatial = null;
+    switchView(false, false);
+    announce(error.message + '。已切换 2D，可点「进入 3D」重试。', 11000);
+  }
+
+  async function enter3D(remember = true) {
+    if (three || loading) return;
+    loading = true;
+    clearInput();
+    curtain.hidden = false;
+    announce('');
+    const progress = (value, task) => {
+      byId('load-meter').value = value;
+      byId('load-state').textContent = task;
+    };
+    progress(6, '正在准备三维校园…');
+    try {
+      if (!window.PixelScene3D) throw Error('三维漫游文件不完整，请全部解压游戏');
+      pending ??= window.PixelScene3D.create({
+        canvas: canvas3d, world, progress, blocked, destinations: mapDestinations,
+        selectStudent(person) { if (three && !modalOpen()) talk(person); },
+        lost() { if (three) failed3D(Error('显卡连接中断')); },
+      });
+      spatial = await pending;
+      if (!loading) return;
+      spatial.quality(byId('quality').value);
+      switchView(true, remember);
+    } catch (error) {
+      pending = null;
+      if (loading) failed3D(error);
+    }
+  }
 
   function visitSouthGate() {
+    announce('');
     stopTravel();
     arrival = null;
     nearby = null;
     showLandmark(null);
     Object.assign(player, world.spawn, { dir: 'up', moving: false });
+    if (three) { delete player.bearing; spatial.reset(player); }
     activities.resetPosition?.(player);
     sceneDirty = true;
     updateLocation();
@@ -151,7 +252,8 @@
       }
     }
     const nearestLandmark = findLandmark(player);
-    const name = nearestLandmark?.name || closest?.name || '唐岛湾校区';
+    const venue = findTarget(player, studentTargets.values());
+    const name = venue?.name || nearestLandmark?.name || closest?.name || '唐岛湾校区';
     if (name !== locationName.textContent) locationName.textContent = name;
     if (openedLandmark) {
       byId('landmark-student-action').hidden = !studentUi?.availableAt(openedLandmark.name) || !studentIsNear(openedLandmark.name);
@@ -198,6 +300,46 @@
     return Boolean(target && proximity(player, target) < 1);
   }
 
+  function questPoint() {
+    const task = studentUi?.objective;
+    if (!task) return null;
+    const target = studentTargets.get(task.place) || landmarkTargets.find(item => item.landmark.name === task.place);
+    return target?.approach || target?.landmark || null;
+  }
+
+  function trackMission() {
+    if (modalOpen() || !studentUi?.active) return;
+    if (travel && travel.target.name === studentUi.objective?.place && !studentIsNear(travel.target.name)) return;
+    stopTravel();
+    showLandmark(null);
+    studentUi.track();
+  }
+
+  let missionText = '';
+  function refreshMission() {
+    const plan = studentUi?.mission;
+    const task = plan?.current;
+    const hud = byId('quest-hud');
+    hud.hidden = !task;
+    document.body.classList.toggle('has-quest', !!task);
+    if (!task) return;
+    const onRoute = travel?.target.name === task.place;
+    const near = studentIsNear(task.place);
+    const point = questPoint();
+    const gap = point ? Math.ceil(Math.hypot(player.x - point.x, player.y - point.y) / world.geo.unitsPerMeter) : 0;
+    const heading = '主线 ' + plan.count + '/' + plan.tasks.length + '   ·   ' + task.time + '   ·   ' + task.place;
+    const action = near ? (task.type === 'photo' ? '拍照 P' : '进入 E') : onRoute ? '导航中' : '前往 Q';
+    const hint = !near && !onRoute && gap ? action + ' · ' + gap + ' m' : action;
+    const key = heading + task.title + hint;
+    if (key !== missionText) {
+      byId('quest-chapter').textContent = heading;
+      byId('quest-task').textContent = task.title;
+      byId('quest-go').textContent = hint;
+      byId('quest-go').disabled = onRoute && !near;
+      missionText = key;
+    }
+  }
+
   function studentPlace() {
     return findTarget(player, studentTargets.values())?.name || findLandmark(player)?.name || '';
   }
@@ -205,7 +347,7 @@
   function arriveAt(landmark) {
     arrival = { x: player.x, y: player.y, landmark };
     nearby = landmark;
-    activities.visit(landmark.name);
+    if (landmark.summary) activities.visit(landmark.name);
     locationName.textContent = landmark.name;
   }
 
@@ -225,10 +367,10 @@
     landmarkCard.hidden = !landmark;
     if (!landmark) return;
     byId('landmark-student-action').hidden = !studentUi?.availableAt(landmark.name) || !studentIsNear(landmark.name);
-    activities.visit(landmark.name);
+    if (landmark.summary) activities.visit(landmark.name);
     byId('landmark-name').textContent = landmark.name;
-    byId('landmark-summary').textContent = landmark.summary;
-    byId('landmark-sources').replaceChildren(...linksFor(landmark.sources));
+    byId('landmark-summary').textContent = landmark.summary || venueInfo[landmark.name];
+    byId('landmark-sources').replaceChildren(...linksFor(landmark.sources || []));
     const details = (landmark.details || []).map(detail => {
       const paragraph = document.createElement('p');
       paragraph.textContent = detail;
@@ -245,6 +387,13 @@
     const showIllustration = () => {
       if (openedLandmark !== landmark) return;
       image.onerror = null;
+      if (three && spatial) {
+        image.alt = landmark.name + '附近的三维校园场景';
+        image.src = spatial.capture().toDataURL('image/jpeg', .86);
+        credit.href = 'https://www.720yun.com/vr/f83jzgyOea6';
+        credit.textContent = '三维场景截图 · 模型影像参考全景石大';
+        return;
+      }
       image.alt = landmark.name + '的校区地图局部示意';
       image.src = view.landmarkIllustration(world, landmark, activities.season);
       credit.href = 'https://www.openstreetmap.org/copyright';
@@ -282,6 +431,53 @@
     byId('walk-bar').hidden = true;
   }
 
+  function remainingMeters() {
+    let distance = 0, last = player;
+    for (let i = travel.next; i < travel.route.length; i++) {
+      const point = travel.route[i];
+      distance += Math.hypot(point.x - last.x, point.y - last.y);
+      last = point;
+    }
+    return distance / world.geo.unitsPerMeter;
+  }
+
+  // Keep navigation, its time estimate and fast-forward on the same metres/second scale.
+  const paces = {
+    slow:   { walk: 2.4, run: 5, auto: 4, bike: 7, sprint: 10 },
+    normal: { walk: 5, run: 9, auto: 8, bike: 12, sprint: 16 },
+    fast:   { walk: 8, run: 14, auto: 13, bike: 18, sprint: 23 },
+  };
+  const paceSelect = byId('pace3d');
+  const savedPace = readPref('pace3d');
+  paceSelect.value = Object.hasOwn(paces, savedPace) ? savedPace : 'normal';
+  let speeds = paces[paceSelect.value];
+  paceSelect.addEventListener('change', () => {
+    speeds = paces[paceSelect.value];
+    writePref('pace3d', paceSelect.value);
+  });
+  function commuteSpeed() { return bikeActive ? speeds.bike : speeds.auto; }
+
+  byId('walk-fast').addEventListener('click', () => {
+    if (!three || !travel || modalOpen()) return;
+    const meters = remainingMeters();
+    const destination = travel.target;
+    const seconds = meters / commuteSpeed();
+    const start = { ...player };
+    const walked = [];
+    followRoute(seconds + 0.01, walked);
+    const actual = walked.reduce((result, p, i) => {
+      const last = i ? walked[i - 1] : start;
+      return result + Math.hypot(p.x - last.x, p.y - last.y);
+    }, 0);
+    life.update(0, life.absoluteMinutes + actual / world.geo.unitsPerMeter / commuteSpeed() / 20);
+    studentUi.tick();
+    activities.resetPosition(player);
+    spatial.reset(player, destination);
+    sceneDirty = true;
+    updateLocation();
+    updateCampusHud();
+  });
+
   function startTravel() {
     const target = selectedDestination();
     const message = byId('map-route-message');
@@ -297,8 +493,8 @@
   function travelTo(target) {
     const route = roadNavigator().route(player, target);
     if (!route?.length) return false;
-    byId('status').textContent = '';
-    travel = { target, route, next: 0 };
+    announce('');
+    travel = { target, route: three ? spatial.correctRoute(route) : route, next: 0 };
     arrival = null;
     nearby = null;
     showLandmark(null);
@@ -321,6 +517,7 @@
     arrival = null;
     nearby = null;
     Object.assign(player, destination, { dir: 'up', moving: false });
+    if (three) spatial.reset(player, studentTargets.get(name)?.landmark);
     activities.resetPosition?.(player);
     sceneDirty = true;
     updateLocation();
@@ -329,11 +526,12 @@
   function restoreStudentPosition(position) {
     if (!position || blocked(position.x, position.y)) return;
     Object.assign(player, position, { moving: false });
+    if (three) spatial.reset(player);
     activities.resetPosition?.(player);
   }
 
   function selectedDestination() {
-    return landmarks.find(landmark => landmark.name === landmarkSelect.value) || selectedPoint;
+    return mapDestinations.find(destination => destination.name === landmarkSelect.value) || selectedPoint;
   }
 
   function teleport() {
@@ -347,6 +545,7 @@
     stopTravel();
     clearInput();
     Object.assign(player, destination, { dir: 'up', moving: false });
+    if (three) spatial.reset(player, target);
     activities.resetPosition?.(player);
     mapDialog.close();
     showLandmark(null);
@@ -355,7 +554,7 @@
     if (target.summary) arriveAt(target);
     else updateLocation();
     sceneDirty = true;
-    byId('status').textContent = '已到达' + (target.summary ? target.name + '附近。' : '所选地点附近。');
+    announce('已到达' + (target.summary || target.entrance || venues.has(target.name) ? target.name + '附近。' : '所选地点附近。'));
   }
 
   function routeLine() {
@@ -435,8 +634,11 @@
   function redrawMap() {
     if (!mapDialog.open) return;
     fitBackingStore(map);
+    const selected = selectedDestination();
+    const entrance = selected?.entrance ? studentTargets.get(selected.name)?.approach : null;
     mapProjection = view.drawMap(map, world, player, mapCamera, {
-      landmarks, selected: landmarkSelect.value, selectedPoint, route: routeLine(), season: activities.season,
+      landmarks: mapDestinations, selected: landmarkSelect.value, selectedPoint, entrance,
+      route: routeLine(), season: activities.season,
     });
     zoomOut.disabled = mapCamera.zoom <= mapHome.zoom;
     zoomIn.disabled = mapCamera.zoom >= zoomMaximum;
@@ -473,7 +675,8 @@
     landmarkSelect.value = name;
     walkStart.disabled = !name;
     mapTeleport.disabled = !name;
-    byId('map-route-message').textContent = '';
+    const destination = selectedDestination();
+    byId('map-route-message').textContent = destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
     redrawMap();
   }
 
@@ -481,7 +684,7 @@
     const point = canvasPoint(position);
     let nearest;
     let distance = 28 * map.width / map.clientWidth;
-    for (const landmark of landmarks) {
+    for (const landmark of mapDestinations) {
       const separation = Math.hypot(
         landmark.x * mapProjection.scale + mapProjection.x - point.x,
         landmark.y * mapProjection.scale + mapProjection.y - point.y,
@@ -610,13 +813,14 @@
   }
 
   function interactionTarget() {
-    const student = closestTo(player, life.students, 12.5);
-    const cat = closestTo(player, activities.cats, 8);
-    const sign = findLandmark(player);
+    const student = closestTo(player, life.students, three ? 3.25 : 12.5);
+    const cat = closestTo(player, activities.cats, three ? 2.7 : 8);
+    const location = findTarget(player, studentTargets.values());
+    const sign = findLandmark(player) || (!studentUi?.active && location && venueInfo[location.name] ? location : null);
     const gate = landmarks.find(landmark => landmark.name === '南门');
     const gateCheck = activities.progress.find(item => item.id === 'gate');
     const atGate = gate && gateCheck && !gateCheck.done && Math.hypot(gate.x - player.x, gate.y - player.y) < 25;
-    const venue = studentUi?.active ? findTarget(player, studentTargets.values()) : null;
+    const venue = studentUi?.active ? location : null;
     return { student, cat, sign, gate: atGate, venue };
   }
 
@@ -650,6 +854,9 @@
   }
 
   function talk(student) {
+    if (modalOpen()) return;
+    conversation = student;
+    sceneDirty = true;
     studentUi?.observe(student);
     const exchange = studentUi?.talk(student);
     if (exchange && !modalOpen()) {
@@ -681,6 +888,11 @@
   function interact() {
     if (modalOpen()) return;
     const target = interactionTarget();
+    const task = studentUi?.objective;
+    if (task && task.type !== 'photo' && studentIsNear(task.place)) {
+      trackMission();
+      return;
+    }
     if (target.gate || (target.cat && !target.cat.found)) {
       const result = activities.interact(player);
       if (result) {
@@ -688,12 +900,16 @@
         return;
       }
     }
+    if (three && target.student && !target.venue && Math.hypot(target.student.x-player.x,target.student.y-player.y)<1.6) {
+      talk(target.student);
+      return;
+    }
     if (target.venue) {
       if (target.sign?.name === target.venue.name && openedLandmark?.name !== target.venue.name) {
         stopTravel();
         clearInput();
         showLandmark(target.sign);
-        byId('status').textContent = '点右侧「校园活动」，也可以再按 E 进入。';
+        announce('点右侧「校园活动」，也可以再按 E 进入。');
       } else {
         studentUi.openLocation(target.venue.name);
       }
@@ -713,7 +929,7 @@
     if (result) {
       openChat(result.title, result.text);
     } else {
-      byId('status').textContent = '走近同学、校园猫或地标后即可互动。';
+        announce('走近同学、校园猫或地标后即可互动。');
     }
   }
 
@@ -732,10 +948,11 @@
     const ctx = card.getContext('2d');
     ctx.fillStyle = '#f5efdd';
     ctx.fillRect(0, 0, card.width, card.height);
-    const scale = Math.min(scene.width / imageWidth, scene.height / imageHeight);
+    const frameCanvas = three ? spatial.capture() : scene;
+    const scale = Math.min(frameCanvas.width / imageWidth, frameCanvas.height / imageHeight);
     const widthIn = imageWidth * scale, heightIn = imageHeight * scale;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(scene, (scene.width - widthIn) / 2, (scene.height - heightIn) / 2, widthIn, heightIn,
+    ctx.drawImage(frameCanvas, (frameCanvas.width - widthIn) / 2, (frameCanvas.height - heightIn) / 2, widthIn, heightIn,
       padding, 25, imageWidth, imageHeight);
     ctx.fillStyle = '#1b3d39';
     ctx.font = '700 32px "Microsoft YaHei", sans-serif';
@@ -755,10 +972,17 @@
     const save = byId('photo-save');
     save.href = url;
     save.download = '像素UPC-' + locationName.textContent + '.png';
+    byId('photo-title').textContent = studentUi.recordPhoto() ? '采风完成 · 记得保存明信片' : '唐岛湾明信片';
     photoDialog.showModal();
   }
 
   function updateCampusHud() {
+    refreshMission();
+    if (travel) {
+      const meters = Math.ceil(remainingMeters());
+      byId('walk-destination').textContent = travel.target.name + ' · ' + meters + ' 米';
+      if (three) byId('walk-fast').textContent = '快进约 ' + Math.ceil(meters / commuteSpeed() / 20) + ' 分钟';
+    }
     clockTime.textContent = formattedTime();
     clockPhase.textContent = life.phase || (life.breakActive ? '课间' : '平常时段');
     const progress = activities.progress;
@@ -777,23 +1001,26 @@
     byId('cat-count').textContent = activities.cats.filter(cat => cat.found).length + '/' + activities.cats.length;
     byId('axis-distance').textContent = Math.floor(activities.distance) + ' / 120 米';
     const { student, cat, sign, gate, venue } = interactionTarget();
-    const text = gate ? '南门报到' : cat && !cat.found ? '认识校园猫' : venue ? '互动 · ' + venue.name : sign ? '查看地标' : student ? '和' + student.name + '聊天' : '互动';
-    if (interactionLabel) interactionLabel.textContent = text;
+    const nextToStudent = three && student && Math.hypot(student.x-player.x,student.y-player.y)<1.6;
+    const text = gate ? '南门报到' : cat && !cat.found ? '认识校园猫' : venue ? '互动 · ' + venue.name : nextToStudent ? '和' + student.name + '聊天' : sign ? '查看地标' : student ? '和' + student.name + '聊天' : '互动';
+    const task = studentUi?.objective;
+    const atGoal = task && task.type !== 'photo' && studentIsNear(task.place);
+    if (interactionLabel) interactionLabel.textContent = atGoal ? '主线 · ' + (task.room || task.place) : text;
     interactionButton.classList.toggle('can-interact', Boolean(gate || student || cat || sign || venue));
     if (miniMap.clientWidth > 0 && miniMap.clientHeight > 0) {
       fitBackingStore(miniMap);
-      view.drawMini(miniMap, world, player, activities.season, landmarks);
+      view.drawMini(miniMap, world, player, activities.season, landmarks, routeLine());
     }
     const zone = byId('mini-region');
     const position = byId('mini-position');
     if (zone) zone.textContent = closestTo(player, areas, Infinity)?.area || '校区';
-    if (position) position.textContent = locationName.textContent + ' · ' + Math.round(player.x) + ', ' + Math.round(player.y);
+    if (position) position.textContent = three ? locationName.textContent + ' · ' + (bikeActive ? '骑行' : '步行') : locationName.textContent + ' · ' + Math.round(player.x) + ', ' + Math.round(player.y);
   }
 
   function changeSeason(season) {
     if (!Object.hasOwn(seasonNames, season)) return;
     activities.setSeason(season);
-    if (studentUi?.active) life.setWeather?.(season === 'winter' ? 'snow' : 'clear');
+    if (three || studentUi?.active) life.setWeather?.(season === 'winter' ? 'snow' : 'clear');
     for (const button of seasonButtons) button.setAttribute('aria-pressed', String(button.dataset.season === season));
     sceneDirty = true;
     updateCampusHud();
@@ -801,6 +1028,32 @@
   }
 
   interactionButton.addEventListener('click', interact);
+  byId('quest-go').addEventListener('click', trackMission);
+  byId('quest-book').addEventListener('click', () => studentUi.showStory());
+  chatDialog.addEventListener('close', () => { conversation = null; sceneDirty = true; });
+  byId('student-dialog').addEventListener('close', () => {
+    updateCampusHud();
+    sceneDirty = true;
+  });
+  modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
+  byId('load-cancel').addEventListener('click', () => switchView(false));
+  byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
+  function openSettings() {
+    clearInput();
+    byId('weather3d').value = life.weather;
+    settings.showModal();
+  }
+  byId('world-options').addEventListener('click', openSettings);
+  byId('options-close').addEventListener('click', () => settings.close());
+  byId('weather3d').addEventListener('change', event => life.setWeather(event.target.value));
+  byId('student-clock-speed').addEventListener('change', event => event.target.blur());
+  byId('quality').value = readPref('quality') || 'auto';
+  byId('quality').addEventListener('change', event => {
+    spatial?.quality(event.target.value);
+    writePref('quality', event.target.value);
+  });
+  byId('audio3d').addEventListener('change', event => spatial?.sound(event.target.checked));
+  settings.addEventListener('close', () => { sceneDirty = true; });
   byId('landmark-student-action').addEventListener('click', () => {
     if (openedLandmark && studentIsNear(openedLandmark.name)) studentUi.openLocation(openedLandmark.name);
   });
@@ -815,6 +1068,7 @@
   clockJump?.addEventListener('change', () => {
     if (!clockJump.value) return;
     life.seek(Number(clockJump.value));
+    clockJump.blur();
     clockJump.value = '';
     updateCampusHud();
     sceneDirty = true;
@@ -832,17 +1086,16 @@
   });
 
   async function toggleFullscreen() {
-    const status = byId('status');
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
       } else if (document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
-      } else if (status) {
-        status.textContent = '已铺满浏览器窗口。可通过浏览器菜单进入全屏。';
+      } else {
+        announce('已铺满浏览器窗口。可通过浏览器菜单进入全屏。');
       }
     } catch {
-      if (status) status.textContent = '已铺满浏览器窗口。可通过浏览器菜单进入全屏。';
+      announce('已铺满浏览器窗口。可通过浏览器菜单进入全屏。');
     }
   }
 
@@ -861,6 +1114,11 @@
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches?.('input, textarea, select') || (modalOpen() && !mapDialog.open)) return;
     const key = event.key.toLowerCase();
+    if (!mapDialog.open && key === 'q' && studentUi.active) {
+      event.preventDefault();
+      if (!event.repeat) trackMission();
+      return;
+    }
     if (!mapDialog.open && key === 'escape' && openedLandmark) {
       event.preventDefault();
       showLandmark(null);
@@ -869,6 +1127,15 @@
     if (!mapDialog.open && key === 'escape' && travel) {
       event.preventDefault();
       stopTravel();
+      return;
+    }
+    if (three && !mapDialog.open && ['escape', 'c', 'v'].includes(key)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (key === 'escape') openSettings();
+        if (key === 'v') spatial.toggleCamera();
+        if (key === 'c') spatial.recenter();
+      }
       return;
     }
     if (key === 'm' || (!mapDialog.open && (key === 'f' || key === 'r'))) {
@@ -915,14 +1182,22 @@
   }
 
   function resize() {
-    fitBackingStore(scene);
+    if (three) spatial.resize();
+    else fitBackingStore(scene);
     sceneDirty = true;
     redrawMap();
   }
 
   function slideStep(dx, dy) {
     const hit = collisionAt(player.x + dx, player.y + dy);
-    if (!hit) return { x: player.x + dx, y: player.y + dy };
+    if (!hit) {
+      const point = { x: player.x + dx, y: player.y + dy };
+      if (!three || spatial.clear(point)) return point;
+      for (const [x, y] of [[point.x, player.y], [player.x, point.y]]) {
+        if ((x !== player.x || y !== player.y) && !blocked(x, y) && spatial.clear({ x, y })) return { x, y };
+      }
+      return null;
+    }
     const contact = closestEdge(hit, player.x, player.y);
     const normalX = player.x - contact.x, normalY = player.y - contact.y;
     const distance = Math.hypot(normalX, normalY);
@@ -938,7 +1213,7 @@
         const score = (mx * dx + my * dy) * fraction;
         if (score <= best) break;
         const x = player.x + mx * fraction, y = player.y + my * fraction;
-        if (blocked(x, y)) continue;
+        if (blocked(x, y) || (three && !spatial.clear({ x, y }))) continue;
         result = { x, y };
         best = score;
         break;
@@ -952,15 +1227,17 @@
     const keyX = Number(held.has('right')) - Number(held.has('left'));
     const keyY = Number(held.has('down')) - Number(held.has('up'));
     const keyboard = keyX !== 0 || keyY !== 0;
-    const dx = keyboard ? keyX : stick.x;
-    const dy = keyboard ? keyY : stick.y;
+    let dx = keyboard ? keyX : stick.x;
+    let dy = keyboard ? keyY : stick.y;
     if (!dx && !dy) return;
+    if (three) [dx, dy] = spatial.relative(dx, dy);
     player.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
     const strength = Math.hypot(dx, dy);
     const fast = pressed.has('shift') || (!keyboard && strength > 0.83);
     const pace = bikeActive ? (fast ? 0.115 : 0.090) : (fast ? 0.070 : 0.035);
-    const distance = world.width * pace * elapsed * Math.min(1, strength);
-    const steps = Math.max(1, Math.ceil(distance / radius));
+    const speed = three ? world.geo.unitsPerMeter * (bikeActive ? (fast ? speeds.sprint : speeds.bike) : (fast ? speeds.run : speeds.walk)) : world.width * pace;
+    const distance = speed * elapsed * Math.min(1, strength);
+    const steps = Math.max(1, Math.ceil(distance / (three ? radius * 0.35 : radius)));
     const step = distance / strength / steps;
     for (let i = 0; i < steps; i++) {
       const position = slideStep(dx * step, dy * step);
@@ -971,7 +1248,7 @@
   }
 
   function followRoute(elapsed, walkedPoints) {
-    let remaining = world.width * (bikeActive ? 0.09 : 0.047) * elapsed;
+    let remaining = (three ? commuteSpeed() * world.geo.unitsPerMeter : world.width * (bikeActive ? 0.09 : 0.047)) * elapsed;
     while (remaining > 0 && travel.next < travel.route.length) {
       const point = travel.route[travel.next];
       const dx = point.x - player.x, dy = point.y - player.y;
@@ -985,7 +1262,7 @@
       const y = player.y + dy / distance * step;
       if (blocked(x, y)) {
         stopTravel();
-        byId('status').textContent = '已在道路障碍前停下。可以手动移动或重新选择地标。';
+        announce('已在道路障碍前停下。可以手动移动或重新选择地标。');
         return;
       }
       player.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
@@ -997,16 +1274,18 @@
     if (travel.next >= travel.route.length) {
       const target = travel.target;
       stopTravel();
+      if (three) spatial.face(target, player);
       if (target.summary) {
         arriveAt(target);
-        byId('status').textContent = '已到达' + target.name + '附近。按 E 互动。';
+        announce('已到达' + target.name + '附近。' +
+          (studentUi.objective?.type === 'photo' && studentUi.objective.place === target.name ? '按 P 拍照。' : '按 E 互动。'));
       }
       else {
         arrival = null;
         nearby = null;
         updateLocation();
-        if (studentUi?.active && studentTargets.has(target.name)) {
-          byId('status').textContent = '已到达' + target.name + '附近。按 E 互动。';
+        if (target.entrance || (studentUi?.active && studentTargets.has(target.name))) {
+          announce('已到达' + target.name + '附近。按 E 互动。');
         }
       }
     }
@@ -1015,7 +1294,7 @@
   let lastFrame;
   let lastLocation = -Infinity;
   function frame(now) {
-    const elapsed = lastFrame === undefined ? 0 : Math.min(0.045, (now - lastFrame) / 1000);
+    const elapsed = lastFrame === undefined ? 0 : Math.min(three ? 0.12 : 0.045, (now - lastFrame) / 1000);
     lastFrame = now;
     const wasMoving = player.moving;
     const previousDirection = player.dir;
@@ -1024,18 +1303,24 @@
       const walkedPoints = [];
       if (travel) followRoute(elapsed, walkedPoints);
       else move(elapsed, walkedPoints);
-      life.update(elapsed);
+      life.update(elapsed, undefined, three);
       life.setListener?.(player);
       studentUi.tick();
       activities.update(player, elapsed, walkedPoints);
     }
     if (!modalOpen() || sceneDirty || player.moving || wasMoving || previousDirection !== player.dir) {
       const { student, cat, sign, gate } = interactionTarget();
-      sceneProjection = view.drawScene(scene, world, player, now, routeLine(), {
+      const details = {
+        goal: questPoint(), goalName: studentUi.objective?.place,
         vehicles: life.vehicles, students: life.students, cats: activities.cats,
-        season: activities.season, minutes: life.minutes, weather: studentUi.active ? life.weather : undefined,
+        season: activities.season, minutes: life.minutes, weather: three || studentUi.active ? life.weather : undefined,
         highlight: gate ? player : cat && !cat.found ? cat : sign ? player : student || cat,
-      });
+      };
+      if (three) {
+        try {
+          spatial.draw(player, elapsed, travel, details, conversation);
+        } catch (error) { failed3D(error); }
+      } else if (!loading) sceneProjection = view.drawScene(scene, world, player, now, routeLine(), details);
       sceneDirty = false;
     }
     if (now - lastLocation > 180) {
@@ -1052,6 +1337,7 @@
     ready: () => !modalOpen(),
     beforeOpen: () => { stopTravel(); clearInput(); },
     route: studentRoute,
+    takePhoto: makePostcard,
     goHome: studentHome,
     isNear: studentIsNear,
     here: studentPlace,
@@ -1060,7 +1346,7 @@
       bikeActive = bike;
       sceneDirty = true;
     },
-    markStatus: text => { byId('status').textContent = text; },
+    markStatus: announce,
     getPosition: () => ({ x: player.x, y: player.y, dir: player.dir }),
     restorePosition: restoreStudentPosition,
   });
@@ -1076,5 +1362,7 @@
   resize();
   updateLocation();
   changeSeason(activities.season);
+  const preferredView = new URLSearchParams(location.search).get('view') || readPref('view');
+  if (preferredView !== '2d') enter3D(false);
   requestAnimationFrame(frame);
 })();

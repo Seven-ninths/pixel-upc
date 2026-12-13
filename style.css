@@ -88,7 +88,8 @@ button kbd { padding: 2px 4px; border-radius: 4px; background: #aac2b331; }
 
 .help, .status { padding: 7px 10px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .divider { display: inline-block; block-size: 10px; margin-inline: 5px; border-inline-start: 1px solid var(--outline); }
-.status { margin-inline-start: auto; max-inline-size: 60%; }
+.status { margin-inline-start: auto; max-inline-size: 60%; pointer-events: none; }
+body:not(.is-3d) .status:not(:empty) { position: absolute; right: 0; bottom: 112px; max-width: min(320px, 52vw); }
 .status:empty { padding: 0; border: 0; box-shadow: none; }
 
 .campus-dock, .campus-state {

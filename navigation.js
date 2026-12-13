@@ -116,6 +116,8 @@
     const probe = units * 0.95;
     const nodes = [];
     const mappedVertices = new Map();
+    // NPC routes also use the plain positions already returned by landing().
+    const entranceLandings = new Map();
 
     function edgeClear(a, b) {
       const segments = Math.max(1, Math.ceil(distance(a, b) / probe));
@@ -147,6 +149,7 @@
     function addRoad(road) {
       if (!canUse(road) || road.points.length < 2) return;
       const roadCost = footways.has(road.highway || road.kind) ? 1 : 1.16;
+      const ground = !road.bridge && !(road.layer > 0);
       let last = roadVertex(road, 0);
       for (let i = 1; i < road.points.length; i++) {
         const from = last;
@@ -159,6 +162,7 @@
             const cost = distance(last, next) * roadCost;
             last.edges.push({ index: next.index, cost });
             next.edges.push({ index: last.index, cost });
+            if (ground) last.onGround = next.onGround = true;
           }
           last = next;
         }
@@ -194,20 +198,87 @@
       return best <= nearestRoad * 1.3 + units * 5 ? closest : undefined;
     }
 
+    const pointKey = point => point.x + ',' + point.y;
+
+    function approachPoint(node, door, gap, doorBlocked) {
+      // An approximate door may sit just inside a wall or its collision margin.
+      // Stop at the first obstruction and accept only a short facade setback.
+      const segments = Math.max(1, Math.ceil(gap / probe));
+      let previous = { x: node.x, y: node.y };
+      for (let index = 1; index <= segments; index++) {
+        const progress = index / segments;
+        const x = node.x + (door.x - node.x) * progress;
+        const y = node.y + (door.y - node.y) * progress;
+        if (blocked(x, y)) {
+          const atFacade = doorBlocked && distance(previous, door) <= units * 6;
+          return atFacade && edgeClear(node, previous) ? previous : null;
+        }
+        previous = { x, y };
+      }
+      return { x: door.x, y: door.y };
+    }
+
+    function preferredEntrance(target, component) {
+      const door = target.entrance;
+      if (!door) return entranceLandings.get(pointKey(target))?.get(component);
+      if (![door.x, door.y].every(Number.isFinite) || !inBoundary(door, world.boundary, units)) return null;
+      const doorBlocked = blocked(door.x, door.y);
+      const facingX = door.x - target.x;
+      const facingY = door.y - target.y;
+      const facingLength = Math.hypot(facingX, facingY);
+      let best;
+      let bestGap = units * 24;
+      for (const node of usable) {
+        if (node.component !== component || !node.onGround) continue;
+        const gap = distance(door, node);
+        const facing = (node.x - door.x) * facingX + (node.y - door.y) * facingY;
+        if (gap >= bestGap || facing < -0.25 * gap * facingLength) continue;
+        const point = approachPoint(node, door, gap, doorBlocked);
+        if (!point) continue;
+        best = { node, point };
+        bestGap = gap;
+      }
+      if (best) {
+        const key = pointKey(best.point);
+        if (!entranceLandings.has(key)) entranceLandings.set(key, new Map());
+        entranceLandings.get(key).set(component, best);
+      }
+      return best;
+    }
+
+    function departureFrom(start) {
+      const known = entranceLandings.get(pointKey(start));
+      if (!known) return null;
+      let best;
+      for (const approach of known.values()) {
+        if (!best || distance(start, approach.node) < distance(start, best.node)) best = approach;
+      }
+      return best;
+    }
+
     function route(start, target) {
       if (![start?.x, start?.y, target?.x, target?.y].every(Number.isFinite)) return null;
       if (!inBoundary(target, world.boundary, units)) return null;
-      const from = findStart(start);
+      const departure = departureFrom(start);
+      const from = departure?.node ?? findStart(start);
       if (!from) return null;
-      const to = findDestination(target, from.component);
+      const approach = preferredEntrance(target, from.component);
+      const to = approach?.node ?? findDestination(target, from.component);
       if (!to) return null;
-      return shortestPath(nodes, from.index, to.index);
+      if (approach && distance(start, approach.point) <= 0.0001) return [{ ...approach.point }];
+      const points = shortestPath(nodes, from.index, to.index);
+      if (!points) return null;
+      if (departure && distance(start, from) > 0.0001) points.unshift({ x: start.x, y: start.y });
+      if (approach && distance(approach.point, to) > 0.0001) points.push({ ...approach.point });
+      return points;
     }
 
     function landing(target) {
       if (![target?.x, target?.y].every(Number.isFinite) || !inBoundary(target, world.boundary, units)) return null;
       const entrance = findStart(world.spawn);
       if (!entrance) return null;
+      const approach = preferredEntrance(target, entrance.component);
+      if (approach) return { ...approach.point };
       let closest = null;
       let gap = units * 110;
       for (const node of usable) {

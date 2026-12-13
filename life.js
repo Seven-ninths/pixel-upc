@@ -638,17 +638,17 @@
         absolute = value >= DAY_MINUTES ? value : Math.floor(absolute / DAY_MINUTES) * DAY_MINUTES + wrap(value, DAY_MINUTES);
         refreshPopulation();
       },
-      update(seconds, absoluteMinute) {
+      update(seconds, absoluteMinute, spatial = false) {
         const hasTime = Number.isFinite(absoluteMinute) && absoluteMinute >= 0;
         if (hasTime) absolute = absoluteMinute;
         if (!Number.isFinite(seconds) || seconds <= 0) {
           if (hasTime) refreshPopulation();
           return;
         }
-        if (!hasTime) absolute += seconds * speed * MINUTES_PER_SECOND;
+        if (!hasTime) absolute += seconds * speed * (spatial ? 1 / 20 : MINUTES_PER_SECOND);
         if (hasTime || speed > 0 || listener) refreshPopulation();
         for (const car of vehicles) {
-          car.distance = wrap(car.distance + seconds * car.speed, car.track.length);
+          car.distance = wrap(car.distance + seconds * car.speed * (spatial ? 0.32 : 1), car.track.length);
           positionOn(car.track, car.distance, 1, car);
         }
       },

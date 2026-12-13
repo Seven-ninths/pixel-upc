@@ -2,6 +2,20 @@
   'use strict';
 
   const source = window.PixelCampus;
+  const details = window.PixelCampusDetails;
+  // Entrance positions are projected from the local model's facade references.
+  const entrances = {
+    '南教楼': [427.72, 484.39],
+    '图书馆总馆': [330.09, 386.6],
+    '工科楼A': [369.40, 631.05],
+    '唐岛湾餐厅': [500.43, 460.22],
+    '荟萃苑餐厅': [288.33, 537.97],
+  };
+  const modelLandmarks = [
+    { name: '逸夫楼钟塔', x: 427.8, y: 571.1, rank: 2 },
+    { name: '小黄山', x: 636.6, y: 128.4, rank: 2 },
+    { name: '田径场', x: 216.7, y: 331.6, rank: 2 },
+  ];
 
   // The two carriageways run in opposing directions in OSM. Face all their
   // segments south before summing so longer mapped segments carry more weight.
@@ -52,9 +66,26 @@
     return { ...position, x, y };
   }
 
+  function projectLabel(label) {
+    const position = projectPosition(label);
+    const entrance = entrances[label.name];
+    if (entrance) {
+      const [x, y] = project(entrance);
+      position.entrance = { x, y };
+    }
+    return position;
+  }
+
   function projectFeature(feature) {
     return { ...feature, points: feature.points.map(project) };
   }
+
+  const { rows, origin, step } = details.woodland;
+  const woodland = rows.flatMap((row, iy) => [...row].flatMap((coverage, ix) => {
+    if (coverage === '0') return [];
+    const [x, y] = project([origin[0] + (ix + 0.5) * step, origin[1] + (iy + 0.5) * step]);
+    return [{ x, y, dense: coverage === '2' }];
+  }));
 
   window.PixelCampusView = {
     ...source,
@@ -65,7 +96,10 @@
     buildings: source.buildings.map(projectFeature),
     roads: source.roads.map(projectFeature),
     areas: source.areas.map(projectFeature),
-    labels: source.labels.map(projectPosition),
+    labels: [...source.labels, ...modelLandmarks].map(projectLabel),
+    details: details.surfaces.map(surface => ({ kind: surface.kind, rings: surface.rings.map(ring => ring.map(project)) })),
+    woodland,
+    sources: [...source.sources, { name: '全景石大 · 三维外观参考', url: 'https://www.720yun.com/vr/f83jzgyOea6' }],
     campusBounds: {
       left: left - viewLeft,
       top: top - viewTop,

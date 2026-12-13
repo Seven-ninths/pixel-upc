@@ -11,6 +11,21 @@
     residence: '#dcb597', teaching: '#c7d5d4', gate: '#e7deca',
     dining: '#d9b4a2', landmark: '#ccaa6f', service: '#dcd8c3',
   };
+  const modelSurfaceColors = {
+    'running-track': ['#b65e4c', '#9e544b'],
+    'football-pitch': ['#7e9d65', '#e6e4c6'],
+    'east-footbridge': ['#dddacd', '#788781'],
+    'east-terrace-low': ['#97ac79', '#e7e4d1'],
+    'east-terrace-mid': ['#86a170', '#eeebd6'],
+    'east-terrace-high': ['#aec08c', '#f5efdc'],
+    'gym-roof': ['#dce4e2', '#93aaa9'],
+    'training-roof': ['#ccd8d7', '#8aa1a2'],
+    'library-canopy': ['#c9d9d8', '#f2f0de'],
+    'gate-glass': ['#7ab3b0', '#345f64'],
+    'gate-stone': ['#546a64', '#efe6ce'],
+    'clock-tower': ['#ded0a0', '#566d62'],
+    'sun-steps': ['#d6c7a5', '#947b62'],
+  };
   const roadColors = {
     road: ['#c2c9c0', '#999f99'],
     ramp: ['#9eaa9d', '#788681'],
@@ -35,12 +50,16 @@
     return canvas.clientWidth ? canvas.width / canvas.clientWidth : 1;
   }
 
-  function path(ctx, points, closed = true) {
-    ctx.beginPath();
+  function tracePoints(ctx, points, closed) {
     if (!points.length) return;
     ctx.moveTo(points[0][0], points[0][1]);
     for (const [x, y] of points.slice(1)) ctx.lineTo(x, y);
     if (closed) ctx.closePath();
+  }
+
+  function path(ctx, points, closed = true) {
+    ctx.beginPath();
+    tracePoints(ctx, points, closed);
   }
 
   function hash(x, y) {
@@ -98,6 +117,14 @@
     return inside;
   }
 
+  function treeClear(x, y, radius, roads, occupied) {
+    return !touchesEdge(roads, x, y, radius) && !occupied.some(shape =>
+      x + radius >= shape.left && x - radius <= shape.right &&
+      y + radius >= shape.top && y - radius <= shape.bottom &&
+      (insideEdges(shape.edges, x, y) || touchesEdge(shape.edges, x, y, radius))
+    );
+  }
+
   function drawTrees(ctx, area, unit, roads, occupied, colors) {
     const xs = area.points.map(([x]) => x);
     const ys = area.points.map(([, y]) => y);
@@ -114,14 +141,24 @@
         // Include the whole crown and the shadow toward the lower right.
         const radius = size * Math.sqrt(8) + unit * 0.2;
         if (!insideEdges(bounds, px, py) || touchesEdge(bounds, px, py, radius) ||
-            touchesEdge(roads, px, py, radius)) continue;
-        if (occupied.some(shape =>
-          px + radius >= shape.left && px - radius <= shape.right &&
-          py + radius >= shape.top && py - radius <= shape.bottom &&
-          (insideEdges(shape.edges, px, py) || touchesEdge(shape.edges, px, py, radius))
-        )) continue;
+            !treeClear(px, py, radius, roads, occupied)) continue;
         fillTree(ctx, px, py, size, random, colors);
       }
+    }
+  }
+
+  function drawWoodland(ctx, world, unit, roadEdges, occupied, colors) {
+    const border = edgesOf(world.boundary, 0, true);
+    for (const cell of world.woodland) {
+      const random = hash(Math.round(cell.x), Math.round(cell.y));
+      const shift = (random - 0.5) * unit * 2.8;
+      const x = round(cell.x + shift, unit);
+      const y = round(cell.y - shift, unit);
+      const size = unit * ((cell.dense ? 1.06 : 0.81) + random * 0.56);
+      const radius = size * Math.sqrt(8) + unit * 0.2;
+      if (!insideEdges(border, x, y) || touchesEdge(border, x, y, radius) ||
+          !treeClear(x, y, radius, roadEdges, occupied)) continue;
+      fillTree(ctx, x, y, size, random, colors);
     }
   }
 
@@ -197,6 +234,45 @@
     ctx.restore();
   }
 
+  function drawModelSurface(ctx, surface, unit) {
+    const [fill, edge] = modelSurfaceColors[surface.kind];
+    ctx.beginPath();
+    for (const ring of surface.rings) tracePoints(ctx, ring, true);
+    ctx.fillStyle = fill;
+    ctx.fill('evenodd');
+    ctx.strokeStyle = edge;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = unit * (surface.kind.startsWith('east-terrace') ? 1 : 0.7);
+    ctx.stroke();
+  }
+
+  function drawAthletics(ctx, track, pitch, unit) {
+    drawModelSurface(ctx, track, unit);
+    const [a, b, c, d] = pitch.rings[0];
+    const x = (a[0] + b[0] + c[0] + d[0]) / 4;
+    const y = (a[1] + b[1] + c[1] + d[1]) / 4;
+    ctx.strokeStyle = '#efd5b5ab';
+    ctx.lineWidth = unit * 0.25;
+    for (const scale of [0.97, 0.93, 0.89]) {
+      path(ctx, track.rings[0].map(point => [x + (point[0] - x) * scale, y + (point[1] - y) * scale]));
+      ctx.stroke();
+    }
+    drawModelSurface(ctx, pitch, unit);
+    const pitchPoint = (across, along) => [
+      a[0] + across * (b[0] - a[0]) + along * (d[0] - a[0]),
+      a[1] + across * (b[1] - a[1]) + along * (d[1] - a[1]),
+    ];
+    ctx.beginPath();
+    tracePoints(ctx, [pitchPoint(0.06, 0.5), pitchPoint(0.94, 0.5)], false);
+    tracePoints(ctx, [pitchPoint(0.26, 0.02), pitchPoint(0.26, 0.17), pitchPoint(0.74, 0.17), pitchPoint(0.74, 0.02)], false);
+    tracePoints(ctx, [pitchPoint(0.26, 0.98), pitchPoint(0.26, 0.83), pitchPoint(0.74, 0.83), pitchPoint(0.74, 0.98)], false);
+    ctx.moveTo(x + unit * 3, y);
+    ctx.arc(x, y, unit * 3, 0, Math.PI * 2);
+    ctx.strokeStyle = '#eceddb';
+    ctx.lineWidth = unit * 0.35;
+    ctx.stroke();
+  }
+
   function getTerrain(world, season = 'summer') {
     if (terrain && cachedWorld === world && cachedSeason === season) return terrain;
     const palette = seasons[season] || seasons.summer;
@@ -226,13 +302,18 @@
     ctx.restore();
 
     for (const area of world.areas) drawArea(ctx, area, unit, palette);
+    const track = world.details.find(surface => surface.kind === 'running-track');
+    const pitch = world.details.find(surface => surface.kind === 'football-pitch');
+    if (track && pitch) drawAthletics(ctx, track, pitch, unit);
     path(ctx, world.boundary);
     ctx.lineWidth = unit * 1.2;
     ctx.strokeStyle = '#718a77';
     ctx.stroke();
     const visibleRoads = world.roads.filter(road => !road.tunnel && !(road.layer < 0));
     const roadEdges = visibleRoads.flatMap(road => edgesOf(road.points, (road.width + unit * 0.95) / 2));
-    const occupied = [...world.buildings, ...world.areas.filter(area => area.kind === 'water' || area.kind === 'plaza')].map(feature => {
+    const unplantedAreas = new Set(['water', 'plaza', 'sport', 'paved']);
+    const pavedTrack = track ? [{ points: track.rings[0] }] : [];
+    const occupied = [...world.buildings, ...world.areas.filter(area => unplantedAreas.has(area.kind)), ...pavedTrack].map(feature => {
       const x = feature.points.map(point => point[0]), y = feature.points.map(point => point[1]);
       return { edges: edgesOf(feature.points, 0, true), left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) };
     });
@@ -241,13 +322,20 @@
         drawTrees(ctx, area, unit, roadEdges, occupied, palette.trees);
       }
     }
+    drawWoodland(ctx, world, unit, roadEdges, occupied, palette.trees);
     const ground = visibleRoads.filter(road => !road.bridge && !(road.layer > 0));
     const bridges = visibleRoads.filter(road => road.bridge || road.layer > 0);
     for (const layer of [ground, bridges]) {
       for (const road of layer) drawRoad(ctx, road, unit, true);
       for (const road of layer) drawRoad(ctx, road, unit, false);
     }
+    for (const surface of world.details) {
+      if (surface.kind === 'east-footbridge') drawModelSurface(ctx, surface, unit);
+    }
     for (const building of world.buildings) drawRoof(ctx, building, unit);
+    for (const surface of world.details) {
+      if (surface !== track && surface !== pitch && surface.kind !== 'east-footbridge') drawModelSurface(ctx, surface, unit);
+    }
     const sun = world.labels.find(label => label.name === '创造太阳');
     if (sun) drawSunSculpture(ctx, sun.x, sun.y, unit);
     terrain = canvas;
@@ -526,6 +614,15 @@
       ctx.lineWidth = 2 * pixels;
       ctx.stroke();
     }
+    if (details.entrance) {
+      const [lx, ly] = project(details.entrance.x, details.entrance.y);
+      const size = 5 * pixels;
+      ctx.fillStyle = '#ffffea';
+      ctx.strokeStyle = '#294942';
+      ctx.lineWidth = 1.5 * pixels;
+      ctx.fillRect(lx - size, ly - size, size * 2, size * 2);
+      ctx.strokeRect(lx - size, ly - size, size * 2, size * 2);
+    }
     if (details.selectedPoint) {
       const [lx, ly] = project(details.selectedPoint.x, details.selectedPoint.y);
       ctx.strokeStyle = '#ffdb8c';
@@ -546,7 +643,7 @@
     return transform;
   }
 
-  function drawMini(canvas, world, player, season, landmarks = []) {
+  function drawMini(canvas, world, player, season, landmarks = [], route = []) {
     const ctx = canvas.getContext('2d');
     const { width, height } = canvas;
     const pixels = density(canvas);
@@ -567,7 +664,17 @@
       ctx.fillStyle = '#ffd68b';
       ctx.fillRect(x + (marker.x - player.x) * scale - 2 * pixels, y + (marker.y - player.y) * scale - 2 * pixels, 4 * pixels, 4 * pixels);
     }
-    const angle = { up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[player.dir] || 0;
+    if (route.length > 1) {
+      ctx.beginPath();
+      for (const point of route) ctx.lineTo(x + (point.x - player.x) * scale, y + (point.y - player.y) * scale);
+      ctx.strokeStyle = '#16575a';
+      ctx.lineWidth = pixels * 5;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff09a';
+      ctx.lineWidth = pixels * 2.5;
+      ctx.stroke();
+    }
+    const angle = player.bearing ?? ({ up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[player.dir] || 0);
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.beginPath();

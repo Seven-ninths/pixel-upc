@@ -3,6 +3,7 @@
 
   const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const panels = [
+    ['main', '主线'],
     ['schedule', '课表'], ['courses', '课程'], ['life', '生活'], ['social', '同学'],
     ['report', '成绩'], ['profile', '角色'], ['crowd', '人流'],
   ];
@@ -55,6 +56,12 @@
     return session.kind === 'exam' ? session.title + ' · 期末考试' : session.title;
   }
 
+  const desks = [41, 113, 228, 300].flatMap(x => [61, 92, 123].map(y => ({ x, y })));
+  function canWalkInClass(x, y) {
+    return x >= 12 && x <= 372 && y >= 45 && y <= 150 &&
+      !desks.some(desk => x >= desk.x - 5 && x <= desk.x + 48 && y >= desk.y && y <= desk.y + 21);
+  }
+
   function classroom(profile, position, standing = []) {
     const canvas = element('canvas', undefined, 'student-classroom');
     canvas.width = 384;
@@ -62,7 +69,6 @@
     canvas.tabIndex = 0;
     canvas.setAttribute('aria-label', '教室。点击过道移动，或聚焦后按方向键。');
     const context = canvas.getContext('2d');
-    const desks = [41, 113, 228, 300].flatMap(x => [61, 92, 123].map(y => ({ x, y })));
     const paint = () => {
       context.fillStyle = '#d8c8a9';
       context.fillRect(0, 0, 384, 160);
@@ -112,8 +118,7 @@
       context.fillRect(position.x - 5, position.y - 13, 10, 3);
     };
     const move = (x, y) => {
-      if (x < 12 || x > 372 || y < 45 || y > 150) return;
-      if (desks.some(desk => x >= desk.x - 5 && x <= desk.x + 48 && y >= desk.y && y <= desk.y + 21)) return;
+      if (!canWalkInClass(x, y)) return;
       Object.assign(position, { x, y });
       paint();
     };
@@ -133,7 +138,7 @@
     return canvas;
   }
 
-  function create({ life, ready, beforeOpen, route, goHome, isNear, here, onChange, markStatus, getPosition, restorePosition }) {
+  function create({ life, ready, beforeOpen, route, goHome, isNear, here, onChange, markStatus, getPosition, restorePosition, takePhoto }) {
     const byId = id => document.getElementById(id);
     const dialog = byId('student-dialog');
     const heading = byId('student-title');
@@ -161,7 +166,8 @@
     let lastHud = '';
     let lastClockMinute = -1;
     let roomPosition = { x: 192, y: 145 };
-    let rollCall = '';
+    let story;
+    let recap = null;
     let observedNpc = null;
     let fanSound = false;
     let classReminder = '';
@@ -212,7 +218,7 @@
       student.save();
       buildSocial();
       syncWorld();
-      show('profile');
+      show('main');
     }
 
     function updateSchedule() {
@@ -272,6 +278,7 @@
       clockControls.hidden = !student;
       byId('clock-jump').hidden = Boolean(student);
       if (!student) return;
+      story = window.PixelMissions.plan(student);
       const shownWeek = student.state.semesterReport ? '学期结束' : student.week > calendar.examWeek ? '补考时段' : formatWeek(student.week);
       byId('student-day').textContent = shownWeek;
       const values = metrics.map(([key]) => Math.round(student.state.life[key]));
@@ -303,11 +310,12 @@
         else showNotice('已经在' + name + '附近。');
         return;
       }
-      if (route(name)) dialog.close();
-      else showNotice('从这里暂时找不到通往' + name + '的可走路线。');
+      if (route(name)) {
+        if (dialog.open) dialog.close();
+      } else showNotice('从这里暂时找不到通往' + name + '的可走路线。');
     }
 
-    function show(nextTab = 'schedule', location = null) {
+    function show(nextTab = 'main', location = null) {
       if (student) {
         tick();
         if (nextTab === 'schedule' && tab !== 'schedule') selectedDay = Math.min(student.dayIndex, lastCalendarDay);
@@ -319,6 +327,7 @@
       }
       tab = nextTab;
       place = location;
+      content.scrollTop = 0;
       showNotice('');
       render();
     }
@@ -336,6 +345,131 @@
       if (!next) return null;
       const left = Math.ceil(next.start - student.state.absoluteMinute);
       return { next, left };
+    }
+
+    function banner(title, label) {
+      const cover = element('div', undefined, 'quest-cover');
+      cover.append(element('small', label),element('h3', title));
+      return cover;
+    }
+
+    function actionLabel(task) {
+      if (!isNear(task.place)) return '前往' + task.place;
+      return { class:'进入教室',exam:'进入考场',meal:'走进食堂',library:'走进图书馆',dorm:'回到寝室',photo:'拍张明信片' }[task.type];
+    }
+
+    function track() {
+      if (!student) return;
+      const task = story.current;
+      if (!task) return show('report');
+      if (!isNear(task.place)) return goTo(task.place);
+      if (task.type === 'photo') {
+        if (dialog.open) dialog.close();
+        takePhoto();
+      } else if (task.session) {
+        if (place !== task.place) roomPosition = { x: 192, y: 145 };
+        show(task.type === 'exam' ? 'exam' : 'classroom', task.place);
+      } else show('location',task.place);
+    }
+
+    function recordPhoto() {
+      const task = story?.tasks.find(t => t.type === 'photo');
+      if (!task || task.done || !isNear(task.place)) return false;
+      (student.state.campusLog[student.dayIndex] ??= {}).photo = true;
+      student.save();
+      updateVitals();
+      return true;
+    }
+
+    function storyView() {
+      const { dayName, chapter, tasks, current, count, stamps, complete, finals } = story;
+      const label = (student.week > calendar.examWeek ? '补考' : formatDay(student.dayIndex)) + '   /   ' + clock(student.state.absoluteMinute);
+      content.append(banner(dayName, chapter + '    ·    ' + label));
+      if (complete) {
+        const end = card('学期结束 · 校园日章 × ' + stamps,
+          '所有期末考试已交卷。平均分 ' + student.state.semesterReport.average + '，可以继续自由漫游。');
+        end.append(group(button('查看学期报告', () => show('report'), {primary:true})));
+        content.append(end);
+        return;
+      }
+      if (!current) return;
+      const task = element('section', undefined, 'quest-next');
+      const title = current.playing ? '继续 · ' + current.title : current.title;
+      task.append(element('small', '当前任务   /   ' + [current.time,current.place,current.room].filter(Boolean).join('  ·  ')),
+        element('h3', title),element('p', current.detail));
+      const go = button(actionLabel(current), track, {primary:true});
+      go.id = 'story-start';
+      task.append(group(go,button('查看课表', () => show('schedule'))));
+      content.append(task);
+      const itinerary = element('section', undefined, 'quest-list');
+      const header = element('header');
+      header.append(element('strong', finals ? '期末安排' : '今日足迹'),
+        element('span',count + ' / ' + tasks.length + '   ·   校园日章 ' + stamps + ' 枚'));
+      itinerary.append(header);
+      for (const item of tasks) {
+        const selected = item.id === current.id;
+        const row = element('div', undefined, 'quest-row');
+        const skipped = item.missed || (!item.done && item.blocked);
+        row.classList.toggle('now',selected);
+        row.classList.toggle('done',!!item.done);
+        row.classList.toggle('skipped',!!skipped);
+        const status = item.done ? item.result : item.missed ? '缺席' : item.blocked || (selected ? '进行中' : '待办');
+        row.append(element('i',item.done ? '✓' : skipped ? '–' : selected ? '◆' : '○'),element('time',item.time),
+          element('b',item.title),element('span',item.place),element('small',status));
+        itinerary.append(row);
+      }
+      content.append(itinerary);
+      if (!finals) content.append(element('p', '完成全部安排再回寝休息，收集一枚校园日章。错过课程仍可继续。', 'student-meta'));
+    }
+
+    function recapView() {
+      const { day, title, items, stamped, completed, report, roommateLine } = recap;
+      content.append(banner(title, formatDay(day) + '    /    一日回顾'));
+      const receipt = element('section',undefined,'quest-receipt');
+      const stamp = element('div',undefined,'quest-seal');
+      stamp.append(element('small','唐岛湾'), element('b', stamped ? '日章' : '日记'),element('small','第 ' + (day + 1) + ' 天'));
+      const body = element('div');
+      body.append(element('h3', stamped ? '今日目标全达成' : '一天结束了'),
+        element('p','已完成 ' + completed + ' / ' + items.length + ' 项   ·   累计 ' + story.stamps + ' 枚校园日章'),
+        element('p', '准时上课 ' + report.classes.onTime + ' 次  ·  迟到 ' + report.classes.late + ' 次  ·  缺席 ' + report.classes.absent + ' 次'));
+      receipt.append(stamp,body);
+      content.append(receipt);
+      const note = card('熄灯前的寝室', roommateLine);
+      note.append(element('p', items.filter(i => i.done).map(i => i.title).join('  /  '), 'student-meta'));
+      content.append(note);
+      const follow = card('早安，' + student.state.profile.name, formatDay(student.dayIndex) + ' · 08:05' +
+        (story.current ? '   下一站 · ' + story.current.place + '  ' + story.current.title : ''));
+      follow.append(group(button('查看今日主线', () => show('main'), {primary:true}),
+        button('查看生活状态', () => show('life'))));
+      content.append(follow);
+    }
+
+    function sceneMission() {
+      const current = story.current;
+      if (!current) return;
+      const host = content.querySelector('.student-card');
+      if (!host) return;
+      const hereNow = current.place === place || (current.type === 'meal' && dining.includes(place)) ||
+        (current.type === 'library' && libraries.includes(place));
+      if (hereNow) {
+        const stage = element('div', undefined, 'quest-stage');
+        const hint = current.type === 'class'
+          ? tab === 'location' ? '走进 ' + current.room : current.playing
+            ? story.log.call !== current.id ? '回应点名，完成本节课' : '听完本节课'
+            : '选个空座，等老师上课'
+          : {meal:'取一份正餐',library:'完成作业或自习一次',dorm:'回寝休息',exam:'完成答题并交卷'}[current.type];
+        stage.append(element('b','主线'),element('span',hint));
+        host.prepend(stage);
+        return;
+      }
+      if (student.state.activeClass || student.state.activeExam) return;
+      const next = element('div', undefined, 'quest-transition');
+      const finished = story.tasks.find(item => item.done && (item.place === place ||
+        (item.type === 'meal' && dining.includes(place)) || (item.type === 'library' && libraries.includes(place))));
+      next.append(element('small',finished ? '✓ ' + finished.title + ' · ' + finished.result : '当前主线'),
+        element('strong',[current.time,current.title].join('  ·  ')),button(actionLabel(current),track,{primary:true}));
+      if (tab === 'report') content.prepend(next);
+      else host.append(next);
     }
 
     function scheduleView() {
@@ -509,11 +643,33 @@
     }
 
     function sleep() {
-      if (!stamp(student.sleep())) return;
+      const day = student.dayIndex;
+      const yesterday = story;
+      const slept = student.sleep(story.ready);
+      if (!slept.ok) return showNotice(slept.message);
+      syncWorld();
       goHome(dorm);
+      student.state.position = getPosition();
+      student.save();
       selectedDay = Math.min(student.dayIndex, lastCalendarDay);
-      show('schedule');
-      showNotice('睡醒了。今天的课表已更新。');
+      if (slept.report && student.dayIndex > day && yesterday.current?.type === 'dorm') {
+        const items = yesterday.tasks.map(item => item.type === 'dorm' ? { ...item,done:true } : item);
+        recap = { day, title:yesterday.dayName, items, report:slept.report,
+          stamped:!!student.state.campusLog[day]?.stamp,completed:items.filter(i => i.done).length,
+          roommateLine:dormLine(yesterday.log) };
+        show('recap');
+        return;
+      }
+      show('main');
+      showNotice('睡醒了。今天的安排已更新。');
+    }
+
+    function dormLine(log) {
+      const name = social.roommate()?.name || '室友';
+      if (log.photo) return name + '把你白天拍的照片设成了桌面。“这个角度我还真没见过。”';
+      if (log.choice === 'help') return '手机亮了一下。同桌发来整理好的课堂笔记，“白天多亏你了，复习的时候一起用吧！”';
+      if (log.choice === 'focus' || log.study) return name + '合上书说，“你今天记的那几页，考前再翻一遍应该就够了。”';
+      return name + '把台灯调暗了。“明天出门前，记得看一眼课表。”';
     }
 
     function socialContext() {
@@ -707,25 +863,52 @@
       content.append(overview);
     }
 
+    function showRoom(kind, session, standing = [], interaction = null) {
+      if (!window.PixelRooms3D || !document.body.classList.contains('is-3d')) return false;
+      return window.PixelRooms3D.open(content, {
+        kind, place, session, standing, interaction, profile: student.state.profile, time: clock(student.state.absoluteMinute),
+        position: roomPosition, desks, canWalk: canWalkInClass,
+      });
+    }
+
     function locationView() {
       if (!place || !isNear(place)) {
         content.append(card('校园地点', '到达地点附近后，可以从地图上继续互动。'));
         return;
       }
       if (libraries.includes(place)) {
+        const objective = story.tasks.find(t => t.type === 'library' && !t.done && !t.blocked);
+        const assignment = objective?.doWork;
+        const action = objective ? {
+          label: (assignment ? '写作业' : '自习') + ' · ' + objective.course.title,
+          run: () => stamp(assignment ? student.doHomework(objective.course.id, student.week) : student.study(objective.course.id)),
+        } : null;
+        showRoom('library', null, [], action);
         const building = card(place, '到馆后可按科目自习。');
+        if (action) {
+          building.append(element('p', objective.detail, 'student-meta'));
+          if (assignment) building.append(group(button('完成' + objective.course.title + '作业', action.run, { primary:true })));
+        }
         building.append(group(...courses.filter(course => student.state.enrollment.includes(course.id))
           .map(course => button('自习 · ' + course.title, () => stamp(student.study(course.id))))));
         content.append(building);
       } else if (dining.includes(place)) {
+        const meal = () => stamp(student.eat('meal'));
+        showRoom('dining', null, [], story.log.meal ? null : { label: '取餐 · ¥' + store.foods.meal.price, run: meal });
         const building = card(place);
-        building.append(group(button('吃一顿饭 · ¥' + store.foods.meal.price, () => stamp(student.eat('meal')), { primary: true }),
+        building.append(element('p', story.log.meal ? '餐盘已经归还。看看接下来去哪儿吧。' :
+          (story.log.choice === 'help' ? '同桌在靠窗的位置招手，桌上给你留了空位。' : '窗口的菜刚出锅。') + ' 取餐用时 20 分钟。', 'student-meta'));
+        building.append(group(button('吃一顿饭 · ¥' + store.foods.meal.price, meal, { primary: true }),
           button('买份零食 · ¥' + store.foods.snack.price, () => stamp(student.eat('snack'))),
           button('买日用品 · ¥' + store.supplies.price, () => stamp(student.buySupplies()))));
         content.append(building);
       } else if (place === dorm) {
-        const building = card('学生公寓', '睡到第二天，恢复精力。');
-        building.append(group(button('睡到明天', sleep, { primary: true }), button('看看室友的消息', () => {
+        const pending = student.schedule().some(s => s.kind === 'class' && !['missed','completed'].includes(s.status));
+        const wake = student.state.absoluteMinute % calendar.dayMinutes < 485 ? '睡到早上' : '睡到明天';
+        const building = card('学生公寓', story.ready ? '今天的目标全部达成。睡醒后获得一枚校园日章。' : '休息到 08:05，恢复精力。');
+        if (pending) building.append(element('p', '今天还有课，直接睡觉会错过剩余课程。', 'student-warning'));
+        showRoom('dorm', null, [], { label: pending ? '休息会错过课程' : wake + ' · 08:05', run: pending ? () => showNotice('还有课没上，确定要跳过时请点右侧睡眠按钮。') : sleep });
+        building.append(group(button(wake, sleep, { primary: true }), button('看看室友的消息', () => {
           show('social');
           showSocialMessage(social.roommate().id, social.inviteRoommate(socialContext()));
         })));
@@ -742,9 +925,9 @@
         const building = card(place, course.room + ' · ' + course.teacher + ' · ' + course.title);
         if (next) {
           building.append(element('p', titleOfExamination(next) + ' · ' + clock(next.start), 'student-meta'));
-          building.append(group(button(current?.kind === 'exam' ? '进入考场' : '进入教室', () => {
+          building.append(group(button(next.kind === 'exam' ? '进入考场' : '进入教室', () => {
             roomPosition = { x: 192, y: 145 };
-            show(current?.kind === 'exam' ? 'exam' : 'classroom', place);
+            show(next.kind === 'exam' ? 'exam' : 'classroom', place);
           }, { primary: true })));
         } else {
           building.append(element('p', '这里今天没有待上的课程。', 'student-meta'));
@@ -759,7 +942,11 @@
         return;
       }
       const standing = (life.people || []).filter(person => person.location === place && person.status?.includes('后排'));
-      content.append(classroom(student.state.profile, roomPosition, standing));
+      const session = student.state.activeClass || student.currentSession(place) ||
+        student.schedule().find(item => item.landmark === place && item.start > student.state.absoluteMinute);
+      if (!showRoom(session?.kind === 'exam' ? 'exam' : 'classroom', session, standing)) {
+        content.append(classroom(student.state.profile, roomPosition, standing));
+      }
       if (student.state.activeClass) {
         const lesson = student.state.activeClass;
         const room = card(lesson.title + ' · 第 ' + (lesson.segment + 1) + '/' + lesson.segments + ' 段',
@@ -770,8 +957,15 @@
         room.append(element('p', [stage, lesson.lesson?.title].filter(Boolean).join(' · '), 'student-meta'));
         room.append(element('p', text, 'student-lesson'));
         if (student.state.life.energy <= 25) room.append(element('p', '你有点犯困，这段课可以休息一会儿。', 'student-warning'));
-        if (rollCall !== lesson.id) {
-          room.append(group(button('点名 · 到', () => { rollCall = lesson.id; render(); showNotice('老师记下了你的回应。'); })));
+        if (story.log.call !== lesson.id) {
+          room.append(group(button('点名 · 到', () => { student.answerRollCall(); render(); showNotice('老师记下了你的回应。'); })));
+        } else if (!story.log.choice) {
+          const [title, line, help, focus] = window.PixelMissions.moment(lesson);
+          const chance = element('section', undefined, 'quest-moment');
+          chance.append(element('strong', title),element('p',line),group(
+            button(help + ' · 心情 +4 / 精力 −2', () => stamp(student.chooseMoment('help'))),
+            button(focus + ' · 压力 −3', () => stamp(student.chooseMoment('focus')))));
+          room.append(chance);
         }
         const choices = group(
           button('认真听讲', () => stamp(student.takeClassSegment('learn')), { primary: true }),
@@ -813,8 +1007,20 @@
         content.append(card('已有进行中的期末考试', '请回' + active.landmark + '继续答题。'));
         return;
       }
+      const session = active || student.currentSession(place) || student.schedule().find(item =>
+        item.kind === 'exam' && item.landmark === place && item.status === 'upcoming');
+      showRoom('exam', session);
       if (!active) {
-        const session = student.currentSession(place);
+        if (session?.kind === 'exam' && session.status === 'upcoming') {
+          const remaining = Math.ceil(session.start - student.state.absoluteMinute);
+          const waiting = card(titleOfExamination(session),
+            session.room + ' · ' + clock(session.start) + ' 开考，距开考还有 ' + remaining + ' 分钟。');
+          waiting.append(group(button('等到开始', () => {
+            if (advanceTo(session.start)) render();
+          }, { primary: true })));
+          content.append(waiting);
+          return;
+        }
         const exam = card(session?.kind === 'exam' ? titleOfExamination(session) : '期末考试',
           '开始考试时固定难度。这门课的掌握度越高，选到的题目越简单。');
         if (session?.kind === 'exam') {
@@ -866,16 +1072,19 @@
       content.append(exam);
     }
 
-    const renderers = { schedule: scheduleView, courses: coursesView, life: lifeView, social: socialView, report: reportView,
+    const renderers = { main: storyView, recap: recapView, schedule: scheduleView, courses: coursesView, life: lifeView, social: socialView, report: reportView,
       profile: profileView, crowd: crowdView, location: locationView, classroom: classView, exam: examView };
 
     function render() {
+      window.PixelRooms3D?.close();
       content.replaceChildren();
-      tabs.hidden = !student || ['location', 'classroom', 'exam'].includes(tab);
-      heading.textContent = { location: place, classroom: '学生课堂', exam: '期末考场' }[tab] || '学生手册';
+      dialog.classList.toggle('story-open', !student || tab === 'main' || tab === 'recap');
+      tabs.hidden = !student || ['location', 'classroom', 'exam','recap'].includes(tab);
+      heading.textContent = { location: place, classroom: '学生课堂', exam: '期末考场', recap:'校园日记' }[tab] || '学生手册';
       if (!student) {
-        const intro = card('石大的一学期', '在唐岛湾度过 ' + calendar.teachingWeeks + ' 个教学周。上课、做每周作业、安排生活，第 ' +
-          calendar.examWeek + ' 周参加期末考试。');
+        content.append(banner('唐岛湾的第一天', '新学期  /  周一  08:05'));
+        const intro = card('室友发来一条消息', '“到南门了吗？第一节高数 08:50 在南教 203，沈老师要点名。下课别走错，下一节在讲堂群！”');
+        intro.append(element('p','跟随主线完成当天的课、食堂用餐和图书馆学习，回寝休息可收集校园日章。16 个教学周后，在第 17 周参加期末考试。','student-meta'));
         intro.append(element('p', '课程、教室编号和生活费用为游戏设定。', 'student-meta'));
         intro.append(group(button('开始学生生活', activate, { primary: true })));
         content.append(intro);
@@ -886,7 +1095,9 @@
         option.setAttribute('aria-pressed', String(tab === value));
         return option;
       }));
+      story = window.PixelMissions.plan(student);
       renderers[tab]();
+      if (['location','classroom','exam','report'].includes(tab)) sceneMission();
     }
 
     byId('student-open').addEventListener('click', () => {
@@ -899,10 +1110,13 @@
       else if (student?.state.activeClass && isNear(student.state.activeClass.landmark)) show('classroom', student.state.activeClass.landmark);
       else {
         if (student) selectedDay = Math.min(student.dayIndex, lastCalendarDay);
-        show('schedule');
+        show('main');
       }
     });
     byId('student-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) window.PixelRooms3D?.close();
+    });
     const pauseButton = byId('student-clock-pause');
     const speedSelect = byId('student-clock-speed');
     pauseButton.addEventListener('click', () => {
@@ -919,6 +1133,10 @@
     return {
       get open() { return dialog.open; },
       get active() { return Boolean(student); },
+      get objective() { return story?.current; },
+      get mission() { return story; },
+      track, recordPhoto,
+      showStory() { if (student && ready()) show('main'); },
       get profile() { return student?.state.profile; },
       get locationNames() { return namedLocations; },
       initialize() {

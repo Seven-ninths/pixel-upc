@@ -50,6 +50,7 @@
       return position ? [{ id, name, color, ...position, found: false, follow: false, dir: 'right', moving: false }] : [];
     });
     const followers = [];
+    let spatial = false;
     const avenue = world.roads
       .filter(road => road.name === '光华大道' && !road.tunnel && !(road.layer < 0))
       .flatMap(road => road.points.slice(1).map(([x1, y1], i) => {
@@ -143,10 +144,10 @@
 
     function moveFollower(follower, index, dt) {
       const { cat, trail } = follower;
-      const gap = (index + 1) * units * 4.5;
+      const gap = (index + 1) * units * (spatial ? 1.65 : 4.5);
       const startX = cat.x, startY = cat.y;
       let travelled = 0;
-      let allowance = Math.min(dt * units * 150, follower.remaining - gap);
+      let allowance = Math.min(dt * units * (spatial ? 8 : 150), follower.remaining - gap);
       while (allowance > 0.0001 && trail.length) {
         const target = trail[0];
         const dx = target.x - cat.x, dy = target.y - cat.y;
@@ -247,6 +248,7 @@
 
     return {
       update, interact, visit, resetPosition,
+      setSpatial(value) { spatial = value; },
       setSeason(id) { if (seasons.has(id)) season = id; },
       get season() { return season; },
       get progress() { return progress; },
