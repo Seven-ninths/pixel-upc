@@ -22,24 +22,50 @@
     return assets.get(path);
   }
 
+  function decodeModel(encoded) {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded).buffer;
+    // Bound the temporary binary string on older offline browsers.
+    const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+    const bytes = new Uint8Array(encoded.length / 4 * 3 - padding);
+    const chunk = 65536;
+    for (let i = 0, offset = 0; i < encoded.length; i += chunk) {
+      const raw = atob(encoded.slice(i, i + chunk));
+      for (let j = 0; j < raw.length; j++) bytes[offset++] = raw.charCodeAt(j);
+    }
+    return bytes.buffer;
+  }
+
+  async function modelBuffer() {
+    const binary = document.querySelector('meta[name="campus-glb"]')?.content;
+    if (binary) {
+      const response = await fetch(binary);
+      if (!response.ok) throw Error('无法加载校园模型 (' + response.status + ')');
+      return response.arrayBuffer();
+    }
+    const file = 'assets3d/campus-data.js';
+    const embedded = $('embedded-campus');
+    if (!window.PixelCampusGLB && !embedded) await script(file);
+    try {
+      return decodeModel(embedded?.textContent || window.PixelCampusGLB);
+    } finally {
+      delete window.PixelCampusGLB;
+      assets.delete(file);
+    }
+  }
+
   async function loadScene(progress) {
     const modules = [
       ['assets3d/engine.js', window.PixelEngine], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
     ];
-    await Promise.all(modules.filter(([,loaded]) => !loaded).map(([path])=>script(path)));
     progress(25, '正在读取唐岛湾校区模型…');
-    const file = 'assets3d/campus-data.js';
-    const embedded = $('embedded-campus');
-    if (!window.PixelCampusGLB && !embedded) await script(file);
-    const raw = atob(embedded?.textContent || window.PixelCampusGLB);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
-    delete window.PixelCampusGLB;
-    assets.delete(file);
+    const [buffer] = await Promise.all([
+      modelBuffer(),
+      ...modules.filter(([,loaded]) => !loaded).map(([path]) => script(path)),
+    ]);
     progress(55, '正在铺设道路与建筑立面…');
     const loader = new window.PixelEngine.GLTFLoader();
-    const gltf = await new Promise((resolve, reject) => loader.parse(bytes.buffer, '', resolve, reject));
+    const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject));
     return gltf.scene;
   }
 
@@ -78,20 +104,27 @@
           #include <colorspace_fragment>
         }`
     }));
-    sky.renderOrder = -10;
+    // Opaque geometry writes depth first, so hidden sky pixels skip the cloud shader.
+    sky.renderOrder = 100;
     sun.shadow.mapSize.set(1536, 1536);
     Object.assign(sun.shadow.camera, { left:-36, right:36, top:36, bottom:-36, near:1, far:190 });
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias = -0.00028;
     sun.shadow.normalBias = 0.055;
     scene.add(sky, light, sun, sun.target);
-    const trees = [], foliage = new Map(), lamps = new Set(), windows = new Set();
+    const foliage = new Map(), lamps = new Set(), windows = new Set();
+    const blocks = root.children.map(node => ({
+      node, box: new T.Box3().setFromObject(node),
+      tree: /^校园树木/.test(node.userData.name || node.name),
+      near: true,
+    }));
+    const frustum = new T.Frustum(), clip = new T.Matrix4();
     const wind = { value: 0 }, strength = { value: 0 };
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const materials = new Map();
     root.traverse(node => {
-      const name = node.userData.name || node.name;
-      if (/^校园树木/.test(name)) trees.push({ node, box: new T.Box3().setFromObject(node) });
+      // The GLB transforms are fixed and already resolved by the terrain index.
+      node.matrixAutoUpdate = node.matrixWorldAutoUpdate = false;
       if (!node.isMesh) return;
       const original = node.material;
       if (!materials.has(original)) {
@@ -121,7 +154,6 @@
       node.castShadow = !node.material.transparent && !/校内道路|土层/.test(original.name);
       node.receiveShadow = true;
       node.geometry.computeBoundingSphere();
-      node.matrixAutoUpdate = false;
     });
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.
@@ -194,10 +226,6 @@
       strength.value = weather==='wind' ? .44 : weather==='rain' ? .15 : .035;
       const high = quality === 'high', low = quality === 'low';
       const reach = low ? 235 : high ? 575 : 395;
-      for (const tree of trees) {
-        const dist = tree.box.distanceToPoint(anchor);
-        tree.node.visible = (tree.node.visible ? dist - 15 : dist) < reach;
-      }
       if (lastSetting !== quality) {
         renderer.shadowMap.enabled = sun.castShadow = high;
         renderer.shadowMap.type = T.PCFShadowMap;
@@ -236,6 +264,18 @@
       }
       sun.target.position.copy(anchor);
       sun.position.copy(anchor).addScaledVector(skyColors.sunDir.value,92);
+      frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const projection = camera.projectionMatrix.elements;
+      const farCorner = fog.far * Math.hypot(1, 1 / projection[0], 1 / projection[5]) + 20;
+      // Reject whole building groups before Three.js visits their individual meshes.
+      // Keep offscreen casters for the high-quality shadow pass.
+      for (const block of blocks) {
+        const { node, box, tree } = block;
+        const distance = box.distanceToPoint(anchor);
+        const limit = tree ? reach : farCorner;
+        block.near = distance < limit + (block.near ? 15 : 0);
+        node.visible = block.near && (high || frustum.intersectsBox(box));
+      }
       particles.visible = weather === 'snow' || weather === 'rain';
       if (particles.visible) {
         const snowing = weather === 'snow';
@@ -249,7 +289,7 @@
         rainGeometry.attributes.position.needsUpdate = true;
       }
     }
-    return update;
+    return { update, frustum };
   }
   // A short ribbon on the current section avoids drawing a line through
   // walls or across the whole campus when only the next turn is visible.
@@ -547,7 +587,7 @@
       if (travel && autonomous !== travel) lastDrag = -10;
       autonomous = travel;
       setCamera(pos,dt,travel);
-      env(camera,pos,dt,details,preset);
+      env.update(camera,pos,dt,details,preset);
       shade?.update(pos,details.minutes,details.weather,preset);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);
@@ -616,7 +656,7 @@
       details.vehicles.forEach((car,i)=>add(car,'car','car-'+i));
       traffic?.vehicles.forEach((car,i)=>add(car,'car','campus-car-'+i));
       for (const id of actorState.keys()) if (!used.has(id)) actorState.delete(id);
-      cast.update({actors,dt,time:elapsed,camera});
+      cast.update({actors,dt,time:elapsed,camera,frustum:preset === 'high' ? null : env.frustum});
       audio?.update({dt,speed,cycling:player.cycling,minutes:details.minutes,weather:details.weather,nearby:$('location-name').textContent,paused:!!conversation});
       placeLabels(actors,pos,travel,$('markers3d').checked && details.goal ? details.goalName : null);
       last = pos.clone();

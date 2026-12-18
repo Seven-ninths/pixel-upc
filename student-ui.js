@@ -155,7 +155,27 @@
     const formatDay = day => formatWeek(weekOf(day)) + ' · ' + weekdays[weekdayOf(day)];
     const lastCalendarDay = calendar.examWeek * calendar.daysPerWeek - 1;
     const namedLocations = new Set([...courses.map(course => course.landmark), dorm, ...libraries, ...dining]);
-    let student = store.hasSave() ? store.create() : null;
+    const warning = byId('save-warning');
+    function onSaveStatus(error) {
+      warning.hidden = !error;
+      const open = byId('student-open');
+      open.classList.toggle('unsaved', Boolean(error));
+      open.textContent = error ? '手册 · 未保存' : '学生手册';
+      if (!error) {
+        showNotice('进度已保存。');
+        return;
+      }
+      const message = error === 'read' ? '无法安全读取原存档，已停止覆盖。请先检查原存档。'
+        : error === 'quota' ? '存储空间不足，请腾出空间后重试。'
+        : '请允许浏览器保存本地数据后重试。';
+      byId('save-message').textContent = '进度未保存，关闭页面会丢失新进度。' + message;
+      if (!dialog.open) markStatus('进度未保存，请打开学生手册重试。');
+    }
+    let student = store.hasSave() ? store.create({ onSaveStatus }) : null;
+    byId('save-retry').addEventListener('click', () => {
+      student.state.position = getPosition();
+      if (!student.save()) showNotice('重试失败，请检查浏览器存储设置。');
+    });
     let social = null;
     let tab = 'schedule';
     let selectedDay = 0;
@@ -214,7 +234,7 @@
     }
 
     function activate() {
-      student = store.create({ startMinute: 485 });
+      student = store.create({ startMinute: 485, onSaveStatus });
       student.save();
       buildSocial();
       syncWorld();
@@ -256,6 +276,7 @@
       if (minute === lastClockMinute) return;
       lastClockMinute = minute;
       const before = student.state.absoluteMinute;
+      student.state.position = getPosition();
       student.sync(absoluteMinutes);
       updateSchedule();
       const day = Math.floor(minute / calendar.dayMinutes);

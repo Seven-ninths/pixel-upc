@@ -364,7 +364,8 @@
       }
     }
 
-    function update({ actors, dt, time, camera }) {
+    const bounds = new T.Sphere();
+    function update({ actors, dt, time, camera, frustum }) {
       for (const b of batches) b.mesh.count = 0;
       const delta = Math.max(0, Math.min(0.1, dt || 0));
       const blend = 1 - Math.exp(-delta * 14);
@@ -392,6 +393,12 @@
         if (player && !a.cycling && pose.weight < 0.04 && !a.moving) pose.phase = 0;
         const rollingSpeed = a.cycling ? cadence * pose.stride : speed;
         pose.roll = (pose.roll + delta * rollingSpeed / 0.321) % TAU;
+        // Advance poses even when the actor is offscreen, without building its parts.
+        if (frustum && !player) {
+          bounds.center.set(a.x, a.y + 1, a.z);
+          bounds.radius = isCar ? 4 : 2.5;
+          if (!frustum.intersectsSphere(bounds)) continue;
+        }
         cursor = 0;
         const size = player || isCar || isCat || a.cycling ? 1 : 0.928 + (pose.seed % 12) * 0.011;
         const base = bone(null, a.x, a.y, a.z, 0, a.yaw || 0, 0, size);

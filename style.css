@@ -480,6 +480,13 @@ body:not(.is-3d) .status:not(:empty) { position: absolute; right: 0; bottom: 112
 }
 
 #student-open { color: #f7edba; border-color: #b1ad686d; }
+#save-warning, body .actions #student-open.unsaved {
+  background: #643623; color: #ffe2b5; border: 1px solid #f2b367;
+}
+#save-warning {
+  display: flex; align-items: center; gap: 12px; flex: none;
+  padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5;
+}
 #student-vitals .student-warning dd { color: #ffd0a2; }
 #student-next-class { margin: 0 0 5px; line-height: 1.35; }
 #student-next-class:empty { display: none; }

@@ -77,69 +77,7 @@
   });
   for (const destination of mapDestinations) landmarkSelect.add(new Option(destination.name, destination.name));
 
-  function contains(points, x, y) {
-    let inside = false;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const [ax, ay] = points[j];
-      const [bx, by] = points[i];
-      if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) inside = !inside;
-    }
-    return inside;
-  }
-
-  function outline(points) {
-    const edges = [];
-    const xs = points.map(([x]) => x);
-    const ys = points.map(([, y]) => y);
-    for (let i = 0; i < points.length; i++) {
-      const [x, y] = points.at(i - 1);
-      const dx = points[i][0] - x, dy = points[i][1] - y;
-      const lengthSquared = dx * dx + dy * dy;
-      if (lengthSquared) edges.push({ x, y, dx, dy, lengthSquared });
-    }
-    return {
-      points, edges,
-      left: Math.min(...xs), top: Math.min(...ys),
-      right: Math.max(...xs), bottom: Math.max(...ys),
-    };
-  }
-
-  const campusBoundary = outline(world.boundary);
-  const obstacles = [
-    ...world.buildings.filter(building => building.kind !== 'gate' && !building.walkable),
-    ...world.areas.filter(area => area.kind === 'water' || area.solid),
-  ].map(feature => ({ ...outline(feature.points), name: feature.name }));
-
-  function enclosing(shape, x, y, margin) {
-    return x >= shape.left - margin && x <= shape.right + margin &&
-      y >= shape.top - margin && y <= shape.bottom + margin;
-  }
-
-  function closestEdge(shape, x, y) {
-    let distance = Infinity;
-    let closestX, closestY, closest;
-    for (const edge of shape.edges) {
-      const t = Math.max(0, Math.min(1, ((x - edge.x) * edge.dx + (y - edge.y) * edge.dy) / edge.lengthSquared));
-      const edgeX = edge.x + t * edge.dx, edgeY = edge.y + t * edge.dy;
-      const separation = (x - edgeX) ** 2 + (y - edgeY) ** 2;
-      if (separation < distance) {
-        distance = separation;
-        closestX = edgeX;
-        closestY = edgeY;
-        closest = edge;
-      }
-    }
-    return { x: closestX, y: closestY, distance, edge: closest };
-  }
-
-  function collisionAt(x, y) {
-    if (!contains(campusBoundary.points, x, y)) return campusBoundary;
-    for (const obstacle of obstacles) {
-      if (!enclosing(obstacle, x, y, radius)) continue;
-      if (contains(obstacle.points, x, y) || closestEdge(obstacle, x, y).distance < radius ** 2) return obstacle;
-    }
-    return null;
-  }
+  const { collisionAt, inCampus, obstacles, enclosing, closestEdge } = window.PixelCollision.create(world, radius);
 
   function blocked(x, y) {
     return Boolean(collisionAt(x, y));
@@ -700,7 +638,7 @@
     }
     const x = (point.x - mapProjection.x) / mapProjection.scale;
     const y = (point.y - mapProjection.y) / mapProjection.scale;
-    if (!contains(world.boundary, x, y)) return;
+    if (!inCampus(x, y)) return;
     selectedPoint = { x, y, name: '地图落点' };
     landmarkSelect.value = '';
     walkStart.disabled = false;
@@ -1356,6 +1294,9 @@
   }
   studentUi.initialize();
   window.addEventListener('pagehide', studentUi.save);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) studentUi.save();
+  });
   observer.observe(scene);
   observer.observe(byId('map-viewport'));
   window.addEventListener('resize', resize);

@@ -49,6 +49,7 @@
   <script defer src="campus-details.js"></script>
   <script defer src="campus-view.js"></script>
   <script defer src="landmarks.js"></script>
+  <script defer src="collision.js"></script>
   <script defer src="navigation.js"></script>
   <script defer src="activities.js"></script>
   <script defer src="life.js"></script>
@@ -250,6 +251,10 @@
       <h2 id="student-title">学生手册</h2>
       <button id="student-close" type="button">关闭 <kbd aria-hidden="true">Esc</kbd></button>
     </header>
+    <div id="save-warning" hidden>
+      <span id="save-message" role="alert"></span>
+      <button id="save-retry" type="button">重试保存</button>
+    </div>
     <nav id="student-tabs" class="student-tabs" aria-label="学生手册栏目" hidden></nav>
     <div id="student-content" class="student-content"></div>
     <p id="student-feedback" class="student-feedback" role="status" aria-live="polite"></p>

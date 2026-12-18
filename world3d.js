@@ -60,13 +60,14 @@
     }
 
     // Static grid shared by terrain queries, the player and the orbit camera.
-    // Each cell stores references into the mesh's packed triangle buffer.
+    // Cells store only numeric offsets into a shared triangle buffer. Large
+    // triangles span many cells, so keep floor metadata once per triangle.
     const cells = new Map();
     function cell(i, j) {
       const id = key(i, j);
       let entry = cells.get(id);
       if (!entry) {
-        entry = { faces: [], floors: [], trunks: [] };
+        entry = { faces: [], floors: null, trunks: null };
         cells.set(id, entry);
       }
       return entry;
@@ -89,12 +90,15 @@
         a.fromBufferAttribute(position, start + 2).applyMatrix4(matrix);
         const trunk = { x, z, low, high: a.y, radiusSq: radius * radius };
         for (let i = tile(x - radius); i <= tile(x + radius); i++) {
-          for (let j = tile(z - radius); j <= tile(z + radius); j++) cell(i, j).trunks.push(trunk);
+          for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
         }
       }
     }
 
-    function indexMesh(mesh) {
+    const jobs = [];
+    const stride = 12; // three XYZ points, lowest Y, highest Y, railing flag
+    let sizeNeeded = 0;
+    function collectMesh(mesh) {
       if (!mesh.isMesh) return;
       const { index, attributes: { position } } = mesh.geometry;
       const material = mesh.material.name || '';
@@ -107,10 +111,18 @@
       const terrain = material.includes('校内道路');
       const floor = terrain || /浅色桥面铺装|广场花岗岩阶|铺装平台|混凝土阶梯/.test(material);
       const size = index ? index.count : position.count;
-      const data = new Float32Array(size / 3 * 11);
+      jobs.push({ mesh, bridge, railing, terrain, floor, size, start: sizeNeeded });
+      sizeNeeded += size / 3 * stride;
+    }
+
+    root.updateMatrixWorld(true);
+    root.traverse(collectMesh);
+    const data = new Float32Array(sizeNeeded);
+    for (const { mesh, bridge, railing, terrain, floor, size, start } of jobs) {
+      const { index, attributes: { position } } = mesh.geometry;
       const vertex = (point, i) => point.fromBufferAttribute(position, index ? index.getX(i) : i)
         .applyMatrix4(mesh.matrixWorld);
-      for (let n = 0, k = 0; n < size; n += 3, k += 11) {
+      for (let n = 0, k = start; n < size; n += 3, k += stride) {
         vertex(a, n);
         vertex(b, n + 1);
         vertex(d, n + 2);
@@ -123,9 +135,11 @@
         d.toArray(data, k + 6);
         data[k + 9] = low;
         data[k + 10] = high;
+        data[k + 11] = railing ? 1 : 0;
         // Only upward-facing, nonvertical triangles can support feet.
         const det = (b.x - a.x) * (d.z - a.z) - (d.x - a.x) * (b.z - a.z);
         const walkable = floor && (terrain ? Math.abs(det) > 1e-8 : det < -1e-8);
+        const surface = walkable ? { k, inv: 1 / det, terrain } : null;
         const x0 = tile(Math.min(a.x, b.x, d.x) - clearance);
         const z0 = tile(Math.min(a.z, b.z, d.z) - clearance);
         const x1 = tile(Math.max(a.x, b.x, d.x) + clearance);
@@ -133,16 +147,13 @@
         for (let i = x0; i <= x1; i++) {
           for (let j = z0; j <= z1; j++) {
             const entry = cell(i, j);
-            entry.faces.push(data, k, railing);
-            if (walkable) entry.floors.push(data, k, 1 / det, terrain);
+            entry.faces.push(k);
+            if (surface) (entry.floors ??= []).push(surface);
           }
         }
       }
     }
-    root.updateMatrixWorld(true);
-    root.traverse(indexMesh);
-
-    function readTriangle(data, k) {
+    function readTriangle(k) {
       a.fromArray(data, k);
       b.fromArray(data, k + 3);
       d.fromArray(data, k + 6);
@@ -155,16 +166,15 @@
       // ground level unless the overhead deck is too low to stand beneath it.
       const ceiling = Number.isFinite(previousY) ? previousY + 0.62 : 2.2;
       let elevation = -Infinity;
-      for (let i = 0; i < floors.length; i += 4) {
-        const data = floors[i], k = floors[i + 1], inv = floors[i + 2];
+      for (const { k, inv, terrain } of floors) {
         if (data[k + 10] <= elevation) continue;
-        readTriangle(data, k);
+        readTriangle(k);
         const u = ((x - a.x) * (d.z - a.z) - (z - a.z) * (d.x - a.x)) * inv;
         if (u < -1e-6 || u > 1.000001) continue;
         const v = ((z - a.z) * (b.x - a.x) - (x - a.x) * (b.z - a.z)) * inv;
         if (v < -1e-6 || u + v > 1.000001) continue;
         const y = a.y + u * (b.y - a.y) + v * (d.y - a.y);
-        if (floors[i + 3] || y <= ceiling) elevation = Math.max(elevation, y);
+        if (terrain || y <= ceiling) elevation = Math.max(elevation, y);
       }
       return Number.isFinite(elevation) ? elevation : 0;
     }
@@ -173,17 +183,15 @@
     function blocked(x, z, y = height(x, z)) {
       const entry = cells.get(key(tile(x), tile(z)));
       if (!entry) return false;
-      for (const trunk of entry.trunks) {
+      if (entry.trunks) for (const trunk of entry.trunks) {
         if (y > trunk.high || y + 1.7 < trunk.low) continue;
         if ((x - trunk.x) ** 2 + (z - trunk.z) ** 2 < trunk.radiusSq) return true;
       }
       // Retain the game's polygon collision. Test additional mesh obstacles
       // at torso and head height (e.g. gate stone, lamp posts and overhangs).
-      const faces = entry.faces;
-      for (let i = 0; i < faces.length; i += 3) {
-        const data = faces[i], k = faces[i + 1];
+      for (const k of entry.faces) {
         if (data[k + 10] < y + 0.53 || data[k + 9] > y + 1.76) continue;
-        readTriangle(data, k);
+        readTriangle(k);
         sample.set(x, y + 0.86, z);
         if (triangle.closestPointToPoint(sample, closest).distanceToSquared(sample) < clearance ** 2) return true;
         sample.y = y + 1.45;
@@ -214,11 +222,10 @@
         for (let iz = tile(Math.min(origin.z, ez)); iz <= tile(Math.max(origin.z, ez)); iz++) {
           const faces = cells.get(key(ix, iz))?.faces;
           if (!faces) continue;
-          for (let i = 0; i < faces.length; i += 3) {
-            if (faces[i + 2]) continue; // thin bridge rails only block walking
-            const data = faces[i], k = faces[i + 1];
+          for (const k of faces) {
+            if (data[k + 11]) continue; // thin bridge rails only block walking
             if (data[k + 10] < low || data[k + 9] > high) continue;
-            readTriangle(data, k);
+            readTriangle(k);
             for (const point of corners) {
               ray.origin.copy(point);
               if (ray.intersectTriangle(a, b, d, false, hit)) {

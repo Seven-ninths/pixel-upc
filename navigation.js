@@ -173,10 +173,17 @@
     markComponents(nodes);
     const usable = nodes.filter(node => node.component !== -1);
 
+    const spawnNode = findStart(world.spawn);
+
     function findStart(start) {
-      const candidates = usable.map(node => ({ node, gap: distance(start, node) }))
-        .filter(candidate => candidate.gap <= units * 45)
-        .sort((a, b) => a.gap - b.gap || a.node.index - b.node.index);
+      const candidates = [];
+      const range = units * 45;
+      for (const node of usable) {
+        if (Math.abs(node.x - start.x) > range || Math.abs(node.y - start.y) > range) continue;
+        const gap = distance(start, node);
+        if (gap <= range) candidates.push({ node, gap });
+      }
+      candidates.sort((a, b) => a.gap - b.gap || a.node.index - b.node.index);
       return candidates.find(candidate => edgeClear(start, candidate.node))?.node;
     }
 
@@ -275,7 +282,7 @@
 
     function landing(target) {
       if (![target?.x, target?.y].every(Number.isFinite) || !inBoundary(target, world.boundary, units)) return null;
-      const entrance = findStart(world.spawn);
+      const entrance = spawnNode;
       if (!entrance) return null;
       const approach = preferredEntrance(target, entrance.component);
       if (approach) return { ...approach.point };

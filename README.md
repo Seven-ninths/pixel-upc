@@ -48,4 +48,10 @@
 
 开发时在项目根目录运行 `node tools/build-offline.cjs`，生成 `dist/唐岛湾校园生活3D.html`。修改脚本、样式或模型后需重新生成。原始模型打包、引擎版本、素材来源和署名见 [assets3d/README.md](assets3d/README.md)。单文件版包含完整模型，对外分发前请核对素材授权。
 
-用 `node --test tests/missions.cjs` 测试主线、旧档、选课与跨日逻辑，以及从开学到三门期末考试的模拟流程。
+## 网页版与测试
+
+运行 `node tools/build-web.cjs` 生成 `dist/web`。通过 HTTP 或 HTTPS 提供该目录，浏览器会直接读取二进制 GLB。未压缩模型文件约 34.83 MB，省去 Base64 编码。双击运行请使用项目根目录的 `index.html` 或单文件版。两种打包方式都会校验原始模型的 SHA-256。
+
+存档失败时，打开「手册 · 未保存」查看原因，恢复浏览器存储权限或腾出空间后点击「重试保存」。若原档无法读取，游戏会保留原档。新进度保存成功前请勿关闭页面或刷新。
+
+运行 `node --test tests/missions.cjs tests/reliability.cjs` 检查学期任务、旧档、存储故障恢复、地图碰撞和导航。

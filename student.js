@@ -232,11 +232,15 @@
 
   function load(storage) {
     try {
-      const saved = JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null');
+      // null means empty. undefined means we could not safely read the old slot.
+      if (!storage) return undefined;
+      const raw = storage.getItem(STORAGE_KEY);
+      if (raw == null) return null;
+      const saved = JSON.parse(raw);
       return [1, 2].includes(saved?.version) && plainObject(saved.state) && Number.isSafeInteger(saved.state.absoluteMinute)
-        && saved.state.absoluteMinute >= 0 ? saved : null;
+        && saved.state.absoluteMinute >= 0 ? saved : undefined;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
@@ -269,8 +273,8 @@
   }
 
   function create(options = {}) {
-    const storage = storageFor(options);
-    const envelope = load(storage);
+    const envelope = load(storageFor(options));
+    let unreadable = envelope === undefined;
     const saved = envelope?.state;
     const migrating = envelope?.version === 1;
     const start = Number.isFinite(options.startMinute) ? clamp(Math.floor(options.startMinute), 0, DAY - 1) : FIRST_MINUTE;
@@ -320,14 +324,27 @@
     };
     const titleFor = id => courses.find(course => course.id === id)?.title;
 
+    let lastError = null;
     function save() {
+      let error = null;
       try {
-        if (!storage) return false;
-        storage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, state }));
-        return true;
-      } catch {
-        return false;
+        const storage = storageFor(options);
+        if (!storage) error = 'storage';
+        else {
+          // After a read error only write to an empty slot. Never overwrite
+          // an existing, possibly newer or damaged, save with a fresh game.
+          if (unreadable && load(storage) === null) unreadable = false;
+          if (unreadable) error = 'read';
+          else storage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, state }));
+        }
+      } catch (failure) {
+        error = failure?.name === 'QuotaExceededError' ? 'quota' : 'storage';
       }
+      if (lastError !== error) {
+        lastError = error;
+        options.onSaveStatus?.(error);
+      }
+      return !error;
     }
 
     function adjust(changes) {

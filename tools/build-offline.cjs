@@ -12,11 +12,7 @@ let html = read('index.html')
     return '';
   });
 if (scripts.at(-1) !== 'game.js') throw Error('Check entry script order before bundling');
-const data = read('assets3d/campus-data.js');
-const start = data.indexOf('Z2xURgIA');
-const base64 = start > 0 ? data.slice(start, data.indexOf(data[start-1], start)) : '';
-if (!base64 || Buffer.from(base64.slice(0,8),'base64').toString('ascii',0,4)!=='glTF')
-  throw Error('No embedded GLB found');
+const { base64 } = require('./read-model.cjs')();
 const preloads = ['assets3d/engine.js','world3d.js','paving3d.js','actors3d.js'];
 const tag = file => '<script>\n'+read(file).replace(/<\/script/gi, '<\\/script')+'\n</script>';
 const bodyEnd = html.lastIndexOf('</body>');
