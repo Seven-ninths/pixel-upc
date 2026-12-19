@@ -13,7 +13,7 @@ let html = read('index.html')
   });
 if (scripts.at(-1) !== 'game.js') throw Error('Check entry script order before bundling');
 const { base64 } = require('./read-model.cjs')();
-const preloads = ['assets3d/engine.js','world3d.js','paving3d.js','actors3d.js'];
+const preloads = ['assets3d/engine.js','assets3d/landscape-data.js','landscape3d.js','world3d.js','paving3d.js','actors3d.js'];
 const tag = file => '<script>\n'+read(file).replace(/<\/script/gi, '<\\/script')+'\n</script>';
 const bodyEnd = html.lastIndexOf('</body>');
 const license = '<!-- Three.js r170\n'+read('assets3d/THREE-LICENSE.txt')+'\n-->';

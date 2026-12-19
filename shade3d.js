@@ -20,7 +20,7 @@
     return tex;
   }
 
-  function create(T, scene, root, geo) {
+  function create(T, scene, root, geo, world) {
     const trees = [], lamps = [];
     const v = new T.Vector3();
     root.updateMatrixWorld(true);
@@ -56,6 +56,24 @@
       }
     });
 
+    // Coastal planting lies outside the walkable map.
+    const gate=geo.toMap(235.5,435);
+    const shore=trees.length;
+    const unit=world.geo.unitsPerMeter;
+    for (let i=0;i<760;i++) {
+      const x=(i*317.483)%1100-550, z=108+(i*23.243)%72;
+      if (Math.hypot(x-194,z-174)<27 || Math.abs(x)<8) continue;
+      const point=geo.to3D({x:gate.x+x*unit,y:gate.y+z*unit});
+      trees.push({x:point.x,z:point.z,base:0,length:2.9+1.1*Math.sin(i*5.21)});
+    }
+    const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
+      new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);
+    const stem=new T.Matrix4();
+    for (let i=shore;i<trees.length;i++) {
+      const {x,z,length}=trees[i];
+      stems.setMatrixAt(i-shore,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
+    }
+    scene.add(stems);
     const canopy = mask(T, (x, y, r) => {
       const angle = Math.atan2(y, x);
       const edge = 0.86 + 0.055 * Math.sin(5 * angle) + 0.043 * Math.sin(9 * angle + 1);
@@ -76,7 +94,7 @@
       scene.add(mesh);
       return mesh;
     };
-    const shadows = projected(0x14271e, canopy, trees.length * 2, T.NormalBlending);
+    const shadows = projected(0x101a29, canopy, trees.length * 2, T.NormalBlending);
     shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
     const pools = projected(0xffc676, pool, lamps.length, T.AdditiveBlending);
     const halos = new T.Points(new T.BufferGeometry().setFromPoints(lamps), new T.PointsMaterial({
@@ -114,13 +132,13 @@
       const angle = (minutes / 60 - 6) * Math.PI / 12;
       const altitude = Math.sin(angle);
       const cloud = weather === 'rain' || weather === 'snow' || weather === 'fog';
-      const night = clamp((0.10 - altitude) / 0.19);
+      const night = clamp((0.19 - altitude) / 0.25);
       pools.visible = halos.visible = lamps.length > 0 && night > 0;
-      pools.material.opacity = 0.22 * night;
+      pools.material.opacity = 0.37 * night;
       halos.material.opacity = (cloud ? 1 : 0.88) * night;
       const direct = clamp((altitude + 0.02) / 0.29) * (cloud ? 0.42 : 1);
       shadows.visible = direct > 0 && trees.length > 0;
-      shadows.material.opacity = direct * (quality === 'high' ? 0.10 : 0.34);
+      shadows.material.opacity = direct * (quality === 'low' ? 0.48 : 0.14);
       if (!shadows.visible) return;
       if (previous.distanceToSquared(anchor) < 144 && Math.abs(minutes - lastSun) < 3 && quality === lastQuality) return;
       previous.copy(anchor);
@@ -152,7 +170,7 @@
         item.dispose();
       }
     }
-    return { update, dispose };
+    return { update, dispose, trees };
   }
 
   window.PixelShade3D = { create };

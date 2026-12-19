@@ -160,6 +160,7 @@
       warning.hidden = !error;
       const open = byId('student-open');
       open.classList.toggle('unsaved', Boolean(error));
+      if (error) document.body.classList.remove('clean-view');
       open.textContent = error ? '手册 · 未保存' : '学生手册';
       if (!error) {
         showNotice('进度已保存。');

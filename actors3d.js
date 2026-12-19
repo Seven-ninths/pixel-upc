@@ -70,6 +70,7 @@
       const old = batch.mesh;
       const mesh = new T.InstancedMesh(batch.geometry, batch.material, size);
       mesh.name = batch.name;
+      mesh.castShadow = mesh.receiveShadow = batch.material === matte;
       mesh.frustumCulled = false; // The caller culls actors before submitting them.
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.setColorAt(0, tint);

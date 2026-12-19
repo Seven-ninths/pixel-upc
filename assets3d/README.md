@@ -24,6 +24,12 @@ window.PixelEngine = { THREE, GLTFLoader };
 
 运行 `npx esbuild entry.js --bundle --minify --target=es2020 --format=iife --legal-comments=inline --outfile=engine.js`。将输出文件和 Three.js 的许可证放回本目录。游戏运行时从本地加载引擎。
 
+## 天空与景观纹理
+
+`landscape-data.js` 以 WebP 数据保存唐岛湾校区航拍项目的运行时纹理。日间和黄昏天空取自该项目使用的 `kloofendal_48d_partly_cloudy_puresky` 和 `kloppenheim_06_puresky`，路面、草地和墙面使用 `asphalt_02`、`aerial_grass_rock` 和 `concrete_wall_007` 的细节通道。以上源素材来自 Poly Haven。树冠图集来自原项目的程序化树叶数据，四个通道分别保存受光、枝叶分区、深度与透明度。
+
+这些纹理由 `landscape3d.js` 在浏览器中加载。目录版请保留全部脚本，单文件版和网页构建均已包含材质。游戏独立绘制实时场景，无需视频文件。
+
 ## 模型来源
 
 原始 GLB 由用户提供。模型元数据注明，建筑轮廓和地形参考 [OpenStreetMap 贡献者提供的校园数据](https://www.openstreetmap.org/way/222840628)，适用 [ODbL 1.0](https://www.openstreetmap.org/copyright)。全景影像来自中国石油大学（华东）与 720 云的[全景石大](https://www.720yun.com/vr/f83jzgyOea6)，另附[学校体育场馆资料](https://sports.upc.edu.cn/7677/list.htm)。未实测的建筑细节、遮挡面、树木和器械位置为近似复原。

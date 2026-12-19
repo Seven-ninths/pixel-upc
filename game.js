@@ -102,6 +102,7 @@
 
   function switchView(enabled, remember = true) {
     clearInput();
+    document.body.classList.remove('clean-view');
     three = enabled;
     loading = false;
     curtain.hidden = true;
@@ -976,6 +977,7 @@
   modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
   byId('load-cancel').addEventListener('click', () => switchView(false));
   byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
+  byId('aerial-toggle').addEventListener('click', () => spatial?.toggleAerial());
   function openSettings() {
     clearInput();
     byId('weather3d').value = life.weather;
@@ -1052,6 +1054,11 @@
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches?.('input, textarea, select') || (modalOpen() && !mapDialog.open)) return;
     const key = event.key.toLowerCase();
+    if (three && !mapDialog.open && (key === 'h' || (key === 'escape' && document.body.classList.contains('clean-view')))) {
+      event.preventDefault();
+      if (!event.repeat) document.body.classList.toggle('clean-view');
+      return;
+    }
     if (!mapDialog.open && key === 'q' && studentUi.active) {
       event.preventDefault();
       if (!event.repeat) trackMission();
@@ -1067,11 +1074,12 @@
       stopTravel();
       return;
     }
-    if (three && !mapDialog.open && ['escape', 'c', 'v'].includes(key)) {
+    if (three && !mapDialog.open && ['escape', 'c', 'v', 'b'].includes(key)) {
       event.preventDefault();
       if (!event.repeat) {
         if (key === 'escape') openSettings();
         if (key === 'v') spatial.toggleCamera();
+        if (key === 'b') spatial.toggleAerial();
         if (key === 'c') spatial.recenter();
       }
       return;

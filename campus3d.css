@@ -54,7 +54,14 @@
 .is-3d #clock-jump, .is-3d .student-clock-controls select {background:#274650;border-radius:6px}
 .is-3d .seasons button,.is-3d .camera-actions button {border-radius:6px;box-shadow:none}
 .is-3d .seasons button[aria-pressed=true] {background:#fbe1a9;border-color:transparent}
-.camera-actions {display:grid;grid-template-columns:1fr 32px;gap:5px;border-top:1px solid #ffffff24;padding-top:8px}
+.camera-actions {display:grid;grid-template-columns:1fr 36px 28px;gap:4px;border-top:1px solid #ffffff24;padding-top:8px}
+.is-3d.clean-view .explorer > :not(#scene3d,.model-credit,.map-credit) {visibility:hidden;pointer-events:none}
+.is-3d.clean-view #scene3d {cursor:grab}
+@media (max-width:920px) {
+  .is-3d .camera-actions {grid-template-columns:1fr 1fr;gap:4px}
+  .is-3d .camera-actions #world-options {grid-column:1/-1}
+}
+.camera-actions #aerial-toggle[aria-pressed="true"] {background:#ffe3a0;color:#263a35}
 .camera-actions button {min-block-size:29px;font-size:12px;padding:0}
 #view-options label {display:flex;align-items:center;justify-content:space-between;margin:16px 0;font-size:14px}
 #view-options select {border:1px solid var(--outline);background:#244739;padding:8px;border-radius:8px;color:var(--ink)}

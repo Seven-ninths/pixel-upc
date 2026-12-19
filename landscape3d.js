@@ -1,0 +1,349 @@
+// Outdoor materials for the Tangdaowan walk. All texture inputs work offline.
+(() => {
+  'use strict';
+  async function load(T) {
+    const loader = new T.TextureLoader();
+    const textures = {};
+    await Promise.all(Object.entries(window.CampusTextures).map(async ([key, url]) => {
+      const map = await loader.loadAsync(url);
+      map.wrapS = T.RepeatWrapping;
+      if (key !== 'day' && key !== 'sunset') map.wrapT = T.RepeatWrapping;
+      if (key === 'crowns') map.flipY = false; // atlas rows run from trunk to crown
+      map.anisotropy = key === 'road' || key === 'turf' ? 4 : 1;
+      textures[key] = map;
+    }));
+    return textures;
+  }
+
+  const skyShader = `
+    varying vec3 dir;
+    uniform vec3 horizon,sunDir;
+    uniform float day,dusk,cloudCover;
+    uniform sampler2D clearSky,eveningSky;
+    float randomCell(vec2 p) {return fract(sin(dot(p,vec2(27.87,17.91)))*4536.51);}
+    // A distant, atmospheric backdrop outside the playable campus. Leave the
+    // view down the bay open and fade the skyline into the hills in mist.
+    vec3 skyline(vec3 color,float az,float y,float row,float bay) {
+      float x=az*row+row*.137;
+      float key=floor(x);
+      float seed=randomCell(vec2(key,row));
+      float height=(.021+.044*seed)*(.66+.34*cos(az*72.));
+      float width=.46+.43*randomCell(vec2(row,key));
+      float u=fract(x);
+      if (u>width || y>height || y<-.12 || seed<.32) return color;
+      float face=step(u,width*.28);
+      vec2 panes=vec2(u*14.,(height-y)*312.);
+      vec2 edge=abs(fract(panes)-.5);
+      float glass=1.-smoothstep(.23,.42,max(edge.x,edge.y));
+      vec3 base=horizon*(.55+.10*seed+.16*face-.13*glass);
+      float lights=step(.75,randomCell(floor(panes)+key))*glass;
+      base+=vec3(1.,.6,.27)*lights*(1.-day)*.18;
+      float density=(1.-bay)*(1.-cloudCover)*smoothstep(-.063,-.005,y);
+      return mix(color,base,density*(row>200.?.58:.86));
+    }
+    void main() {
+      vec3 d=normalize(dir);
+      float az=atan(-d.z,d.x)*.15915494;
+      float h=clamp(d.y,0.,1.);
+      float y=asin(h)*.63661977;
+      vec3 blue=texture2D(clearSky,vec2(.42-az,y)).rgb;
+      vec3 gold=texture2D(eveningSky,vec2(.68-az,y)).rgb;
+      vec3 stars=mix(vec3(.45,.25,.35),vec3(.038,.076,.19),1.-exp(-6.*h));
+      stars*=.68+.74*gold;
+      float point=fract(sin(dot(floor(d*550.),vec3(35.7,118.3,6.4)))*12423.7);
+      stars+=step(.9993,point)*smoothstep(.12,.6,h)*.53;
+      vec3 sky=mix(stars,mix(blue,gold,dusk),day);
+      sky=mix(sky,vec3(dot(sky,vec3(.26,.58,.16)))*vec3(.85,.94,1.),cloudCover);
+      vec3 col=mix(horizon,pow(sky,vec3(2.2)),smoothstep(-.018,.185,d.y));
+      float ridge=.033+.016*sin(az*45.)+.009*sin(az*94.)+.003*sin(az*320.)+.0014*sin(az*830.);
+      float foothills=.01+.009*cos(az*57.)+.006*cos(az*166.)+.002*sin(az*528.);
+      col=mix(horizon*vec3(.73,.78,.86),col,smoothstep(ridge-.002,ridge+.002,d.y));
+      col=mix(horizon*vec3(.48,.56,.69),col,smoothstep(foothills-.002,foothills+.002,d.y));
+      col=mix(col,horizon,smoothstep(.0,.065,-d.y));
+      if (d.y<.11) {
+        float bay=smoothstep(.38,.75,dot(d.xz,vec2(.593,.805)));
+        col=skyline(col,az,d.y,218.,bay);
+        col=skyline(col,az,d.y,143.,bay);
+      }
+      float mu=max(0.,dot(d,sunDir));
+      col+=mix(vec3(1.,.94,.84),vec3(1.,.43,.16),dusk)*day*(1.-cloudCover)*
+        (.09*pow(mu,14.)+.28*pow(mu,220.)+1.65*pow(mu,3500.));
+      gl_FragColor=vec4(col,1.);
+      #include <colorspace_fragment>
+    }`;
+
+  // Crossed, slightly inclined branch layers share a real 3D trunk. Their
+  // offsets stay fixed in world space, so walking around a tree reveals depth.
+  function grove(T, scene, trees, textures, sky, wind, strength) {
+    const cells = new Map();
+    const hue = { value: new T.Color() };
+    const mat = new T.MeshBasicMaterial({
+      map:textures.crowns, vertexColors:true, side:T.DoubleSide, alphaTest:.39,
+    });
+    mat.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, { breeze:strength, clock:wind, hue, day:sky.day, dusk:sky.dusk });
+      shader.vertexShader = 'uniform float clock,breeze;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', `#include <begin_vertex>
+          float tip=fract(uv.y*2.);
+          transformed.x+=tip*tip*breeze*sin(clock+position.x*.34+position.z*.21);
+          transformed.z+=tip*breeze*.46*sin(clock*1.3+position.y*.52+position.x);`);
+      shader.fragmentShader = 'uniform float day,dusk; uniform vec3 hue;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>', `
+          vec4 branch=texture2D(map,vMapUv);
+          float leaf=smoothstep(.27,.84,branch.g);
+          float y=fract(vMapUv.y*2.);
+          float light=(.20+1.58*branch.r*branch.r)*(.58+.75*branch.b)*(.58+.66*y);
+          vec3 sun=mix(vec3(.12,.16,.28),mix(vec3(1.02,1.,.92),vec3(1.05,.58,.43),dusk),day);
+          diffuseColor.rgb=mix(vec3(.12,.067,.034),vColor.rgb*hue,leaf)*light*sun;
+          diffuseColor.a=branch.a*smoothstep(.18,.28,y);
+        `).replace('#include <color_fragment>', '');
+    };
+    let seed=2149;
+    const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const colors=[0x537f3e,0x789444,0x507c4c,0x6e943f,0x396f4d,0x82984b];
+    const color=new T.Color();
+    for (const tree of trees) {
+      const {x,z,base,length} = tree;
+      const id = Math.floor(x/84)*4096+Math.floor(z/84);
+      if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[]});
+      const {p,uv,c,idx} = cells.get(id);
+      const height = Math.min(19, length*(2.14+random()*.27));
+      const width = height*(.87+random()*.32);
+      color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
+      const angle = random()*Math.PI;
+      for (let k=0;k<6;k++) {
+        const twig=k>=3;
+        const a = angle+(twig ? (k-3)*Math.PI*2/3+.51 : k*Math.PI/3);
+        const dx=Math.cos(a), dz=Math.sin(a);
+        const tile=Math.floor(random()*4);
+        const start=p.length/3;
+        const lean=(random()-.5)*.21;
+        const size=width*(twig ? .51 : .9+random()*.16);
+        const branchHeight=.36+random()*.14;
+        for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
+          const side=(u-.5)*size;
+          const across=twig ? (.38-.3*v)*width : lean*(v-.34)*height;
+          const elevation=twig ? branchHeight+.52*v : v;
+          p.push(x+dx*side-dz*across,base+height*elevation,z+dz*side+dx*across);
+          const atlasY=twig ? .37+.626*v : .004+.992*v;
+          uv.push(((tile%2)+.004+.992*u)*.5,((tile>>1)+atlasY)*.5);
+          c.push(color.r,color.g,color.b);
+        }
+        idx.push(start,start+1,start+2,start,start+2,start+3);
+      }
+    }
+    const groups=[];
+    for (const {p,uv,c,idx} of cells.values()) {
+      const g=new T.BufferGeometry();
+      for (const [name,values,size] of [['position',p,3],['uv',uv,2],['color',c,3]])
+        g.setAttribute(name,new T.Float32BufferAttribute(values,size));
+      g.setIndex(idx);
+      g.computeBoundingBox();
+      const mesh=new T.Mesh(g,mat);
+      mesh.castShadow=true;
+      scene.add(mesh);
+      groups.push(mesh);
+    }
+    return (anchor,reach,season) => {
+      if (season==='autumn') hue.value.setRGB(2.95,.69,.29);
+      else if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
+      else if (season==='winter') hue.value.setRGB(1.98,1.48,2.7);
+      else hue.value.setRGB(1,1,1);
+      for (const mesh of groups) mesh.visible=mesh.geometry.boundingBox.distanceToPoint(anchor)<reach;
+    };
+  }
+
+  function facade(mat, sky, textures) {
+    const glass=/玻璃|glass/.test(mat.name);
+    const photo=/实景立面|实景入口/.test(mat.name);
+    if (!glass && !photo && !/^(brick|stone|concrete|cream|white|frame)$/.test(mat.name)) return;
+    mat.customProgramCacheKey=()=>glass?'pane':photo?'photo':'mineral';
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{day:sky.day,dusk:sky.dusk,wall:{value:textures.stone}});
+      shader.vertexShader='varying vec3 site;\n'+shader.vertexShader.replace('#include <project_vertex>',
+        'site=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+      shader.fragmentShader='varying vec3 site; uniform float day,dusk; uniform sampler2D wall;\n'+
+        shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+          #include <emissivemap_fragment>
+          vec2 plane=vec2(site.x*.804-site.z*.593+site.x*.593+site.z*.804,site.y);
+          float grain=texture2D(wall,plane*.22).r;
+          diffuseColor.rgb*=(.86+.26*grain)*mix(.62,1.,smoothstep(.0,2.8,site.y));
+          ${glass||photo?`
+          vec2 cell=plane/vec2(3.18,3.45);
+          vec2 inside=abs(fract(cell)-.5);
+          float pane=${glass?'1.':'(1.-smoothstep(.09,.32,diffuseColor.g))*smoothstep(-.015,.04,diffuseColor.b-diffuseColor.r)'};
+          float room=fract(sin(dot(floor(cell),vec2(12.73,25.97)))*3752.);
+          float frame=1.-smoothstep(.393,.452,max(inside.x,inside.y));
+          float lit=pane*frame*smoothstep(.52,.57,room)*smoothstep(1.5,3.6,site.y);
+          vec3 warmth=mix(vec3(1.,.51,.21),vec3(.91,.83,.67),smoothstep(.83,.99,room));
+          totalEmissiveRadiance+=lit*warmth*(1.-day*.99+dusk*.3)*(.45+room*.5);
+          totalEmissiveRadiance+=pane*vec3(.028,.062,.11)*day*(.35+.65*smoothstep(2.,22.,site.y));
+          `:''}
+        `);
+    };
+  }
+  // The film uses a local east/north grid with its origin at the gate.
+  // Keep the waterfront outside the walkable collision map.
+  function waterfront(T,scene,geo,world,sky,textures) {
+    const gate=geo.toMap(235.5,435);
+    const scale=world.geo.unitsPerMeter;
+    const center=geo.to3D({x:gate.x+194*scale,y:gate.y+174*scale});
+    const wheel=new T.Group(), rotor=new T.Group();
+    wheel.position.set(center.x,42,center.z);
+    wheel.rotation.y=world.northAngle+.403;
+    scene.add(wheel);
+    wheel.add(rotor);
+    const steel=new T.MeshLambertMaterial({color:0xa6a8a5});
+    const rim=new T.MeshLambertMaterial({color:0xfbf1dc});
+    const pod=new T.MeshLambertMaterial({color:0x263c52});
+    const trim=new T.MeshLambertMaterial({color:0xbcb3a1});
+    const cables=new T.MeshLambertMaterial({color:0xbab4ae});
+    const plinth=new T.Mesh(new T.CylinderGeometry(20,23,5,36),steel);
+    plinth.position.y=-39.7;
+    wheel.add(plinth);
+    const deck=new T.Mesh(new T.CylinderGeometry(21.5,21.5,.55,48),trim);
+    deck.position.y=-37.4;
+    wheel.add(deck);
+    for (const y of [-41,-39.75,-38.4]) {
+      const band=new T.Mesh(new T.TorusGeometry(20+(-37-y)*.6,.17,6,64),trim);
+      band.position.y=y;
+      band.rotation.x=Math.PI/2;
+      wheel.add(band);
+    }
+    for (const z of [-1.65,1.65]) {
+      const ring=new T.Mesh(new T.TorusGeometry(37,.42,6,120),rim);
+      ring.position.z=z;
+      rotor.add(ring);
+    }
+    const vec=(x,y,z)=>new T.Vector3(x,y,z);
+    function bars(parent,pairs,material) {
+      const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,6),material,pairs.length);
+      const pose=new T.Object3D(),up=vec(0,1,0);
+      pairs.forEach(([a,b,r],i)=>{
+        pose.position.lerpVectors(a,b,.5);
+        pose.scale.set(r,a.distanceTo(b),r);
+        pose.quaternion.setFromUnitVectors(up,b.clone().sub(a).normalize());
+        pose.updateMatrix();
+        mesh.setMatrixAt(i,pose.matrix);
+      });
+      parent.add(mesh);
+    }
+    const supports=[],spokes=[];
+    for (const s of [-1,1]) for (const t of [-1,1])
+      supports.push([vec(0,0,s*4),vec(16*t,-38,s*9),.96]);
+    bars(wheel,supports,steel);
+    const hub=new T.Mesh(new T.CylinderGeometry(3,3,10,24),rim);
+    hub.rotation.x=Math.PI/2;
+    wheel.add(hub);
+    const cabins=new T.InstancedMesh(new T.CylinderGeometry(1.36,1.28,1.75,10),pod,36);
+    const caps=new T.InstancedMesh(new T.CylinderGeometry(1.35,1.47,.43,10),trim,72);
+    const struts=new T.InstancedMesh(new T.BoxGeometry(.105,2.1,.105),trim,144);
+    wheel.add(cabins,caps,struts);
+    const circle=(angle,r,z)=>vec(r*Math.cos(angle),r*Math.sin(angle),z);
+    for (let i=0;i<72;i++) {
+      const a=i*Math.PI/36;
+      spokes.push([circle(a,37,-1.65),circle(a,37,1.65),.21]);
+      if (i%2===0) for (const side of [-1,1])
+        spokes.push([circle(a,37,1.65*side),circle(a+.3*side,2,side*4),.106]);
+    }
+    bars(rotor,spokes,cables);
+    const transform=new T.Matrix4();
+    const clock={value:0};
+    const water=new T.ShaderMaterial({
+      side:T.DoubleSide, uniforms:{...sky,clock,waves:{value:textures.turf},wheelPos:{value:wheel.position}},
+      vertexShader:`
+        varying vec3 place;
+        void main(){
+          place=(modelMatrix*vec4(position,1.)).xyz;
+          gl_Position=projectionMatrix*viewMatrix*vec4(place,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D clearSky,eveningSky,waves;
+        uniform vec3 horizon,sunDir,wheelPos;
+        uniform float clock,day,dusk;
+        varying vec3 place;
+        void main(){
+          vec3 view=normalize(cameraPosition-place);
+          vec2 uv=place.xz*vec2(.009,.045);
+          float noise=texture2D(waves,uv+clock*.009).r+texture2D(waves,uv.yx*.63-clock*.012).r-1.;
+          vec3 ref=reflect(-view,normalize(vec3(.065*noise,1.,.17*noise)));
+          float az=atan(-ref.z,ref.x)*.15915494;
+          float h=asin(clamp(ref.y,0.,1.))*.63662;
+          vec3 skies=mix(texture2D(clearSky,vec2(.42-az,h)).rgb,
+                         texture2D(eveningSky,vec2(.68-az,h)).rgb,dusk);
+          vec3 tint=mix(vec3(.084,.05,.12),skies*skies,day);
+          vec3 col=mix(vec3(.022,.12,.16)*(.25+.75*day),tint,.22+.58*pow(1.-view.y,3.));
+          vec3 toWheel=wheelPos-place;
+          float along=dot(toWheel,ref);
+          float radial=length(toWheel-along*ref);
+          col+=vec3(1.,.72,.36)*exp(-abs(radial-37.)*.32)*step(0.,along)*(1.-day+.14*dusk);
+          col+=vec3(1.,.74,.53)*pow(max(0.,dot(ref,sunDir)),185.)*day;
+          gl_FragColor=vec4(mix(col*(1.+noise*.42),horizon,smoothstep(320.,920.,distance(place,cameraPosition))),1.);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const coast = new T.Group();
+    coast.position.set(235.5,0,435);
+    coast.rotation.y=world.northAngle;
+    scene.add(coast);
+    const ocean=new T.Mesh(new T.PlaneGeometry(3600,1650),water);
+    ocean.rotation.x=-Math.PI/2;
+    ocean.position.set(0,.007,1034);
+    coast.add(ocean);
+    const path=new T.Mesh(new T.BoxGeometry(1120,.18,12),steel);
+    path.position.set(0,.02,192);
+    coast.add(path);
+    const lights=[],poles=[];
+    for (let i=-24;i<=24;i++) {
+      const x=i*22;
+      poles.push([vec(x,0,197),vec(x,5,197),.11]);
+      lights.push(vec(x,5,197));
+    }
+    bars(coast,poles,steel);
+    const dots=document.createElement('canvas');
+    dots.width=dots.height=64;
+    const ctx=dots.getContext('2d');
+    const grad=ctx.createRadialGradient(32,32,0,32,32,32);
+    for (const [r,a] of [[0,1],[.09,.92],[.18,.4],[.44,.115],[1,0]]) grad.addColorStop(r,'rgba(255,255,255,'+a+')');
+    ctx.fillStyle=grad;
+    ctx.fillRect(0,0,64,64);
+    const halo=new T.CanvasTexture(dots);
+    const glow=new T.Points(new T.BufferGeometry().setFromPoints(lights),
+      new T.PointsMaterial({color:0xffbf63,map:halo,size:15,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+    coast.add(glow);
+    const pools=new T.InstancedMesh(new T.PlaneGeometry(19,13),
+      new T.MeshBasicMaterial({color:0xff9d45,map:halo,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),lights.length);
+    lights.forEach(({x},i)=>pools.setMatrixAt(i,transform.makeRotationX(-Math.PI/2).setPosition(x,.16,193)));
+    coast.add(pools);
+    const bulbs=new T.Points(new T.BufferGeometry().setFromPoints(
+      Array.from({length:108},(_,i)=>circle(i*Math.PI/54,37,-1.69))),
+      new T.PointsMaterial({color:0xffca79,map:halo,size:4.5,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+    rotor.add(bulbs);
+    function update(anchor,dt,weather) {
+      clock.value+=dt*(weather==='wind'?2:1);
+      wheel.visible=wheel.position.distanceToSquared(anchor)<850*850;
+      const light=(1-sky.day.value)+.16*sky.dusk.value;
+      glow.material.opacity=pools.material.opacity=light;
+      if (!wheel.visible) return;
+      bulbs.material.opacity=light*.7;
+      rim.emissive.set(0xffcc86).multiplyScalar(light*1.48);
+      cables.emissive.set(0xe5bc93).multiplyScalar(light*.36);
+      trim.emissive.set(0xffbc70).multiplyScalar(light*.43);
+      pod.emissive.set(0x365378).multiplyScalar(light*.67);
+      rotor.rotation.z=clock.value*.031;
+      for (let i=0;i<36;i++) {
+        const a=i*Math.PI/18+rotor.rotation.z;
+        const x=38.6*Math.cos(a), y=38.6*Math.sin(a)-.52;
+        cabins.setMatrixAt(i,transform.makeTranslation(x,y,0));
+        caps.setMatrixAt(i*2,transform.makeTranslation(x,y+1,0));
+        caps.setMatrixAt(i*2+1,transform.makeTranslation(x,y-1,0));
+        for (let j=0;j<4;j++) {
+          struts.setMatrixAt(i*4+j,transform.makeTranslation(x+((j&1) ? .92 : -.92),y,(j&2) ? .92 : -.92));
+        }
+      }
+      for (const part of [cabins,caps,struts]) part.instanceMatrix.needsUpdate=true;
+    }
+    return {water,update,focus:wheel.position};
+  }
+  window.PixelLandscape={ load,skyShader,grove,facade,waterfront };
+})();
