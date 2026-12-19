@@ -55,6 +55,7 @@
 
   async function loadScene(progress) {
     const modules = [
+      ['architecture3d.js', window.PixelArchitecture],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
       ['assets3d/engine.js', window.PixelEngine], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
@@ -74,7 +75,7 @@
   }
 
   // Prepare fixed scenery once. Keep individual landmark nodes intact.
-  function environment(T, scene, root, geo, world, renderer, textures, shade) {
+  function environment(T, scene, root, geo, world, renderer, textures, shade, layout) {
     const fog = scene.fog = new T.Fog(0xcddfdf, 80, 470);
     const light = new T.HemisphereLight(0xe9f6ff, 0xf5daba, 1.9);
     const sun = new T.DirectionalLight(0xfff6dd, 2);
@@ -107,6 +108,8 @@
     const trees = shade?.trees?.length
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    window.PixelArchitecture.prepare(T,scene,root);
+    const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
       // The GLB transforms are fixed and already resolved by the terrain index.
@@ -138,7 +141,8 @@
         }
         if (/灯罩|灯光|灯头|灯面|发光|灯带/.test(mat.name)) lamps.add(mat);
         if (/玻璃|glass/.test(mat.name)) windows.add(mat);
-        window.PixelLandscape.facade(mat,skyColors,textures);
+        if (!window.PixelArchitecture.apply(mat,skyColors,textures))
+          window.PixelLandscape.facade(mat,skyColors,textures);
         materials.set(original, mat);
       }
       node.material = materials.get(original);
@@ -155,11 +159,11 @@
     scene.add(floor);
     // The GLB stops at the campus edge. Preserve the coastal polygons already
     // used by the overview map, including the little pools on campus.
-    const bay = window.PixelLandscape.waterfront(T,scene,geo,world,skyColors,textures);
+    const bay = window.PixelLandscape.waterfront(T,scene,layout,skyColors,textures);
     const waters = bay.water;
     for (const area of world.areas) {
       if (area.kind!=='water' || area.points.length<3) continue;
-      const points = area.points.map(([x,y])=>{
+      const points = area===layout.sea ? layout.outline.map(([x,z])=>new T.Vector2(x,-z)) : area.points.map(([x,y])=>{
         const p = geo.to3D({x,y});
         return new T.Vector2(p.x,-p.z);
       });
@@ -217,7 +221,7 @@
       wind.value += dt * (weather==='wind' ? 3.1 : 1.5);
       strength.value = weather==='wind' ? .44 : weather==='rain' ? .15 : .035;
       const high = quality === 'high', low = quality === 'low';
-      const reach = low ? 370 : high ? 960 : 830;
+      const reach = low ? 370 : high ? 1020 : 920;
       trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season);
       if (aerial !== lastAerial) {
         lastAerial = aerial;
@@ -253,7 +257,7 @@
         skyColors.cloudCover.value=overcast ? .85 : 0;
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
         fog.far = weather === 'fog' ? 105 : reach;
-        fog.near = weather === 'fog' ? 8 : reach*.12;
+        fog.near = weather === 'fog' ? 8 : reach*.21;
         light.intensity = .74+day*(1.2-.58*dusk);
         light.color.set(0x849eda).lerp(new T.Color(0xd9e9ff),day).lerp(new T.Color(0xf6c5cb),dusk*.45);
         sun.intensity = (.32+day*2.48)*(overcast ? .46 : 1);
@@ -263,6 +267,7 @@
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
       }
       bay.update(anchor,dt,weather);
+      plaza.update(camera);
       sun.target.position.copy(anchor);
       sun.position.copy(anchor).addScaledVector(skyColors.sunDir.value,aerial ? 338 : 119);
       frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -290,7 +295,7 @@
         rainGeometry.attributes.position.needsUpdate = true;
       }
     }
-    return { update, frustum, bayFocus:bay.focus };
+    return { update, frustum, bayFocus:bay.focus, pole:plaza.anchor };
   }
   // A short ribbon on the current section avoids drawing a line through
   // walls or across the whole campus when only the next turn is visible.
@@ -359,13 +364,14 @@
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
     const camera = new T.PerspectiveCamera(57, 1, .075, 1050);
-    const shade = window.PixelShade3D?.create(T,scene,root,geo,world);
+    const layout = window.PixelLandscape.bayLayout(geo,world);
+    const shade = window.PixelShade3D?.create(T,scene,root,geo,world,layout);
     const traffic = window.PixelTraffic3D?.create(world,(x,y)=>{
       if (blocked(x,y)) return true;
       const p=geo.to3D({x,y});
       return geo.blocked(p.x,p.z,p.y);
     });
-    const env = environment(T,scene,root,geo,world,renderer,textures,shade);
+    const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
     window.PixelPaving3D.build(T,scene,root,geo,world,textures);
     const cast = window.PixelActors3D.create(T,scene);
     const audio = window.PixelAudio3D?.create();
@@ -445,6 +451,7 @@
     }
     function clear(point) {
       const pos = geo.to3D(point,last?.y);
+      if (Math.hypot(pos.x-env.pole.x,pos.z-env.pole.z)<1.85) return false;
       return !geo.blocked(pos.x,pos.z,pos.y) && (!last || Math.abs(last.y-pos.y) < 1.05);
     }
     function leaveBay() {
@@ -474,7 +481,7 @@
         seaView = true;
         $('camera-toggle').textContent = '回校园';
         $('camera-toggle').title = '回到角色上方 V';
-        bearing = Math.PI-.21;
+        bearing = north + Math.PI - 1.57;
         pitch = .235;
         lastDrag = elapsed;
         return;
@@ -536,7 +543,7 @@
       back.set(-Math.sin(a)*Math.cos(tilt),Math.sin(tilt),Math.cos(a)*Math.cos(tilt));
       pivot.copy(seaView ? env.bayFocus : pos);
       pivot.y += seaView ? -5 : aerial ? 26 : firstPerson ? 1.58 : 1.48;
-      const allowed = seaView ? Math.max(65,flightDistance*1.68)
+      const allowed = seaView ? Math.max(65,flightDistance*1.36)
         : aerial ? geo.cameraDistance(pivot,back,flightDistance)
         : firstPerson ? 0 : geo.cameraDistance(pivot,back,distance);
       actual = Math.min(allowed,damp(actual,allowed,8,dt));

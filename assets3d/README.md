@@ -37,3 +37,11 @@ window.PixelEngine = { THREE, GLTFLoader };
 模型的 WGS84 原点经纬度为 120.1708、35.94275。每单位为 1 米，X 正方向朝东，Y 正方向朝上，Z 负方向朝北。
 
 离线包包含原始模型及其影像。对外发布前应核对相应素材的使用与分发权限。
+
+## 人物、建筑与琴岛之眼
+
+学生、衣饰和动作由 `actors3d.js` 生成。`architecture3d.js` 读取原模型的墙面范围、纹理坐标和层数，生成窗格、挑檐和屋顶设备。室内窗景、广场旗杆和风动效果参考唐岛湾校园航拍项目作近似还原。
+
+[琴岛之眼](https://www.openstreetmap.org/node/8629536331) 使用 WGS84 经度 120.1692199、纬度 35.9336639。以校园模型原点换算成米后再旋转到小地图，避免南门朝向造成偏差。岸线与相邻商场参考 [海岸线](https://www.openstreetmap.org/way/15240751)、[商场建筑轮廓](https://www.openstreetmap.org/way/881584145) 和 [滑冰场轮廓](https://www.openstreetmap.org/way/881584143)。地图数据 © OpenStreetMap 贡献者，适用 [ODbL 1.0](https://www.openstreetmap.org/copyright)。
+
+轮盘尺寸与运行参数参考 [青岛新闻网](https://www.qingdaonews.com/content/2013-12/03/content_10152967.htm) 及 [携程景点介绍](https://you.ctrip.com/sight/qingdao5/1709148.html)，总高约 68 米、36 个座舱，运行一周约 13 分 14 秒。朝向、灯带及周边建筑高度为估算。

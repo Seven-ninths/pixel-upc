@@ -17,6 +17,12 @@
     const tx = world.spawn.x + dx * c - dy * s;
     const ty = world.spawn.y + dx * s + dy * c;
 
+    // Unrotated GLB coordinates. Project WGS84 once, before the 2D map rotation.
+    function fromLonLat(lon, lat) {
+      return new THREE.Vector3((lon-modelOrigin[0])*unitsPerDegree[0]/scale, 0,
+        (modelOrigin[1]-lat)*unitsPerDegree[1]/scale);
+    }
+
     function toMap(x, z) {
       return { x: tx + (x * c - z * s) * scale, y: ty + (x * s + z * c) * scale };
     }
@@ -238,7 +244,7 @@
       return Math.max(0, distance);
     }
 
-    return { to3D, toMap, height, blocked, cameraDistance, correctRoute, dispose: () => cells.clear() };
+    return { to3D, toMap, fromLonLat, height, blocked, cameraDistance, correctRoute, dispose: () => cells.clear() };
   }
 
   window.PixelWorld3D = { create };

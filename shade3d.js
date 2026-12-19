@@ -20,7 +20,7 @@
     return tex;
   }
 
-  function create(T, scene, root, geo, world) {
+  function create(T, scene, root, geo, world, layout) {
     const trees = [], lamps = [];
     const v = new T.Vector3();
     root.updateMatrixWorld(true);
@@ -57,14 +57,21 @@
     });
 
     // Coastal planting lies outside the walkable map.
-    const gate=geo.toMap(235.5,435);
     const shore=trees.length;
-    const unit=world.geo.unitsPerMeter;
-    for (let i=0;i<760;i++) {
-      const x=(i*317.483)%1100-550, z=108+(i*23.243)%72;
-      if (Math.hypot(x-194,z-174)<27 || Math.abs(x)<8) continue;
-      const point=geo.to3D({x:gate.x+x*unit,y:gate.y+z*unit});
-      trees.push({x:point.x,z:point.z,base:0,length:2.9+1.1*Math.sin(i*5.21)});
+    for (const {at,length} of layout.segments) {
+      for(let i=2;i<length;i+=3.25) {
+        for(let j=0;j<3;j++) {
+          const seed=(shore+trees.length)*7.312+i;
+          const [x,z]=at(i+Math.cos(seed)*1.4,11+6*j+2*Math.sin(seed));
+          if (Math.hypot(x-layout.center.x,z-layout.center.z)<37 || z>1025) continue;
+          trees.push({x,z,base:0,length:3.1+1.2*Math.sin(seed*1.57)});
+        }
+      }
+    }
+    for (let i=0;i<95;i++) {
+      const x=-183-(i*12.327)%126,z=1003+(i*43.713)%48;
+      if (z>1040+(x+185)*(-.405) || Math.abs(x+191)<6) continue;
+      trees.push({x,z,base:0,length:2.9+1.23*Math.sin(i*5.11)});
     }
     const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);

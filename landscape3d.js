@@ -155,7 +155,7 @@
 
   function facade(mat, sky, textures) {
     const glass=/玻璃|glass/.test(mat.name);
-    const photo=/实景立面|实景入口/.test(mat.name);
+    const photo=/实景入口/.test(mat.name);
     if (!glass && !photo && !/^(brick|stone|concrete|cream|white|frame)$/.test(mat.name)) return;
     mat.customProgramCacheKey=()=>glass?'pane':photo?'photo':'mineral';
     mat.onBeforeCompile=shader=>{
@@ -182,15 +182,34 @@
         `);
     };
   }
-  // The film uses a local east/north grid with its origin at the gate.
-  // Keep the waterfront outside the walkable collision map.
-  function waterfront(T,scene,geo,world,sky,textures) {
-    const gate=geo.toMap(235.5,435);
-    const scale=world.geo.unitsPerMeter;
-    const center=geo.to3D({x:gate.x+194*scale,y:gate.y+174*scale});
+  // WGS84, OSM node 8629536331. The original 2D water polygon was
+  // closed across the bottom of the minimap, north of the wheel.
+  const wheelLonLat = [120.1692199,35.9336639];
+  function bayLayout(geo,world) {
+    const sea=world.areas.find(a=>a.coastline);
+    const line=sea.points.slice(0,-2).map(([x,y])=>geo.to3D({x,y}));
+    const outline=line.map(p=>[p.x,p.z]);
+    outline.push([1800,-280],[1800,3000],[-1107,3000]);
+    const segments=[];
+    for (let i=1;i<line.length;i++) {
+      const a=line[i-1], b=line[i];
+      if (a.z>1430 || a.x>714 || (a.z>890 && a.z<982)) continue;
+      const length=Math.hypot(b.x-a.x,b.z-a.z);
+      if (length<.1) continue;
+      const dx=(b.x-a.x)/length,dz=(b.z-a.z)/length;
+      const at=(along,inland)=>[a.x+dx*along+dz*inland,a.z+dz*along-dx*inland];
+      segments.push({at,length});
+    }
+    return {center:geo.fromLonLat(...wheelLonLat),sea,outline,segments};
+  }
+
+  function waterfront(T,scene,layout,sky,textures) {
     const wheel=new T.Group(), rotor=new T.Group();
-    wheel.position.set(center.x,42,center.z);
-    wheel.rotation.y=world.northAngle+.403;
+    wheel.position.copy(layout.center);
+    wheel.position.y=35.5;
+    // 65 m overall wheel diameter and 68 m to the highest cabin.
+    wheel.scale.setScalar(32.5/39.3);
+    wheel.rotation.y=1.08;
     scene.add(wheel);
     wheel.add(rotor);
     const steel=new T.MeshLambertMaterial({color:0xa6a8a5});
@@ -239,6 +258,10 @@
     const caps=new T.InstancedMesh(new T.CylinderGeometry(1.35,1.47,.43,10),trim,72);
     const struts=new T.InstancedMesh(new T.BoxGeometry(.105,2.1,.105),trim,144);
     wheel.add(cabins,caps,struts);
+    for (let i=0;i<36;i++) {
+      const color=new T.Color([0xe1493c,0xf7b930,0x619ebc,0xe7809a,0x65b28e][i%5]);
+      for (let j=0;j<2;j++) caps.setColorAt(i*2+j,color);
+    }
     const circle=(angle,r,z)=>vec(r*Math.cos(angle),r*Math.sin(angle),z);
     for (let i=0;i<72;i++) {
       const a=i*Math.PI/36;
@@ -276,28 +299,110 @@
           vec3 toWheel=wheelPos-place;
           float along=dot(toWheel,ref);
           float radial=length(toWheel-along*ref);
-          col+=vec3(1.,.72,.36)*exp(-abs(radial-37.)*.32)*step(0.,along)*(1.-day+.14*dusk);
+          col+=vec3(1.,.72,.36)*exp(-abs(radial-31.)*.32)*step(0.,along)*(1.-day+.14*dusk);
           col+=vec3(1.,.74,.53)*pow(max(0.,dot(ref,sunDir)),185.)*day;
           gl_FragColor=vec4(mix(col*(1.+noise*.42),horizon,smoothstep(320.,920.,distance(place,cameraPosition))),1.);
           #include <colorspace_fragment>
         }`,
     });
     const coast = new T.Group();
-    coast.position.set(235.5,0,435);
-    coast.rotation.y=world.northAngle;
     scene.add(coast);
-    const ocean=new T.Mesh(new T.PlaneGeometry(3600,1650),water);
-    ocean.rotation.x=-Math.PI/2;
-    ocean.position.set(0,.007,1034);
-    coast.add(ocean);
-    const path=new T.Mesh(new T.BoxGeometry(1120,.18,12),steel);
-    path.position.set(0,.02,192);
+    const lights=[],poles=[],paving=[],stations=[];
+    let nextLamp=0;
+    for (const {at,length} of layout.segments) {
+      const a=at(-.9,1), b=at(length+.9,1), c=at(length+.9,7.5), d=at(-.9,7.5);
+      for (const [x,z] of [a,b,c,c,d,a]) paving.push(x,.08,z);
+      for (;nextLamp<length;nextLamp+=21) {
+        const [x,z]=at(nextLamp,2.1);
+        poles.push([vec(x,0,z),vec(x,4.6,z),.084]);
+        lights.push(vec(x,4.6,z));
+        stations.push(at(nextLamp,4.5));
+      }
+      nextLamp-=length;
+    }
+    // The river separates the campus park from the shopping plaza.
+    // Follow the south bank to the bridge, then join the plaza entrance.
+    for (const [[x,z],[u,v]] of [[[-107,974],[-123,965]],[[-123,965],[-139,961]],
+      [[-139,961],[-187,962]],[[-187,962],[-194,994]],[[-194,994],[-298,977]],
+      [[-185,905],[-185,968]],[[-186,994],[-163,1005]],[[-185,994],[-192,1049]]]) {
+      const d=Math.hypot(u-x,v-z), dx=(u-x)/d, dz=(v-z)/d;
+      const at=(t,w)=>[x+dx*t-dz*w,z+dz*t+dx*w];
+      const a=at(-.6,0),b=at(d+.6,0),c=at(d+.6,6),e=at(-.6,6);
+      for(const [px,pz] of [a,b,c,c,e,a]) paving.push(px,.185,pz);
+      for(let i=6;i<d;i+=17) {
+        const [px,pz]=at(i,.7);
+        poles.push([vec(px,0,pz),vec(px,4.2,pz),.079]);
+        lights.push(vec(px,4.2,pz));
+        stations.push(at(i,3));
+      }
+    }
+    for(let i=0;i<18;i++) {
+      const a=i*Math.PI/9;
+      const x=layout.center.x+Math.cos(a)*31, z=layout.center.z+Math.sin(a)*31;
+      if (z>1030 && x< -142) continue;
+      poles.push([vec(x,.25,z),vec(x,2.65,z),.075]);
+      lights.push(vec(x,2.65,z));
+      stations.push([x,z]);
+    }
+    const promenade=new T.BufferGeometry();
+    promenade.setAttribute('position',new T.Float32BufferAttribute(paving,3));
+    promenade.computeVertexNormals();
+    const path=new T.Mesh(promenade,new T.MeshLambertMaterial({color:0xc0b8a6,side:T.DoubleSide}));
+    path.receiveShadow=true;
     coast.add(path);
-    const lights=[],poles=[];
-    for (let i=-24;i<=24;i++) {
-      const x=i*22;
-      poles.push([vec(x,0,197),vec(x,5,197),.11]);
-      lights.push(vec(x,5,197));
+    // Waterfront plaza and neighbouring mall, following the bend of the bay.
+    const plaza=new T.Mesh(new T.CylinderGeometry(34,35,.5,64),steel);
+    plaza.position.copy(layout.center);
+    coast.add(plaza);
+    const roof=new T.MeshLambertMaterial({color:0xdbd8cd});
+    const wall=new T.MeshLambertMaterial({color:0xb18971});
+    const commercial=new T.MeshLambertMaterial({color:0x36505d});
+    const shops=[[[ -264,1103],[-277,1139],[-253,1158],[-207,1123],[-200,1134],[-159,1103],[-161,1098],[-153,1093],[-160,1083],[-152,1071],[-151,1057],[-143,1051],[-142,1046],[-147,1036],[-154,1033],[-164,1040],[-165,1047],[-181,1048],[-191,1060],[-192,1072],[-200,1071],[-220,1087],[-226,1080]],
+      [[-328,1180],[-299,1228],[-233,1195],[-255,1167]]];
+    for (const footprint of shops) {
+      const plan=new T.Shape(footprint.map(([x,z])=>new T.Vector2(x,-z)));
+      for (const [y,h,mat] of [[0,4,wall],[4,3,commercial],[7,.45,roof],[7.45,4,wall],[11.45,3,commercial],[14.45,.7,roof]]) {
+        const part=new T.Mesh(new T.ExtrudeGeometry(plan,{depth:h,bevelEnabled:false}),mat);
+        part.rotation.x=-Math.PI/2;
+        part.position.y=y;
+        part.castShadow=part.receiveShadow=true;
+        coast.add(part);
+      }
+    }
+    const fins=[];
+    for (const outline of shops) {
+      outline.forEach(([x,z],i)=>{
+        const [u,v]=outline[(i+1)%outline.length];
+        const len=Math.hypot(u-x,v-z);
+        const n=Math.ceil(len/2.35);
+        for (let j=0;j<n;j++) {
+          fins.push([x+(u-x)*j/n,z+(v-z)*j/n,Math.atan2(z-v,u-x),j%4===0]);
+        }
+      });
+    }
+    const mullions=new T.InstancedMesh(new T.BoxGeometry(),roof,fins.length);
+    fins.forEach(([x,z,angle,wide],i)=>{
+      const size=wide ? .43 : .12;
+      mullions.setMatrixAt(i,transform.makeRotationY(angle).scale(vec(size,15.1,size)).setPosition(x,7.55,z));
+    });
+    coast.add(mullions);
+    const stonework=new T.MeshLambertMaterial({color:0xdcd5c9,map:textures.stone.clone()});
+    stonework.map.repeat.set(5,5);
+    stonework.map.needsUpdate=true;
+    plaza.material=stonework;
+    for (const r of [20.5,26,32.8]) {
+      const ring=new T.Mesh(new T.RingGeometry(r,r+.29,96),roof);
+      ring.position.copy(layout.center);
+      ring.position.y=.277;
+      ring.rotation.x=-Math.PI/2;
+      coast.add(ring);
+    }
+    const kiosks=[[-211,1101],[-173,1077],[-250,1123],[-288,1194]];
+    for (const [x,z] of kiosks) {
+      const unit=new T.Mesh(new T.BoxGeometry(11,1.36,4),steel);
+      unit.position.set(x,15.8,z);
+      unit.rotation.y=.57;
+      coast.add(unit);
     }
     bars(coast,poles,steel);
     const dots=document.createElement('canvas');
@@ -313,7 +418,7 @@
     coast.add(glow);
     const pools=new T.InstancedMesh(new T.PlaneGeometry(19,13),
       new T.MeshBasicMaterial({color:0xff9d45,map:halo,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),lights.length);
-    lights.forEach(({x},i)=>pools.setMatrixAt(i,transform.makeRotationX(-Math.PI/2).setPosition(x,.16,193)));
+    stations.forEach(([x,z],i)=>pools.setMatrixAt(i,transform.makeRotationX(-Math.PI/2).setPosition(x,.32,z)));
     coast.add(pools);
     const bulbs=new T.Points(new T.BufferGeometry().setFromPoints(
       Array.from({length:108},(_,i)=>circle(i*Math.PI/54,37,-1.69))),
@@ -324,13 +429,14 @@
       wheel.visible=wheel.position.distanceToSquared(anchor)<850*850;
       const light=(1-sky.day.value)+.16*sky.dusk.value;
       glow.material.opacity=pools.material.opacity=light;
+      commercial.emissive.set(0xffc38a).multiplyScalar(light*.3);
       if (!wheel.visible) return;
       bulbs.material.opacity=light*.7;
       rim.emissive.set(0xffcc86).multiplyScalar(light*1.48);
       cables.emissive.set(0xe5bc93).multiplyScalar(light*.36);
       trim.emissive.set(0xffbc70).multiplyScalar(light*.43);
       pod.emissive.set(0x365378).multiplyScalar(light*.67);
-      rotor.rotation.z=clock.value*.031;
+      rotor.rotation.z=clock.value*(2*Math.PI/794);
       for (let i=0;i<36;i++) {
         const a=i*Math.PI/18+rotor.rotation.z;
         const x=38.6*Math.cos(a), y=38.6*Math.sin(a)-.52;
@@ -345,5 +451,5 @@
     }
     return {water,update,focus:wheel.position};
   }
-  window.PixelLandscape={ load,skyShader,grove,facade,waterfront };
+  window.PixelLandscape={ load,skyShader,grove,facade,waterfront,bayLayout };
 })();
