@@ -3,6 +3,10 @@
 
   // The GLB is in metres, X east and Z south, before the rotation in campus-view.js.
   const modelOrigin = [120.1708, 35.94275];
+  // GLB metres per degree at the campus origin. The 2D export used a
+  // spherical projection. They must agree in lon/lat, not in planar metres.
+  // Recovered from OSM way vertices and their corresponding GLB roof edges.
+  const modelDegrees = [90228.8108, 110957.9395];
   const cellSize = 10;
   const tile = value => Math.floor(value / cellSize);
   const key = (i, j) => i * 65536 + j;
@@ -17,37 +21,60 @@
     const tx = world.spawn.x + dx * c - dy * s;
     const ty = world.spawn.y + dx * s + dy * c;
 
-    // Unrotated GLB coordinates. Project WGS84 once, before the 2D map rotation.
+    const scaleX = unitsPerDegree[0] / modelDegrees[0];
+    const scaleZ = unitsPerDegree[1] / modelDegrees[1];
+
     function fromLonLat(lon, lat) {
-      return new THREE.Vector3((lon-modelOrigin[0])*unitsPerDegree[0]/scale, 0,
-        (modelOrigin[1]-lat)*unitsPerDegree[1]/scale);
+      return new THREE.Vector3((lon-modelOrigin[0])*modelDegrees[0], 0,
+        (modelOrigin[1]-lat)*modelDegrees[1]);
     }
 
     function toMap(x, z) {
-      return { x: tx + (x * c - z * s) * scale, y: ty + (x * s + z * c) * scale };
+      return { x: tx + x * scaleX * c - z * scaleZ * s,
+        y: ty + x * scaleX * s + z * scaleZ * c };
     }
 
     function to3D(point, previousY) {
-      const u = (point.x - tx) / scale, v = (point.y - ty) / scale;
-      const x = u * c + v * s, z = v * c - u * s;
+      const u = point.x - tx, v = point.y - ty;
+      const x = (u*c + v*s) / scaleX, z = (v*c - u*s) / scaleZ;
       return new THREE.Vector3(x, height(x, z, previousY), z);
     }
+
+    // The original junctions were recorded on the spherical road map.
+    const junction = (x,z) => toMap(x*scale/scaleX,z*scale/scaleZ);
 
     // Local detours for discrepancies between the flat road graph and this
     // model. The first segment clips the tall wing of the main library;
     // the other two approach the raised deck at the east library from
     // different directions. Follow its west end to stay on the ground.
     const detours = [
-      { from: toMap(-73.21, -57.89), to: toMap(-90.30, -80.98),
+      // Avoid the Yifu tree pit, the east library rail and the gate plinth.
+      { from: toMap(171.177,367.928), to: toMap(166.627,371.521), via: [[169.832,370.902]] },
+      { from: toMap(238.33,-174.313), to: toMap(243.341,-174.912), via: [[240.729,-175.506]] },
+      { from: toMap(226.022,437.54), to: toMap(229.149,441.292), via: [[226.433,440.376]] },
+      { from: junction(-73.21, -57.89), to: junction(-90.30, -80.98),
         via: [[-72.60, -65.40], [-83.95, -79.70]] },
-      { from: toMap(197.54, -161.10), to: toMap(200.99, -183.69),
+      { from: junction(197.54, -161.10), to: junction(200.99, -183.69),
         via: [[193, -171], [192.5, -180], [194, -184]] },
-      { from: toMap(190.59, -176.09), to: toMap(200.99, -183.69),
+      { from: junction(190.59, -176.09), to: junction(200.99, -183.69),
         via: [[192.5, -179], [194, -184]] },
     ];
 
+    // Three nodes of the 2D approach to the administration centre are
+    // inside the tower's lower wing. Keep both arrivals and departures
+    // on the exterior side, including a direct map jump to the door.
+    const apron = [
+      [toMap(-76.804,-62.370),toMap(-72.60,-65.40)],
+      [toMap(-80.230,-66.979),toMap(-76.1,-70.1)],
+      [toMap(-83.656,-71.587),toMap(-79.5,-74.9)],
+    ];
+    function landing(point) {
+      const match=apron.find(([p])=>Math.hypot(p.x-point.x,p.y-point.y)<scale*.1);
+      return match ? match[1] : point;
+    }
+
     function correctRoute(route) {
-      if (!route || route.length < 3) return route;
+      if (!route) return route;
       const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
       const find = target => route.findIndex(point => distance(point, target) < scale * 0.1);
       for (const { from, to, via } of detours) {
@@ -62,7 +89,7 @@
         if (start > end) bends.reverse();
         route = [...route.slice(0, lo + 1), ...bends, ...route.slice(hi)];
       }
-      return route;
+      return route.map(landing);
     }
 
     // Static grid shared by terrain queries, the player and the orbit camera.
@@ -244,7 +271,7 @@
       return Math.max(0, distance);
     }
 
-    return { to3D, toMap, fromLonLat, height, blocked, cameraDistance, correctRoute, dispose: () => cells.clear() };
+    return { to3D, toMap, fromLonLat, height, blocked, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
   }
 
   window.PixelWorld3D = { create };

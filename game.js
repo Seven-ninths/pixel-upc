@@ -483,7 +483,7 @@
     }
     stopTravel();
     clearInput();
-    Object.assign(player, destination, { dir: 'up', moving: false });
+    Object.assign(player, three ? spatial.landing(destination) : destination, { dir: 'up', moving: false });
     if (three) spatial.reset(player, target);
     activities.resetPosition?.(player);
     mapDialog.close();
@@ -977,7 +977,7 @@
   modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
   byId('load-cancel').addEventListener('click', () => switchView(false));
   byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
-  byId('film-view').addEventListener('click', () => spatial?.nextComposition());
+  byId('film-view').addEventListener('click', event => spatial?.nextComposition(event.shiftKey));
   byId('aerial-toggle').addEventListener('click', () => spatial?.toggleAerial());
   function openSettings() {
     clearInput();
@@ -1081,7 +1081,7 @@
         if (key === 'escape') openSettings();
         if (key === 'v') spatial.toggleCamera();
         if (key === 'b') spatial.toggleAerial();
-        if (key === 'g') spatial.nextComposition();
+        if (key === 'g') spatial.nextComposition(event.shiftKey);
         if (key === 'c') spatial.recenter();
       }
       return;

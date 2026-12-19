@@ -82,6 +82,8 @@
         col=mix(col,horizon*.71,band*(1.-smoothstep(roof-.0008,roof+.0008,d.y))*.65);
         col=mix(col,horizon*vec3(.48,.59,.55),band*(1.-smoothstep(edge-.001,edge+.001,d.y))*.53);
       }
+      // At drone height the mapped town replaces the distant silhouettes.
+      col=mix(col,horizon,(1.-smoothstep(-.085,.006,d.y))*smoothstep(25.,135.,cameraPosition.y));
       float mu=max(0.,dot(d,sunDir));
       col+=mix(vec3(1.,.94,.84),vec3(1.,.43,.16),dusk)*day*(1.-cloudCover)*
         ((.09+.30*dusk)*pow(mu,14.)+(.28+.45*dusk)*pow(mu,220.)+2.3*pow(mu,3500.)*smoothstep(.55,.84,day));

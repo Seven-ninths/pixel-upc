@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','actors3d','architecture3d','avenue3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -10,8 +10,8 @@ const world=window.PixelCampusView;
 test('琴岛之眼与南门使用同一坐标系，轮轴在陆地上，海面沿真实岸线闭合',()=>{
   const geo=window.PixelWorld3D.create(T,new T.Group(),world);
   const {center,outline,segments}=window.PixelLandscape.bayLayout(geo,world);
-  assert.ok(Math.abs(center.x+142.25)<.1 && Math.abs(center.z-1010.33)<.1);
-  assert.ok(Math.abs(Math.hypot(center.x-235.5,center.z-435)-688.26)<.1);
+  assert.ok(Math.abs(center.x+142.57)<.1 && Math.abs(center.z-1008.17)<.1);
+  assert.ok(Math.abs(Math.hypot(center.x-235.5,center.z-435)-686.63)<.1);
   const map=geo.toMap(center.x,center.z);
   assert.ok(geo.to3D(map).distanceTo(center)<1e-6);
   function wet(x,z) {
@@ -73,11 +73,12 @@ test('幕墙按楼层和墙宽分窗，保留原轮廓',()=>{
   assert.deepEqual([...g.attributes.position.array],positions);
 });
 
-test('四个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
+test('十四个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
   const geo=window.PixelWorld3D.create(T,new T.Group(),world);
-  const gate=geo.toMap(235.5,435), scale=world.geo.unitsPerMeter;
+  const {point}=window.PixelAvenue;
   const views=window.PixelAvenue.viewpoints(T,world);
-  const eyes=[[-24,26,392],[17,17,181],[82,58,434],[-141,13,543]];
+  const eyes=[[-24,26,392],[17,17,181],[82,58,434],[-141,13,543],
+    [.2,5.65,-21],[-8,14,154],[-8,99,679],[-207,60,717],[196,128,684],[-10,24,106],[168,172,270],[289,78,376],[-435,132,162],[155,960,355]];
   assert.equal(views.length,eyes.length);
   views.forEach(({bearing,pitch,distance,focus,fov},i)=>{
     const [east,height,north]=eyes[i];
@@ -85,8 +86,9 @@ test('四个取景点与南门共用地图坐标，环绕镜头还原眼位',()=
     const eye=focus.clone().addScaledVector(new T.Vector3(
       -Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)),distance);
     const map=geo.toMap(eye.x,eye.z);
-    assert.ok(Math.abs(map.x-gate.x-east*scale)<1e-6);
-    assert.ok(Math.abs(map.y-gate.y+north*scale)<1e-6);
+    assert.ok(eye.distanceTo(point(T,world,east,height,north))<1e-6);
+    const roundTrip=geo.to3D(map);
+    assert.ok(Math.hypot(roundTrip.x-eye.x,roundTrip.z-eye.z)<1e-6);
     assert.ok(Math.abs(eye.y-height)<1e-6 && fov>0 && fov<90);
   });
   geo.dispose();

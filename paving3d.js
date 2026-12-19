@@ -70,7 +70,11 @@
     }
     const ao=textures.footprints=new T.CanvasTexture(canvas);
     ao.flipY=false;
-    const origin=geo.toMap(0,0);
+    const origin=geo.toMap(0,0),east=geo.toMap(1,0),south=geo.toMap(0,1);
+    const mapUV=new T.Matrix3().set(
+      (east.x-origin.x)/world.width,(south.x-origin.x)/world.width,origin.x/world.width,
+      (east.y-origin.y)/world.height,(south.y-origin.y)/world.height,origin.y/world.height,
+      0,0,1);
     const gate=geo.toMap(235.5,435);
     // Add small-scale detail to the original baked ground, including the
     // courtyards, without replacing its route markings and field lines.
@@ -82,11 +86,11 @@
         shader.uniforms.grain={value:textures.turf};
         shader.uniforms.tiles={value:brick};
         shader.uniforms.contact={value:ao};
-        shader.uniforms.mapScale={value:new T.Vector4(origin.x/scale,origin.y/scale,scale/world.width,scale/world.height)};
-        shader.vertexShader = 'varying vec2 groundUV;\n'+shader.vertexShader.replace(
+        shader.uniforms.mapUV={value:mapUV};
+        shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\ngroundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = 'varying vec2 groundUV; uniform sampler2D grain,tiles,contact; uniform vec4 mapScale; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
+          '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
+        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -94,7 +98,7 @@
           float noiseValue=texture2D(grain,groundUV*.20).r;
           float lawn=texture2D(grain,groundUV*.043).r;
           float stone=texture2D(tiles,groundUV*.16).r;
-          float contactAO=texture2D(contact,(mapScale.xy+groundUV)*mapScale.zw).r;
+          float contactAO=texture2D(contact,contactUV).r;
           diffuseColor.rgb*=contactAO;
           diffuseColor.rgb*=mix(.93+(stone-.90)*.92,.71+(noiseValue-.5)*1.1+(lawn-.5)*.42,grass);
           diffuseColor.rgb*=mix(vec3(1.),vec3(.78,1.01,.68),grass);

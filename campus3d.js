@@ -56,6 +56,8 @@
   async function loadScene(progress) {
     const modules = [
       ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js', window.PixelGrounds],
+      ['terraces3d.js', window.PixelTerraces],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
       ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js', window.PixelPortrait], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
@@ -86,7 +88,7 @@
     };
     const sky = new T.Mesh(new T.SphereGeometry(850, 32, 18), new T.ShaderMaterial({
       uniforms: skyColors, depthWrite: false, side: T.BackSide, fog: false,
-      vertexShader: 'varying vec3 dir; void main(){dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      vertexShader: 'varying vec3 dir; void main(){dir=position; gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;}',
       fragmentShader: window.PixelLandscape.skyShader,
     }));
     // Opaque geometry writes depth first, so hidden sky pixels skip the cloud shader.
@@ -151,6 +153,8 @@
       node.receiveShadow = true;
       node.geometry.computeBoundingSphere();
     });
+    const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
+    const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.
     const floor = new T.Mesh(new T.PlaneGeometry(5600, 5600), new T.MeshLambertMaterial({ color: 0x95ab78 }));
@@ -223,7 +227,11 @@
       strength.value = weather==='wind' ? .44 : weather==='rain' ? .15 : .035;
       updateTrim(camera,quality);
       const high = quality === 'high', low = quality === 'low';
-      const reach = low ? 370 : high ? 1020 : 920;
+      const altitudeGain=aerial ? clamp((camera.position.y-45)*2.5,0,760) : 0;
+      const reach = low ? Math.max(370+altitudeGain*.7,Math.min(camera.position.y*1.86,1680))
+        : (high ? 1020 : 920)+altitudeGain;
+      fog.far = weather === 'fog' ? 105 : reach;
+      fog.near = weather === 'fog' ? 8 : Math.min(reach*.74,reach*.21+altitudeGain*.92);
       trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season);
       if (aerial !== lastAerial) {
         lastAerial = aerial;
@@ -258,8 +266,6 @@
         skyColors.sunDir.value.set(Math.cos(angle),Math.max(.075,altitude),.47).normalize();
         skyColors.cloudCover.value=overcast ? .85 : 0;
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
-        fog.far = weather === 'fog' ? 105 : reach;
-        fog.near = weather === 'fog' ? 8 : reach*.21;
         light.intensity = .72+day*(.99-.58*dusk);
         light.color.set(0x849eda).lerp(new T.Color(0xd9e9ff),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
         sun.intensity = (.30+day*(2.48+.98*dusk))*(overcast ? .46 : 1);
@@ -269,6 +275,8 @@
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
       }
       bay.update(anchor,dt,weather);
+      terraces(camera,quality);
+      grounds(minutes,camera,quality);
       plaza.update(camera);
       sun.target.position.copy(anchor);
       sun.position.copy(anchor).addScaledVector(skyColors.sunDir.value,aerial ? 338 : 119);
@@ -363,9 +371,10 @@
     scene.add(root);
     progress(79, '正在校准地面、桥梁和入口…');
     await new Promise(resolve => requestAnimationFrame(resolve));
+    window.PixelGrounds.alignClock(T,root,world);
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
-    const camera = new T.PerspectiveCamera(57, 1, .075, 1050);
+    const camera = new T.PerspectiveCamera(57, 1, .075, 1950);
     const layout = window.PixelLandscape.bayLayout(geo,world);
     const shade = window.PixelShade3D?.create(T,scene,root,geo,world,layout);
     const traffic = window.PixelTraffic3D?.create(world,(x,y)=>{
@@ -417,11 +426,12 @@
       camera.zoom=1;
       camera.updateProjectionMatrix();
     }
-    function nextComposition() {
+    function nextComposition(reverse=false) {
       if (!aerial) toggleAerial();
       if (seaView) leaveBay();
-      const next=compositions.indexOf(composition)+1;
-      if (next>=compositions.length) {recenter();return;}
+      const current=compositions.indexOf(composition);
+      const next=reverse ? (current<0 ? compositions.length-1 : current-1) : current+1;
+      if (next<0 || next>=compositions.length) {recenter();return;}
       composition=compositions[next];
       bearing=composition.bearing;
       pitch=composition.pitch;
@@ -586,8 +596,11 @@
       const tilt = aerial || firstPerson ? pitch : Math.max(pitch, -Math.asin(Math.min(1,1.24/distance)));
       back.set(-Math.sin(a)*Math.cos(tilt),Math.sin(tilt),Math.cos(a)*Math.cos(tilt));
       if (composition) {
+        // A portrait screen must fit the full width of the campus plan.
+        const framing=composition.distance>800 ? Math.min(1,camera.aspect/1.53)
+          : Math.max(.5,Math.min(1,camera.aspect/1.35));
         const zoom=Math.tan(57*Math.PI/360)/Math.tan(composition.fov*Math.PI/360)
-          *Math.max(.5,Math.min(1,camera.aspect/1.35))*lens;
+          *framing*lens;
         if (zoom!==camera.zoom) {camera.zoom=zoom;camera.updateProjectionMatrix();}
       }
       pivot.copy(composition?.focus ?? (seaView ? env.bayFocus : pos));
@@ -599,6 +612,9 @@
       actual = Math.min(allowed,damp(actual,allowed,8,dt));
       camera.position.copy(pivot).addScaledVector(back,actual);
       camera.position.y = Math.max(camera.position.y,geo.height(camera.position.x,camera.position.z,pos.y)+.23);
+      // Keep centimetre-thick paving layers separable in the depth buffer.
+      const near=camera.position.y>180 ? 8 : camera.position.y>85 ? 1 : .075;
+      if(camera.near!==near) { camera.near=near; camera.updateProjectionMatrix(); }
       camera.lookAt(pivot.clone().addScaledVector(back, -1));
       camera.updateMatrixWorld();
     }
@@ -775,7 +791,7 @@
     progress(95,'正在准备人物和镜头…');
     return {
       draw, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
-      correctRoute: geo.correctRoute,
+      correctRoute: geo.correctRoute, landing: geo.landing,
       sound(value) { audio?.sound(value); },
       mute() { audio?.update({dt:0,paused:true}); },
       capture() { renderer.render(scene,camera); return canvas; },
