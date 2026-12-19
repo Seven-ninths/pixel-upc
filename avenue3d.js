@@ -1,0 +1,324 @@
+// The model uses metres, the map uses a rotated grid. Use local coordinates
+// parallel to Guanghua Avenue, measured north from the south entrance.
+(() => {
+  'use strict';
+  const X=235.5, Z=435;
+  function point(T,world,east,up,north) {
+    const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+    return new T.Vector3(X+c*east-s*north,up,Z-s*east-c*north);
+  }
+
+  // Identify the particular exported rooftop, not the other library wings.
+  // The collision index is built from the original GLB before this step.
+  function towerBase(root) {
+    const building=root.children.find(group=>group.children.some(part=>
+      part.material?.name==='航拍屋顶 · central-canopy'));
+    if (!building) return false;
+    const glass=building.children.find(n=>n.material?.name.includes('mainlibrary'));
+    if (!glass?.geometry.index) return false;
+    const g=glass.geometry, pos=g.attributes.position;
+    let cut=0;
+    while (cut<pos.count && pos.getY(cut)<1) cut+=4;
+    if (cut===0 || cut>=pos.count || Math.abs(pos.getY(cut)-27.9)>.1) return false;
+    // The lower quads contain the entrance and the surveyed footprint.
+    glass.userData.baseVertices=cut;
+    g.setDrawRange(0,cut/4*6);
+    for(const part of building.children) if (part!==glass) part.visible=false;
+    return true;
+  }
+
+  function build(T,scene,world,sky,textures) {
+    const group=new T.Group();
+    group.name='图书馆与行政楼 · 南立面';
+    group.position.set(X,0,Z);
+    group.rotation.y=world.northAngle;
+    scene.add(group);
+    const pale=0xd2d9dc,metal=0x88929b,shadow=0x34434f;
+    const boxes=[];
+    function box(x,y,n,w,h,d,color=pale) { boxes.push([x,y,-n,w,h,d,color]); }
+    const positions=[],coords=[],indices=[];
+    function wall(x,n,endX,endN,y,top,count,rows) {
+      const i=positions.length/3;
+      positions.push(x,y,-n,endX,y,-endN,endX,top,-endN,x,top,-n);
+      const key=(x+n+y)%173;
+      coords.push(0,0,key,count,0,key,count,rows,key,0,rows,key);
+      indices.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    function wing(left,right,y,top,rows,columns) {
+      const front=579.4,back=605.5;
+      wall(left,front,right,front,y,top,columns,rows);
+      wall(right,back,left,back,y,top,columns,rows);
+      wall(left,back,left,front,y,top,4,rows);
+      wall(right,front,right,back,y,top,4,rows);
+      for (let j=0;j<=rows;j++) {
+        const level=y+(top-y)*j/rows;
+        for (const n of [front-.12,back+.12]) box((left+right)/2,level,n,right-left+.5,.38,.85);
+        for (const x of [left,right]) box(x,level,592.45,.6,.33,26.4);
+      }
+      for (let j=0;j<=columns;j++) {
+        const x=left+(right-left)*j/columns;
+        for (const n of [front,back]) box(x,(y+top)/2,n,.34,top-y,.82);
+      }
+    }
+    wing(-55,49,27.9,49.3,5,13);
+    wing(-7,49,49.3,70.7,5,7);
+    // Open roof span, shaded soffit and the guardrail on the lower terrace.
+    box(-3,72.14,592.4,105,3,27,0xc7c8c3);
+    box(-2,73.84,592.5,111,.68,31.5);
+    box(-2,73.36,592.5,109.2,.31,30.8,shadow);
+    box(20,75.65,595,18,3.35,11.4,0xd6d8d3);
+    box(-53.6,60,592.5,3.15,21.5,26.5,0xd6d4cb);
+    box(-31,49.4,592.5,48,.37,26.6);
+    for(let j=0;j<=24;j++) box(-55+j*2,50,579.4,.052,1.1,.063,metal);
+    box(-31,50.55,579.4,48,.075,.08,metal);
+    for(let i=0;i<5;i++) box(-30,70.56,582+i*5,45,.17,.39,metal);
+    // A light stone core breaks up the blue curtain wall. Ribbon windows
+    // have their own reveals and mullions, including on the lower floors.
+    box(27.3,38.9,579.55,18.8,63.7,3.1,0xc2c4c4);
+    for(const side of [-1,1]) box(27.3+side*9.17,38.9,577.85,.26,63.7,.46);
+    for (let j=0;j<16;j++) {
+      const y=9.25+3.86*j;
+      box(27.3,y,577.9,12.58,1.97,.23,shadow);
+      box(27.3,y-.97,577.78,12.9,.13,.6,0xb2b9bd);
+      for (let k=0;k<7;k++) {
+        box(21.98+k*1.77,y,577.756,1.67,1.68,.09,(k+j)%4 ? 0x39536e:0x465e76);
+      }
+      box(27.3,y+1.89,577.975,18.24,.047,.075,metal);
+    }
+    for(let k=-4;k<=4;k++)box(27.3+k*2,38.9,577.987,.036,63.7,.038,0x94999d);
+    // A cantilevered entrance above the existing walkable concourse.
+    // Continue the east return to the same podium line as the GLB.
+    wall(37.45,584.45,47.05,584.45,.45,27.9,2,6);
+    wall(47.05,584.45,47.05,586.6,.45,27.9,1,6);
+    box(42.6,27.84,581.4,12,.27,6.9);
+    box(47.09,13.99,584.48,.47,27.98,.48);
+    box(0,6.42,576.5,86,.95,10.8);
+    box(-24.7,6.42,568.2,39.9,.95,11.1);
+    box(-24.7,5.88,568.2,39.8,.18,10.9,shadow);
+    for (const x of [-43,-35,-27,-19,-11]) box(x,5.79,568.1,.23,.22,10.5,0xc2c8c7);
+    box(0,5.88,576.5,85.5,.18,10.42,shadow);
+    for (let k=-5;k<=5;k++) {
+      box(k*8,3.1,579.9,.56,6,.54,metal);
+      box(k*8,5.78,576.2,.23,.22,10.4,0xc2c8c7);
+    }
+
+    const wallMesh=new T.BufferGeometry();
+    wallMesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    wallMesh.setAttribute('bayGrid',new T.Float32BufferAttribute(coords,3));
+    wallMesh.setIndex(indices);
+    wallMesh.computeVertexNormals();
+    const glass=new T.MeshLambertMaterial({color:0x6c7b82,side:T.DoubleSide});
+    glass.name='实景立面 · mainlibrary';
+    window.PixelArchitecture.apply(glass,sky,textures);
+    const glazing=new T.Mesh(wallMesh,glass);
+    glazing.castShadow=glazing.receiveShadow=true;
+    group.add(glazing);
+    const stone=new T.MeshLambertMaterial();
+    stone.onBeforeCompile=shader=>{
+      shader.uniforms.mineral={value:textures.stone};
+      shader.vertexShader='varying vec3 elevation;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nelevation=(instanceMatrix*vec4(position,1.)).xyz;');
+      shader.fragmentShader='varying vec3 elevation; uniform sampler2D mineral;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 uvStone=vec2(elevation.x+elevation.z,elevation.y+elevation.z*.13);
+          diffuseColor.rgb*=.88+.2*texture2D(mineral,uvStone*.25).r;`);
+    };
+    const trim=new T.InstancedMesh(new T.BoxGeometry(),stone,boxes.length);
+    const matrix=new T.Matrix4(), color=new T.Color();
+    boxes.forEach(([x,y,z,w,h,d,tint],i)=>{
+      trim.setMatrixAt(i,matrix.makeScale(w,h,d).setPosition(x,y,z));
+      trim.setColorAt(i,color.set(tint));
+    });
+    trim.castShadow=trim.receiveShadow=true;
+    group.add(trim);
+
+    const canvas=document.createElement('canvas');
+    canvas.width=1536;canvas.height=156;
+    const ctx=canvas.getContext('2d');
+    ctx.font='bold 147px KaiTi, STKaiti, SimSun, serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='#98211a';
+    [...'中国石油大学'].forEach((c,i)=>ctx.fillText(c,128+i*256,83));
+    const map=new T.CanvasTexture(canvas);
+    map.colorSpace=T.SRGBColorSpace;
+    map.anisotropy=4;
+    const name=new T.Mesh(new T.PlaneGeometry(27,2.8),
+      new T.MeshLambertMaterial({map,alphaTest:.29,emissive:0x310606}));
+    name.position.set(-30,72.05,-578.78);
+    group.add(name);
+  }
+
+  // A row of pedestrian paths between the student residences. The centres
+  // follow the map, leaving the full width of each footpath free.
+  const walks=[
+    [-152,542,-235,545],
+    [-151,464,-229,461],
+    [-139,342,-217,343],
+  ];
+  function along([x,y,u,v],t,offset=0) {
+    const width=Math.hypot(u-x,v-y);
+    return [x+t*(u-x)-(v-y)*offset/width,y+t*(v-y)+(u-x)*offset/width];
+  }
+  function paths(T,world,scene,lamps) {
+    const frame=new T.Group(), parts=[],lights=[];
+    frame.name='公寓步道 · 绿地、长椅和照明';
+    frame.position.set(X,0,Z);
+    frame.rotation.y=world.northAngle;
+    scene.add(frame);
+    function put(list,walk,t,lateral,y,width,height,depth,color) {
+      const [u,v]=along(walk,t,lateral);
+      const angle=Math.atan2(walk[3]-walk[1],walk[2]-walk[0]);
+      const m=new T.Matrix4().makeRotationY(angle);
+      m.scale(new T.Vector3(width,height,depth)).setPosition(u,y,-v);
+      list.push([m,new T.Color(color)]);
+    }
+    const iron=0x353c41;
+    for (const walk of walks) {
+      const span=Math.hypot(walk[2]-walk[0],walk[3]-walk[1]);
+      for(const sign of [-1,1]) {
+        for (let i=0;i<5;i++) {
+          const t=(i+.5)/5;
+          // Lamp head and bracket with warm luminous underside.
+          put(parts,walk,t,sign*3.52,2.4,.105,4.8,.105,iron);
+          put(parts,walk,t,sign*3.52,.36,.19,.72,.19,iron);
+          put(parts,walk,t,sign*2.87,4.78,.105,.1,1.3,iron);
+          put(parts,walk,t,sign*2.21,4.78,.38,.13,1.02,iron);
+          put(lights,walk,t,sign*2.21,4.69,.31,.065,.98,0xffefd0);
+          const [x,y]=along(walk,t,sign*2.21);
+          lamps.push(point(T,world,x,4.62,y));
+        }
+        for(const t of [.25,.65]) {
+          for(const d of [-1,1]) put(parts,walk,t+d*.68/span,sign*3.92,.225,.08,.45,.5,iron);
+          for (let i=-1;i<=1;i++) put(parts,walk,t,sign*3.92+i*.16,.46,2.05,.07,.145,0x985f3d);
+          for(let j=0;j<2;j++) put(parts,walk,t,sign*4.16,.69+j*.16,2.05,.14,.058,0xa87149);
+          for(const d of [-1,1]) put(parts,walk,t+d*.68/span,sign*4.21,.64,.06,.54,.055,iron);
+        }
+        for(const offset of [2.92,6.58]) put(parts,walk,.5,sign*offset,.064,span-3,.14,.15,0xbab9ad);
+      }
+    }
+    const shape=new T.BoxGeometry();
+    const panels=new T.MeshLambertMaterial();
+    for(const list of [parts,lights]) {
+      const mesh=new T.InstancedMesh(shape,list===parts ? new T.MeshLambertMaterial() : panels,list.length);
+      list.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
+      mesh.receiveShadow=mesh.castShadow=list===parts;
+      frame.add(mesh);
+    }
+    return brightness=>panels.emissive.set(0xffe3ba).multiplyScalar(brightness*3.15);
+  }
+
+  // Background walkers shuttle along a narrow loop on each footpath.
+  // They use the same articulated rig as classmates, without conversation UI.
+  function pedestrians(T,world) {
+    const clothes=[0xe2d9c2,0x465c74,0x7d3b44,0x354243,0x456c69,0xdfbf88,0x908e95];
+    // The main avenue has two outer pavements. Leave the junctions clear.
+    const sidewalks=[];
+    for (const x of [-17.56,22.1]) {
+      for (const [start,end] of [[36,81],[102,156],[236,311]]) {
+        sidewalks.push([x,start,x,end]);
+      }
+    }
+    const routes=[...walks,...sidewalks].map(walk=>{
+      const [x,y,u,v]=walk;
+      const start=point(T,world,x,.04,y),end=point(T,world,u,.04,v);
+      const tangent=end.clone().sub(start),span=tangent.length();
+      tangent.normalize();
+      const side=new T.Vector3(-tangent.z,0,tangent.x);
+      const centre=start.clone().lerp(end,.5);
+      return {start,tangent,span,side,centre};
+    });
+    const loopPos=new T.Vector3();
+    return (actors,focus,elapsed,minutes)=>{
+      if (minutes<360 || minutes>1340) return;
+      for (let row=0;row<routes.length;row++) {
+        const {start,tangent,span,side,centre}=routes[row];
+        if (focus.distanceToSquared(centre)>155*155) continue;
+        const residential=row<walks.length;
+        const count=residential ? 9 : 4;
+        for(let i=0;i<count;i++) {
+          const speed=1.18+(i%3)*.11;
+          const phase=(elapsed*speed+(i*17.41+row*9.13))%(2*span);
+          const forward=phase<span ? 1 : -1;
+          const along=span-Math.abs(phase-span);
+          const lane=(residential ? .49+.19*(i%3) : .42)*forward;
+          const nearEnd=Math.min(along,span-along);
+          const offset=lane*Math.min(1,nearEnd/1.5);
+          loopPos.copy(start).addScaledVector(tangent,along).addScaledVector(side,offset);
+          const yaw=Math.atan2(tangent.x*forward,tangent.z*forward);
+          actors.push({kind:'passerby',id:'path-'+row+'-'+i,x:loopPos.x,y:loopPos.y,z:loopPos.z,
+            moving:true,speed,yaw,entity:{color:clothes[(i+row)%clothes.length]}});
+        }
+      }
+    };
+  }
+
+  function planting(T,world) {
+    let seed=247;
+    const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const plants=[];
+    function add(u,v,size,kind='hedge') {
+      const {x,z}=point(T,world,u,0,v);
+      plants.push({x,z,base:0,length:size,kind});
+    }
+    for (const sign of [-1,1]) {
+      // Keep the centre of the avenue and every crosswalk clear.
+      for(const [a,b] of [[40,81],[102,158],[181,214],[238,311],[354,407]]) {
+        for(let v=a;v<b;v+=1.38) {
+          const x=v>344 ? 7.5 : 21.86;
+          add(1.7+sign*(x+rand()*.65),v,.39+rand()*.28);
+          if (rand()>.58) add(1.7+sign*(x+.83),v+.64,.32+rand()*.22);
+        }
+        if (a>=102) {
+          for(let v=a+3;v<b-1;v+=8.2) add(1.1+sign*(v>344?12:4.55),v,1.96+rand()*.46,'blossom');
+        }
+      }
+      for(let j=0;j<3;j++) {
+        for(let i=0;i<11;i++) {
+          add(1.8+sign*(2.7+j*1.28),43+i*1.45,.52+rand()*.23,j===1?'flowers':'hedge');
+          add(1.5+sign*(2.5+j*1.1),288+i*1.4,.44+rand()*.2,j===0?'hedge':'flowers');
+        }
+      }
+      for(let j=0;j<9;j++) {
+        const u=sign*(j*5.95+7);
+        for(let i=0;i<6;i++) add(u+i*.91,405,.46+rand()*.32);
+      }
+    }
+    for(let j=0;j<34;j++) {
+      const a=j*Math.PI/17;
+      if(Math.abs(Math.sin(a))<.4 || Math.abs(Math.cos(a))<.25) continue;
+      add(-1.9+8.9*Math.cos(a),476.2+7*Math.sin(a),.51+rand()*.33);
+    }
+    for (const walk of walks) {
+      for (const sign of [-1,1]) {
+        for(let j=0;j<9;j++) {
+          const [x,y]=along(walk,(j+.48)/9,sign*5.5);
+          add(x,y,2.28+rand()*.73,'alley');
+        }
+        for(let j=0;j<48;j++) {
+          const t=(j+.5)/48;
+          if (t<.03 || t>.97 || Math.abs(t-.25)<.028 || Math.abs(t-.65)<.028) continue;
+          const [x,y]=along(walk,t,sign*4.63);
+          add(x,y,.34+rand()*.23);
+        }
+      }
+    }
+    return plants;
+  }
+  // Shots use the same datum as the tower. A fixed orbit centre lets users
+  // reframe the scene without moving the student or changing the game clock.
+  function viewpoints(T,world) {
+    return [
+      ['主楼红旗',[-24,26,392],[-7,33.8,546],28],
+      ['光华大道',[17,17,181],[9,6,311],45],
+      ['子元广场',[82,58,434],[-56,21,437],51],
+      ['宿舍楼间',[-141,13,543],[-199,9.5,547.7],50],
+    ].map(([name,eye,target,fov])=>{
+      const focus=point(T,world,...target);
+      const delta=point(T,world,...eye).sub(focus);
+      return {name,focus,fov,distance:delta.length(),pitch:Math.asin(delta.y/delta.length()),
+        bearing:Math.atan2(target[0]-eye[0],target[2]-eye[2])};
+    });
+  }
+  window.PixelAvenue={point,paths,pedestrians,viewpoints,towerBase,build,planting};
+})();

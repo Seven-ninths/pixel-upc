@@ -187,7 +187,8 @@
     ],16,.78);
     const tapered=profile('衣袖与裤腿',[
       [-.50,.05,.05],[-.467,.69,.7],[-.41,.74,.73],[-.38,.82,.81],
-      [-.34,.76,.8],[-.06,.92,.92],[.2,1,1],[.39,.97,.96],[.47,.71,.76],[.5,.04,.04]
+      [-.34,.76,.8],[-.29,.86,.89,.012],[-.25,.82,.86,-.008],[-.10,.92,.92],
+      [.06,.96,.94,.016],[.17,.94,.96],[.22,1,1,-.011],[.39,.97,.96],[.47,.71,.76],[.5,.04,.04]
     ],10,.84);
     const skull=profile('下颌与额头',[
       [-.50,.24,.28,.23],[-.44,.55,.55,.15],[-.31,.76,.76,.095],[-.13,.95,.92,.035],
@@ -210,7 +211,8 @@
       shape(detailed?tapered:far,p,c,x,(y+endY)*.5,(z+endZ)*.5,w,length+w*.57,d,
         Math.atan2(z-endZ,y-endY));
     }
-    function backpack(parent, cloth) {
+    function backpack(anchor, cloth, bob, sway, bottle) {
+      const parent=bone(anchor,0,bob,0,0,0,sway);
       const webbing=0x222c37, leather=0xa96639;
       shape(satchel,parent,webbing,0,.275,-.14,.315,.435,.12);
       shape(satchel,parent,cloth,0,.271,-.201,.30,.428,.159);
@@ -221,6 +223,14 @@
         shape(block,parent,0x69747a,s*.135,.29,.13,.044,.026,.014,0,0,s*.17);
         round(parent,webbing,s*.135,.196,-.2,.047,.149,.139,-.1);
         shape(block,parent,leather,s*.115,.252,-.277,.012,.056,.012,0,0,s*.11);
+      }
+      if (bottle) {
+        // A bottle sits inside the elastic side pocket, below the shoulder.
+        shape(wheel,parent,0x688797,.16,.257,-.214,.073,.187,.073,-.07);
+        shape(wheel,parent,0xd3d8d7,.16,.35,-.22,.071,.014,.071,-.07);
+        shape(wheel,parent,webbing,.16,.368,-.221,.057,.024,.057,-.07);
+        shape(satchel,parent,webbing,.15,.185,-.205,.105,.156,.133);
+        shape(wheel,parent,cloth,.16,.252,-.21,.097,.014,.116);
       }
       shape(rim,parent,webbing,0,.473,-.154,.103,.1,.109);
       shape(satchel,parent,webbing,0,.168,-.267,.262,.167,.063);
@@ -279,7 +289,11 @@
       const hipY=bike? .906:.909-weight*(.011+.025*Math.cos(phase*2-.26))+.013*weight*sprint;
       const hipZ=bike?-.149:0;
       const breath=Math.sin(clock*2.64)*.003*(1-weight);
-      const torso=bone(base,0,hipY,hipZ,lean,.116*swing,.022*swing);
+      // Shift weight slowly while resting without sliding the planted feet.
+      const rest=bike?0:1-weight;
+      const shift=rest*Math.sin(clock*.87);
+      const torso=bone(base,.017*shift,hipY,hipZ,lean+.019*rest,
+        .116*swing+.04*shift,.022*swing-.029*shift);
       shadow(base,bike?1.05:.78,bike?2.36:.77);
       if (bike) bicycle(base,pose);
       round(torso,pants,0,.007,0,.347,.199,.243);
@@ -292,7 +306,10 @@
         shape(block,torso,ink,.071,.35,.135,.046,.019,.006);
         for (const s of sides) round(torso,cream,s*.045,.412,.137,.006,.126,.006,0,0,.14*s);
       }
-      if (player || seed%4!==0) backpack(torso,bag);
+      if (player || seed%4!==0) {
+        const bob=(bike ? .003 : .011+.007*sprint)*weight*Math.cos(phase*2-.92);
+        backpack(torso,bag,bob,-.043*swing,player || seed%3===0);
+      }
       const head=bone(torso,0,.682+breath,.042,-lean*.84+.033,-.105*swing+Math.sin(clock*.8)*(1-weight)*.11);
       face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,clock%4.3<.11);
       for (const s of sides) {
@@ -303,16 +320,16 @@
         const lift=Math.sin(flight*Math.PI);
         const reach=contact*pose.stride*.5*weight;
         const footZ=bike?s*.128*Math.cos(phase)-.035:
-          reach*(u<contact?1-2*u/contact:2*flight*flight*(3-2*flight)-1);
+          s*.048*rest+reach*(u<contact?1-2*u/contact:2*flight*flight*(3-2*flight)-1);
         const ankleY=bike? .411+s*.128*Math.sin(phase):.093+(.135+sprint*.16)*lift*weight;
-        const x=s*(bike? .127:.089);
+        const x=s*(bike? .127:.089+.013*rest);
         const dy=hipY-ankleY,dz=footZ-hipZ;
         const bend=Math.sqrt(Math.max(0,(.409+weight*.01)**2/(dy*dy+dz*dz)-.25));
         const ky=(hipY+ankleY)/2+dz*bend,kz=(hipZ+footZ)/2+dy*bend;
         section(base,pants,x,hipY,hipZ,ky,kz,.168,.19);
         section(base,pants,x,ky,kz,ankleY,footZ,.141,.145);
         if (detailed) round(base,pants,x,ky,kz,.135,.14,.137);
-        const shoe=bone(base,x,ankleY,footZ,bike?0:Math.cos(flight*Math.PI)*lift*.54*weight);
+        const shoe=bone(base,x,ankleY,footZ,bike?0:Math.cos(flight*Math.PI)*lift*.54*weight,s*rest*.115);
         shape(detailed?trainer:far,shoe,player?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
         if (detailed) {
           shape(trainer,shoe,cream,0,-.069,.054,.12,.048,.274);
@@ -330,24 +347,34 @@
           ey=(ay+hy)/2-(hz-az)*elbow;
           ez=(az+hz)/2+(hy-ay)*elbow;
         } else {
-          const upper=-swing*s*(.43+.35*sprint)-.095-.38*sprint;
+          const upper=-swing*s*(.43+.35*sprint)-.095-.38*sprint+rest*(s*.045+.022*Math.sin(clock*1.7+s));
           const lower=upper+.24+sprint*.98;
           ey=ay-.295*Math.cos(upper);
           ez=az+.295*Math.sin(upper);
           hy=ey-.302*Math.cos(lower);
           hz=ez+.302*Math.sin(lower);
         }
-        const arm=bike?base:torso;
+        // A small natural angle at each shoulder keeps the wrists clear of the hips.
+        const arm=bike?base:bone(torso,s*.436*.046,.0005,0,0,0,s*.046);
         const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
         section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
         section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
         const angle=Math.atan2(ez-hz,ey-hy);
-        round(arm,skin,ax,hy,hz,.068,.139,.086,angle);
+        round(arm,skin,ax,hy+.009,hz,.069,.11,.083,angle);
         if (detailed) {
           round(arm,player ? sleeve : shirt,ax*.947,ay-.023,az,.142,.149,.156,0,0,s*.4);
           round(arm,sleeve,ax,ey,ez,.111,.119,.119);
           if (sleeve!==skin) shape(wheel,arm,shirt,ax,hy*.8+ey*.2,hz*.8+ez*.2,.093,.044,.094,angle,0,0,.76);
-          round(arm,skin,ax-s*.026,hy+.012,hz+.025,.036,.075,.034,angle-.31);
+          const palm=bone(arm,ax,hy,hz,angle);
+          round(palm,skin,-s*.026,.012,.025,.036,.075,.034,-.31);
+          for (let j=0;j<4;j++) {
+            round(palm,skin,-s*.005,-.044+.004*Math.abs(j-2),.026-j*.017,
+              .031,.069-.006*Math.abs(j-2),.023,-.15,0,-s*.27);
+          }
+          if (player && s===-1) {
+            shape(wheel,palm,ink,0,.031,0,.075,.021,.084);
+            shape(block,palm,0x596a74,-.033,.031,0,.012,.035,.035);
+          }
         }
       }
     }

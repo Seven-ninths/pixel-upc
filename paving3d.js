@@ -3,7 +3,7 @@
 (() => {
   'use strict';
 
-  function build(T, scene, root, geo, world, textures) {
+  function build(T, scene, root, geo, world, textures, trees=[]) {
     const scale = world.geo.unitsPerMeter;
     const c = Math.cos(world.northAngle), s = Math.sin(world.northAngle);
     const cos = (x,z) => x*c-z*s;
@@ -51,15 +51,34 @@
         ctx.stroke();
       }
     }
+    // Static contact under planted areas remains visible at dusk and beyond
+    // the moving directional light's shadow map.
+    const stamp=document.createElement('canvas');
+    stamp.width=stamp.height=64;
+    const ink=stamp.getContext('2d');
+    const fade=ink.createRadialGradient(32,32,0,32,32,32);
+    fade.addColorStop(0,'rgba(0,0,0,.47)');
+    fade.addColorStop(.5,'rgba(0,0,0,.22)');
+    fade.addColorStop(1,'rgba(0,0,0,0)');
+    ink.fillStyle=fade;
+    ink.fillRect(0,0,64,64);
+    for (const tree of trees) {
+      const pos=geo.toMap(tree.x,tree.z);
+      if (pos.x<0 || pos.y<0 || pos.x>world.width || pos.y>world.height) continue;
+      const r=scale*Math.max(1.45,tree.length*1.28);
+      ctx.drawImage(stamp,pos.x-r,pos.y-r,r*2,r*2);
+    }
     const ao=textures.footprints=new T.CanvasTexture(canvas);
     ao.flipY=false;
     const origin=geo.toMap(0,0);
+    const gate=geo.toMap(235.5,435);
     // Add small-scale detail to the original baked ground, including the
     // courtyards, without replacing its route markings and field lines.
     root.traverse(mesh => {
       if (!mesh.isMesh || !mesh.material.name.includes('校内道路')) return;
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
+        shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
         shader.uniforms.grain={value:textures.turf};
         shader.uniforms.tiles={value:brick};
         shader.uniforms.contact={value:ao};
@@ -67,7 +86,7 @@
         shader.vertexShader = 'varying vec2 groundUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ngroundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = 'varying vec2 groundUV; uniform sampler2D grain,tiles,contact; uniform vec4 mapScale;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = 'varying vec2 groundUV; uniform sampler2D grain,tiles,contact; uniform vec4 mapScale; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -75,9 +94,59 @@
           float noiseValue=texture2D(grain,groundUV*.20).r;
           float lawn=texture2D(grain,groundUV*.043).r;
           float stone=texture2D(tiles,groundUV*.16).r;
-          diffuseColor.rgb*=texture2D(contact,(mapScale.xy+groundUV)*mapScale.zw).r;
+          float contactAO=texture2D(contact,(mapScale.xy+groundUV)*mapScale.zw).r;
+          diffuseColor.rgb*=contactAO;
           diffuseColor.rgb*=mix(.93+(stone-.90)*.92,.71+(noiseValue-.5)*1.1+(lawn-.5)*.42,grass);
-          diffuseColor.rgb*=mix(vec3(1.),vec3(.78,1.01,.68),grass);`);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.78,1.01,.68),grass);
+          // Local coordinates aligned to the map's two carriageways.
+          vec2 uv=vec2(groundUV.x-gateXZ.x,gateXZ.y-groundUV.y);
+          vec2 fw=max(fwidth(uv),vec2(.002));
+          vec2 plazaUV=uv-vec2(-18.,437.);
+          float radius=length(plazaUV);
+          float block=fract(sin(dot(floor(uv/vec2(1.25,.78)),vec2(117.03,16.38)))*1741.);
+          vec2 joints=abs(fract(uv/vec2(1.25,.78))-.5);
+          float grout=smoothstep(.476,.5,max(joints.x,joints.y))*(1.-smoothstep(.016,.14,max(fw.x,fw.y)));
+          vec3 limestone=vec3(.53,.505,.452)*(.84+.126*block+.14*noiseValue-.24*grout);
+          vec3 lawnColor=vec3(.209,.308,.086)*(.62+.46*lawn+.31*noiseValue);
+          float green=smoothstep(.014,.082,rgb.g-max(rgb.r,rgb.b));
+          vec3 land=mix(limestone,lawnColor,green);
+          float square=(1.-smoothstep(48.,49.,abs(uv.x+1.)))*smoothstep(397.,407.,uv.y)*(1.-smoothstep(568.,579.,uv.y));
+          float rings=abs(fract((radius-2.)/4.)-.5)*4.;
+          float line=(1.-smoothstep(.095,.19+fwidth(radius),rings))*(1.-smoothstep(20.4,20.7,radius));
+          vec3 tiles=mix(limestone,vec3(.19,.134,.094),line);
+          tiles*=mix(.72,1.,smoothstep(1.65,3.,radius));
+          // The median ends in a planted oval. Two recessed lawns frame
+          // the paved approach to the entrance north of the flag.
+          float oval=length((uv-vec2(-1.9,476.2))*vec2(1.,1.26))-9.57;
+          vec2 court=abs(vec2(abs(uv.x+1.5)-28.,uv.y-519.))-vec2(7.8,21.);
+          float border=min(oval,length(max(court,0.))+min(max(court.x,court.y),0.)-1.1);
+          tiles=mix(tiles,limestone*.63,1.-smoothstep(.33,.46,border));
+          tiles=mix(tiles,lawnColor*(.76+.24*smoothstep(0.,1.,-border)),1.-smoothstep(-.06,.06,border));
+          float field=1.-smoothstep(7.,7.2,abs(uv.x-1.7));
+          field*=smoothstep(32.,33.,uv.y)*(1.-smoothstep(308.,309.,uv.y));
+          float axis=(1.-smoothstep(47.,51.,abs(uv.x-1.7)))*smoothstep(3.,7.,uv.y)*(1.-smoothstep(392.,401.,uv.y));
+          vec3 avenue=mix(land,lawnColor,field);
+          float walkX=abs(uv.x>0. ? uv.x-22.1 : uv.x+17.56);
+          float footpath=(1.-smoothstep(1.04,1.11,walkX))*smoothstep(31.,32.,uv.y)*(1.-smoothstep(316.,317.,uv.y));
+          avenue=mix(avenue,limestone,footpath);
+          float band=abs(abs(uv.x-1.7)-22.15);
+          float hedge=1.-smoothstep(.4,1.8,band);
+          avenue*=1.-.41*hedge;
+          float steps=step(563.,uv.y)*step(uv.y,577.)*(1.-step(38.,abs(uv.x)));
+          float lip=1.-smoothstep(.06,.1+fw.y,fract(uv.y/.73));
+          tiles*=1.-steps*(.12+.28*lip);
+          // Courtyard paving and planted strips follow the actual footpaths.
+          float offset1=abs(uv.y-(542.-(uv.x+152.)*3./83.));
+          float offset2=abs(uv.y-(464.+(uv.x+151.)*3./78.));
+          float offset3=abs(uv.y-(342.-(uv.x+139.)/78.));
+          float offset=min(min(offset1,offset2),offset3);
+          float garden=(1.-smoothstep(7.2,8.3,offset))*(1.-smoothstep(35.,37.,abs(uv.x+(offset3<8.?178.:192.))));
+          vec3 path=mix(limestone*.75,lawnColor*.8,smoothstep(2.85,3.,offset));
+          path*=mix(.71,1.,smoothstep(0.,1.7,abs(offset-5.4)));
+          float softness=max(axis,square);
+          diffuseColor.rgb=mix(diffuseColor.rgb,mix(avenue,tiles,square)*contactAO,softness);
+          diffuseColor.rgb=mix(diffuseColor.rgb,path*contactAO,garden);
+`);
       };
     });
     function layer(key,tint,texture,rise) {
@@ -86,8 +155,8 @@
     layer('walk','#dfd0b5',brick,.015);
     layer('edge','#d7d6c8',brick,.021);
     layer('service','#b5b7ae',brick,.028);
-    layer('street','#828b99',asphalt,.037);
-    layer('paint','#fef6ce',null,.058);
+    layer('street','#666c77',asphalt,.037);
+    layer('paint','#faf8eb',null,.058);
     function vertex(style,x,z,y) {
       style.vertices.push(x,y+style.rise,z);
       const repeat = style.texture===brick ? .18 : .14;
@@ -109,9 +178,16 @@
         vertex(style,p.x+Math.cos(a)*r,p.z+Math.sin(a)*r,p.y);
       }
     }
+    const inCourt=point=>{
+      const north=sin(235.5,435)-sin(point.x,point.z);
+      return north>487 && north<579 && Math.abs(cos(point.x,point.z)-cos(235.5,435))<43;
+    };
     for (const road of world.roads) {
       if (road.bridge || road.tunnel || road.layer<0 || road.layer>0 ||
         /primary|secondary|motorway|trunk/.test(road.highway) || road.vehicleRamp) continue;
+      // Keep the pedestrian square continuous across the mapped centreline.
+      // Navigation still follows the original graph underneath.
+      if (road.points.every(([x,y])=>Math.abs(x-gate.x)<24*scale && (gate.y-y)>342*scale && (gate.y-y)<482*scale)) continue;
       const type = road.kind==='road' ? 'street' : road.kind==='service' ? 'service' : 'walk';
       const width = road.width / (2*scale);
       const points = road.points.map(([x,y])=>geo.to3D({x,y}));
@@ -120,6 +196,7 @@
       for (let i=0; i<points.length; i++) {
         const a = points[i], b = points[i+1];
         if (a.y>.15 || a.y<-.1) continue;
+        if (inCourt(a) && (!b || inCourt(b))) continue;
         if (type==='street') cap('edge',a,width+.22);
         cap(type,a,width);
         if (!b || b.y>.15 || b.y<-.1) continue;
@@ -133,6 +210,43 @@
           }
         }
       }
+    }
+    // Keep openings around existing trunks where the courtyard is paved.
+    // All inset borders and grates share a single draw call.
+    const wells=[];
+    for (const tree of trees) {
+      if (tree.kind) continue;
+      const {x,y}=geo.toMap(tree.x,tree.z);
+      const u=(x-gate.x)/scale,v=(gate.y-y)/scale;
+      if (Math.abs(u+1)>47 || v<408 || v>563) continue;
+      if (Math.hypot(u+1.9,(v-476.2)*1.26)<10 ||
+          (Math.abs(Math.abs(u+1.5)-28)<9 && Math.abs(v-519)<23)) continue;
+      // The exported trunks extend 12 cm below grade. Seat the edging
+      // on the walkable surface, not at the bottom of the trunk.
+      const base=geo.height(tree.x,tree.z,tree.base);
+      if (Math.abs(base)<.15) wells.push({x:tree.x,z:tree.z,base});
+    }
+    if (wells.length) {
+      const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),wells.length*7);
+      mesh.name='广场树池';
+      const m=new T.Matrix4(),color=new T.Color();
+      let index=0;
+      for (const {x,z,base} of wells) {
+        function inset(dx,dz,w,d,h,tint) {
+          m.makeRotationY(world.northAngle).scale(new T.Vector3(w,h,d));
+          m.setPosition(x+c*dx+s*dz,base+h/2,z-s*dx+c*dz);
+          mesh.setMatrixAt(index,m);
+          mesh.setColorAt(index++,color.set(tint));
+        }
+        inset(0,0,1.87,1.87,.065,0x534e3f);
+        for (const side of [-1,1]) {
+          inset(0,side*.96,2.07,.15,.115,0xaaa696);
+          inset(side*.96,0,.15,1.77,.115,0xaaa696);
+          inset(side*.46,0,.72,1.71,.079,0x555f43);
+        }
+      }
+      mesh.receiveShadow=true;
+      scene.add(mesh);
     }
     // Paint crosswalks inside the two long avenue carriageways only.
     for (const road of world.roads) {

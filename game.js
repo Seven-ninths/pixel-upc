@@ -977,6 +977,7 @@
   modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
   byId('load-cancel').addEventListener('click', () => switchView(false));
   byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
+  byId('film-view').addEventListener('click', () => spatial?.nextComposition());
   byId('aerial-toggle').addEventListener('click', () => spatial?.toggleAerial());
   function openSettings() {
     clearInput();
@@ -1074,12 +1075,13 @@
       stopTravel();
       return;
     }
-    if (three && !mapDialog.open && ['escape', 'c', 'v', 'b'].includes(key)) {
+    if (three && !mapDialog.open && ['escape', 'c', 'v', 'b', 'g'].includes(key)) {
       event.preventDefault();
       if (!event.repeat) {
         if (key === 'escape') openSettings();
         if (key === 'v') spatial.toggleCamera();
         if (key === 'b') spatial.toggleAerial();
+        if (key === 'g') spatial.nextComposition();
         if (key === 'c') spatial.recenter();
       }
       return;

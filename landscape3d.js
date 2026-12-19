@@ -27,10 +27,15 @@
       float x=az*row+row*.137;
       float key=floor(x);
       float seed=randomCell(vec2(key,row));
-      float height=(.021+.044*seed)*(.66+.34*cos(az*72.));
-      float width=.46+.43*randomCell(vec2(row,key));
+      // Vary block heights by neighbourhood. A few towers rise above a
+      // much lower urban edge instead of forming a continuous high wall.
+      float cluster=.5+.28*sin(key*1.12)+.22*cos(key*.43+row);
+      float core=smoothstep(.22,.79,cluster);
+      float height=-.024+.018*seed+core*(.014+.052*seed*seed);
+      float width=.45+.48*randomCell(vec2(row,key));
       float u=fract(x);
-      if (u>width || y>height || y<-.12 || seed<.32) return color;
+      height+=.003*step(.25*width,u)*step(u,.7*width);
+      if (u>width || y>height || y<-.15 || seed<.19) return color;
       float face=step(u,width*.28);
       vec2 panes=vec2(u*14.,(height-y)*312.);
       vec2 edge=abs(fract(panes)-.5);
@@ -38,16 +43,16 @@
       vec3 base=horizon*(.55+.10*seed+.16*face-.13*glass);
       float lights=step(.75,randomCell(floor(panes)+key))*glass;
       base+=vec3(1.,.6,.27)*lights*(1.-day)*.18;
-      float density=(1.-bay)*(1.-cloudCover)*smoothstep(-.063,-.005,y);
-      return mix(color,base,density*(row>200.?.58:.86));
+      float density=(1.-bay)*(1.-cloudCover)*smoothstep(-.115,-.017,y);
+      return mix(color,base,density*(row>200.?.46:.71));
     }
     void main() {
       vec3 d=normalize(dir);
       float az=atan(-d.z,d.x)*.15915494;
       float h=clamp(d.y,0.,1.);
       float y=asin(h)*.63661977;
-      vec3 blue=texture2D(clearSky,vec2(.42-az,y)).rgb;
-      vec3 gold=texture2D(eveningSky,vec2(.68-az,y)).rgb;
+      vec3 blue=textureLod(clearSky,vec2(.42-az,y),0.).rgb;
+      vec3 gold=textureLod(eveningSky,vec2(.68-az,y),0.).rgb;
       vec3 stars=mix(vec3(.45,.25,.35),vec3(.038,.076,.19),1.-exp(-6.*h));
       stars*=.68+.74*gold;
       float point=fract(sin(dot(floor(d*550.),vec3(35.7,118.3,6.4)))*12423.7);
@@ -64,10 +69,17 @@
         float bay=smoothstep(.38,.75,dot(d.xz,vec2(.593,.805)));
         col=skyline(col,az,d.y,218.,bay);
         col=skyline(col,az,d.y,143.,bay);
+        // Low roofs and a broken tree line connect the skyline with the
+        // campus. The bay stays open towards the sea.
+        float roof=-.039+.021*randomCell(vec2(floor(az*445.),6.));
+        float edge=-.044+.006*sin(az*157.)+.0035*cos(az*783.)+.0015*sin(az*3324.);
+        float band=(1.-bay)*(1.-cloudCover)*smoothstep(-.146,-.043,d.y);
+        col=mix(col,horizon*.71,band*(1.-smoothstep(roof-.0008,roof+.0008,d.y))*.65);
+        col=mix(col,horizon*vec3(.48,.59,.55),band*(1.-smoothstep(edge-.001,edge+.001,d.y))*.53);
       }
       float mu=max(0.,dot(d,sunDir));
       col+=mix(vec3(1.,.94,.84),vec3(1.,.43,.16),dusk)*day*(1.-cloudCover)*
-        (.09*pow(mu,14.)+.28*pow(mu,220.)+1.65*pow(mu,3500.));
+        ((.09+.30*dusk)*pow(mu,14.)+(.28+.45*dusk)*pow(mu,220.)+2.3*pow(mu,3500.));
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`;
@@ -77,41 +89,51 @@
   function grove(T, scene, trees, textures, sky, wind, strength) {
     const cells = new Map();
     const hue = { value: new T.Color() };
+    const petals = {value:1};
     const mat = new T.MeshBasicMaterial({
       map:textures.crowns, vertexColors:true, side:T.DoubleSide, alphaTest:.39,
     });
     mat.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { breeze:strength, clock:wind, hue, day:sky.day, dusk:sky.dusk });
+      Object.assign(shader.uniforms, { breeze:strength, clock:wind, hue, petals, day:sky.day, dusk:sky.dusk });
       shader.vertexShader = 'uniform float clock,breeze;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>', `#include <begin_vertex>
           float tip=fract(uv.y*2.);
           transformed.x+=tip*tip*breeze*sin(clock+position.x*.34+position.z*.21);
           transformed.z+=tip*breeze*.46*sin(clock*1.3+position.y*.52+position.x);`);
-      shader.fragmentShader = 'uniform float day,dusk; uniform vec3 hue;\n' + shader.fragmentShader.replace(
+      shader.fragmentShader = 'uniform float day,dusk,petals; uniform vec3 hue;\n' + shader.fragmentShader.replace(
         '#include <map_fragment>', `
           vec4 branch=texture2D(map,vMapUv);
           float leaf=smoothstep(.27,.84,branch.g);
           float y=fract(vMapUv.y*2.);
           float light=(.20+1.58*branch.r*branch.r)*(.58+.75*branch.b)*(.58+.66*y);
           vec3 sun=mix(vec3(.12,.16,.28),mix(vec3(1.02,1.,.92),vec3(1.05,.58,.43),dusk),day);
-          diffuseColor.rgb=mix(vec3(.12,.067,.034),vColor.rgb*hue,leaf)*light*sun;
-          diffuseColor.a=branch.a*smoothstep(.18,.28,y);
+          vec3 pigment=vColor.rgb;
+          if(pigment.r>.72 && pigment.g>.24) pigment=mix(vec3(.18,.32,.065),pigment,petals);
+          diffuseColor.rgb=mix(vec3(.12,.067,.034),pigment*hue,leaf)*light*sun;
+          diffuseColor.a=branch.a*leaf*smoothstep(.21,.31,y);
         `).replace('#include <color_fragment>', '');
     };
     let seed=2149;
     const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const colors=[0x537f3e,0x789444,0x507c4c,0x6e943f,0x396f4d,0x82984b];
+    // Use tapered wood in the near field. The atlas contains painted trunks
+    // which form dark wedge shapes when multiple crown layers intersect.
+    const limbs=[];
     const color=new T.Color();
     for (const tree of trees) {
       const {x,z,base,length} = tree;
       const id = Math.floor(x/84)*4096+Math.floor(z/84);
       if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[]});
       const {p,uv,c,idx} = cells.get(id);
-      const height = Math.min(19, length*(2.14+random()*.27));
-      const width = height*(.87+random()*.32);
+      const shrub=tree.kind==='hedge' || tree.kind==='flowers';
+      const height = Math.min(19, length*(2.22+random()*.31));
+      const width = height*(shrub ? 1.74 : 1.04+random()*.34);
       color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
+      if (tree.kind==='blossom') color.set(random()<.54 ? 0xe99b96 : 0xffc1b4);
+      if (tree.kind==='flowers') color.set(random()<.54 ? 0xda4830 : 0xdd3428);
       const angle = random()*Math.PI;
-      for (let k=0;k<6;k++) {
+      if (!shrub) limbs.push({x,z,base,length,angle});
+      for (let k=0;k<(shrub ? 3 : 6);k++) {
         const twig=k>=3;
         const a = angle+(twig ? (k-3)*Math.PI*2/3+.51 : k*Math.PI/3);
         const dx=Math.cos(a), dz=Math.sin(a);
@@ -119,13 +141,13 @@
         const start=p.length/3;
         const lean=(random()-.5)*.21;
         const size=width*(twig ? .51 : .9+random()*.16);
-        const branchHeight=.36+random()*.14;
+        const branchHeight=.11+random()*.14;
         for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
           const side=(u-.5)*size;
-          const across=twig ? (.38-.3*v)*width : lean*(v-.34)*height;
-          const elevation=twig ? branchHeight+.52*v : v;
+          const across=twig ? (.22-.095*v)*width : lean*(v-.34)*height;
+          const elevation=shrub ? (v-.34) : twig ? branchHeight+.67*v : v;
           p.push(x+dx*side-dz*across,base+height*elevation,z+dz*side+dx*across);
-          const atlasY=twig ? .37+.626*v : .004+.992*v;
+          const atlasY=.004+.992*v;
           uv.push(((tile%2)+.004+.992*u)*.5,((tile>>1)+atlasY)*.5);
           c.push(color.r,color.g,color.b);
         }
@@ -144,7 +166,41 @@
       scene.add(mesh);
       groups.push(mesh);
     }
+    const wood=new T.InstancedMesh(new T.CylinderGeometry(.23,1,1,6,1,true),
+      new T.MeshLambertMaterial({color:0x554337}),limbs.length*3);
+    wood.name='树干分叉';
+    wood.frustumCulled=false;
+    wood.castShadow=wood.receiveShadow=true;
+    wood.count=0;
+    scene.add(wood);
+    const near=new T.Vector3(Infinity,0,Infinity);
+    const up=new T.Vector3(0,1,0),axis=new T.Vector3(),mid=new T.Vector3();
+    const size=new T.Vector3(),m=new T.Matrix4(),rotation=new T.Quaternion();
+    function updateLimbs(anchor) {
+      if (near.distanceToSquared(anchor)<100) return;
+      near.copy(anchor);
+      wood.count=0;
+      for (const {x,z,base,length,angle} of limbs) {
+        if ((x-anchor.x)**2+(z-anchor.z)**2>112**2) continue;
+        for(let k=0;k<3;k++) {
+          const a=angle+k*2.094;
+          const radius=Math.min(.088,length*.027);
+          const spread=length*(.44+.08*Math.cos(3*a+angle));
+          axis.set(spread*Math.cos(a),length*(.59-.062*k),spread*Math.sin(a));
+          mid.set(x,base+length*(.52+.113*k),z).addScaledVector(axis,.5);
+          size.set(radius,axis.length(),radius);
+          rotation.setFromUnitVectors(up,axis.normalize());
+          wood.setMatrixAt(wood.count++,m.compose(mid,rotation,size));
+        }
+      }
+      wood.instanceMatrix.clearUpdateRanges();
+      if (wood.count) wood.instanceMatrix.addUpdateRange(0,wood.count*16);
+      wood.instanceMatrix.needsUpdate=true;
+      wood.visible=wood.count>0;
+    }
     return (anchor,reach,season) => {
+      updateLimbs(anchor);
+      petals.value=season==='spring' ? 1 : season==='summer' ? .69 : 0;
       if (season==='autumn') hue.value.setRGB(2.95,.69,.29);
       else if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
       else if (season==='winter') hue.value.setRGB(1.98,1.48,2.7);

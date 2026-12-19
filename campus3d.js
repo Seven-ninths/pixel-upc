@@ -55,7 +55,7 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js', window.PixelArchitecture],
+      ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js', window.PixelAvenue],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
       ['assets3d/engine.js', window.PixelEngine], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
@@ -108,6 +108,7 @@
     const trees = shade?.trees?.length
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
     window.PixelArchitecture.prepare(T,scene,root);
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
@@ -212,7 +213,7 @@
     scene.add(particles);
     const summer = new T.Color(0xffffff), spring = new T.Color(1.14,1.16,.76);
     const autumn = new T.Color(2.2,.78,.34), snow = new T.Color(0xd3e3e8);
-    const evening = new T.Color(0xffa980), pale = new T.Color(0xc0d2e9);
+    const evening = new T.Color(0xffa962), pale = new T.Color(0xb8d0ea);
     const night = new T.Color(0x493d62);
     const gray = new T.Color(0x97aabb);
     let lastSeason, lastLight, lastSetting, lastAerial;
@@ -258,9 +259,9 @@
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
         fog.far = weather === 'fog' ? 105 : reach;
         fog.near = weather === 'fog' ? 8 : reach*.21;
-        light.intensity = .74+day*(1.2-.58*dusk);
-        light.color.set(0x849eda).lerp(new T.Color(0xd9e9ff),day).lerp(new T.Color(0xf6c5cb),dusk*.45);
-        sun.intensity = (.32+day*2.48)*(overcast ? .46 : 1);
+        light.intensity = .72+day*(.99-.58*dusk);
+        light.color.set(0x849eda).lerp(new T.Color(0xd9e9ff),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
+        sun.intensity = (.30+day*(2.48+.98*dusk))*(overcast ? .46 : 1);
         sun.color.set(0xfff3d6).lerp(evening,dusk);
         if (day < .05) sun.color.set(0x9bcaff);
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
@@ -372,8 +373,9 @@
       return geo.blocked(p.x,p.z,p.y);
     });
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
-    window.PixelPaving3D.build(T,scene,root,geo,world,textures);
+    window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees);
     const cast = window.PixelActors3D.create(T,scene);
+    const walkers=window.PixelAvenue.pedestrians(T,world);
     const audio = window.PixelAudio3D?.create();
     const drawRoute = routeDisplay(T,scene,geo);
     const beacon = new T.Group();
@@ -404,6 +406,30 @@
     let bearing = 0, pitch = .153, distance = 6.2, actual = distance;
     let heading = 0, elapsed = 0, firstPerson = false, lastDrag = -10;
     let aerial = false, flightDistance = 85, seaView = false;
+    const compositions=window.PixelAvenue.viewpoints(T,world);
+    let composition=null, lens=1;
+    function resetComposition() {
+      composition=null;
+      lens=1;
+      $('film-view').textContent='视频机位';
+      $('film-view').setAttribute('aria-pressed','false');
+      camera.zoom=1;
+      camera.updateProjectionMatrix();
+    }
+    function nextComposition() {
+      if (!aerial) toggleAerial();
+      if (seaView) leaveBay();
+      const next=compositions.indexOf(composition)+1;
+      if (next>=compositions.length) {recenter();return;}
+      composition=compositions[next];
+      bearing=composition.bearing;
+      pitch=composition.pitch;
+      actual=composition.distance;
+      lens=1;
+      lastDrag=elapsed;
+      $('film-view').textContent=composition.name+' ›';
+      $('film-view').setAttribute('aria-pressed','true');
+    }
     let last = null, speed = 0, autonomous = null, active = true;
     const touch = new Map();
     let dragged = false;
@@ -436,6 +462,7 @@
     function reset(player,target) {
       active = true;
       if (seaView) leaveBay();
+      if (composition) resetComposition();
       heading = bearing = player.bearing ?? playerDir[player.dir] ?? 0;
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
       if (target) face(target,player);
@@ -446,7 +473,7 @@
       actorState.clear();
     }
     function relative(x,y) {
-      if (seaView && (x || y)) recenter();
+      if ((seaView || composition) && (x || y)) recenter();
       return [x*Math.cos(bearing)-y*Math.sin(bearing),x*Math.sin(bearing)+y*Math.cos(bearing)];
     }
     function clear(point) {
@@ -460,13 +487,15 @@
       $('camera-toggle').title = '转向海湾 V';
     }
     function recenter() {
+      if (composition) resetComposition();
       if (seaView) leaveBay();
       bearing = heading;
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
     }
     function toggleAerial() {
-      if (seaView) recenter();
+      if (seaView || composition) recenter();
       aerial = !aerial;
+      $('film-view').hidden=!aerial;
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
       $('aerial-toggle').textContent = aerial ? '落地' : '航拍';
       $('aerial-toggle').setAttribute('aria-pressed',String(aerial));
@@ -478,6 +507,7 @@
     function toggleCamera() {
       if (aerial) {
         if (seaView) { recenter(); return; }
+        if (composition) resetComposition();
         seaView = true;
         $('camera-toggle').textContent = '回校园';
         $('camera-toggle').title = '回到角色上方 V';
@@ -491,6 +521,7 @@
       $('camera-toggle').textContent = firstPerson ? '第三人称' : '第一人称';
     }
     function zoom(scale) {
+      if (composition) {lens=clamp(lens/scale,.7,2.5);return;}
       if (aerial) { flightDistance = clamp(flightDistance*scale,30,160); return; }
       if (firstPerson) toggleCamera();
       distance = clamp(distance*scale,2.5,38);
@@ -514,7 +545,7 @@
         zoom(Math.max(12,Math.hypot(p.x-other.x,p.y-other.y))/Math.max(12,Math.hypot(e.clientX-other.x,e.clientY-other.y)));
       } else if (dragged) {
         bearing += dx * .005;
-        pitch = clamp(pitch + dy*.004,aerial ? .08 : firstPerson ? -1.28 : -.18,1.32);
+        pitch = clamp(pitch + dy*.004,composition ? -.16 : aerial ? .08 : firstPerson ? -1.28 : -.18,1.32);
         lastDrag = elapsed;
       }
       p.x = e.clientX; p.y = e.clientY;
@@ -529,8 +560,20 @@
     });
     listen(canvas,'lostpointercapture',e => touch.delete(e.pointerId));
     listen(canvas,'webglcontextlost',e => { e.preventDefault(); if (active) lost(); });
+    // The collision index is static. A stationary shot can reuse its ray tests
+    // until the user orbits or changes the subject, even when zooming the lens.
+    const shotBack=new T.Vector3();
+    let shot=null,clearance=0;
+    function shotDistance() {
+      if (shot!==composition || !shotBack.equals(back)) {
+        shot=composition;
+        shotBack.copy(back);
+        clearance=geo.cameraDistance(pivot,back,composition.distance);
+      }
+      return clearance;
+    }
     function setCamera(pos,dt,travel) {
-      if (!seaView && travel && elapsed-lastDrag>2.5) {
+      if (!composition && !seaView && travel && elapsed-lastDrag>2.5) {
         let next = travel.next;
         while (next+1<travel.route.length && geo.to3D(travel.route[next]).distanceTo(pos)<3.5) next++;
         const target = travel.route[next];
@@ -541,9 +584,15 @@
       const a = bearing - north;
       const tilt = aerial || firstPerson ? pitch : Math.max(pitch, -Math.asin(1.24/distance));
       back.set(-Math.sin(a)*Math.cos(tilt),Math.sin(tilt),Math.cos(a)*Math.cos(tilt));
-      pivot.copy(seaView ? env.bayFocus : pos);
-      pivot.y += seaView ? -5 : aerial ? 26 : firstPerson ? 1.58 : 1.48;
-      const allowed = seaView ? Math.max(65,flightDistance*1.36)
+      if (composition) {
+        const zoom=Math.tan(57*Math.PI/360)/Math.tan(composition.fov*Math.PI/360)
+          *Math.max(.5,Math.min(1,camera.aspect/1.35))*lens;
+        if (zoom!==camera.zoom) {camera.zoom=zoom;camera.updateProjectionMatrix();}
+      }
+      pivot.copy(composition?.focus ?? (seaView ? env.bayFocus : pos));
+      pivot.y += composition ? 0 : seaView ? -5 : aerial ? 26 : firstPerson ? 1.58 : 1.48;
+      const allowed = composition ? shotDistance()
+        : seaView ? Math.max(65,flightDistance*1.36)
         : aerial ? geo.cameraDistance(pivot,back,flightDistance)
         : firstPerson ? 0 : geo.cameraDistance(pivot,back,distance);
       actual = Math.min(allowed,damp(actual,allowed,8,dt));
@@ -627,11 +676,11 @@
       if (delta>.0001) heading = turn(heading, Math.atan2(pos.x-last.x,last.z-pos.z)+north,16,dt);
       if (conversation) heading = turnTo(player,conversation);
       else if (firstPerson && !aerial && !travel) heading = bearing;
-      player.bearing = bearing;
+      player.bearing = (composition || seaView) ? heading : bearing;
       if (travel && autonomous !== travel) lastDrag = -10;
       autonomous = travel;
       setCamera(pos,dt,travel);
-      const focus = seaView ? env.bayFocus : pos;
+      const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
       env.update(camera,focus,dt,details,preset,aerial);
       shade?.update(focus,details.minutes,details.weather,preset);
       traffic?.update(dt,player,details.students);
@@ -652,8 +701,9 @@
       const reach = preset==='low'?95:180;
       const used = new Set();
       const personal = [pos];
+      const vicinity=composition ? geo.toMap(focus.x,focus.z) : player;
       function add(entity,kind,id) {
-        const dx=entity.x-player.x, dy=entity.y-player.y;
+        const dx=entity.x-vicinity.x, dy=entity.y-vicinity.y;
         const radial=Math.hypot(dx,dy)/unit;
         if (radial>(kind==='car'?reach*1.5:reach)) return;
         const old = actorState.get(id);
@@ -701,6 +751,7 @@
       details.vehicles.forEach((car,i)=>add(car,'car','car-'+i));
       traffic?.vehicles.forEach((car,i)=>add(car,'car','campus-car-'+i));
       for (const id of actorState.keys()) if (!used.has(id)) actorState.delete(id);
+      walkers(actors,focus,elapsed,details.minutes);
       cast.update({actors,dt,time:elapsed,camera,frustum:preset === 'low' ? env.frustum : null});
       audio?.update({dt,speed,cycling:player.cycling,minutes:details.minutes,weather:details.weather,nearby:$('location-name').textContent,paused:!!conversation});
       labels.hidden = aerial;
@@ -722,7 +773,7 @@
 
     progress(95,'正在准备人物和镜头…');
     return {
-      draw, relative, clear, resize, recenter, toggleCamera, toggleAerial, quality, reset, face,
+      draw, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
       correctRoute: geo.correctRoute,
       sound(value) { audio?.sound(value); },
       mute() { audio?.update({dt:0,paused:true}); },

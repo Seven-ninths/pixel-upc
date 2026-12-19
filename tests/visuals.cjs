@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','actors3d','architecture3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','actors3d','architecture3d','avenue3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -71,4 +71,77 @@ test('幕墙按楼层和墙宽分窗，保留原轮廓',()=>{
   assert.equal(g.attributes.bayGrid.getX(2),3);
   assert.equal(g.attributes.bayGrid.getY(2),6);
   assert.deepEqual([...g.attributes.position.array],positions);
+});
+
+test('四个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
+  const geo=window.PixelWorld3D.create(T,new T.Group(),world);
+  const gate=geo.toMap(235.5,435), scale=world.geo.unitsPerMeter;
+  const views=window.PixelAvenue.viewpoints(T,world);
+  const eyes=[[-24,26,392],[17,17,181],[82,58,434],[-141,13,543]];
+  assert.equal(views.length,eyes.length);
+  views.forEach(({bearing,pitch,distance,focus,fov},i)=>{
+    const [east,height,north]=eyes[i];
+    const angle=bearing-world.northAngle;
+    const eye=focus.clone().addScaledVector(new T.Vector3(
+      -Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)),distance);
+    const map=geo.toMap(eye.x,eye.z);
+    assert.ok(Math.abs(map.x-gate.x-east*scale)<1e-6);
+    assert.ok(Math.abs(map.y-gate.y+north*scale)<1e-6);
+    assert.ok(Math.abs(eye.y-height)<1e-6 && fov>0 && fov<90);
+  });
+  geo.dispose();
+});
+
+test('只替换匹配的主楼上部，保留裙楼、原始网格与其他楼宇',()=>{
+  const root=new T.Group(),tower=new T.Group();
+  root.add(tower);
+  const glass=new T.Mesh(new T.BufferGeometry(),new T.MeshLambertMaterial());
+  const canopy=new T.Mesh();
+  glass.material.name='实景立面 · mainlibrary';
+  canopy.material.name='航拍屋顶 · central-canopy';
+  const pos=new T.Float32BufferAttribute([0,0,0, 4,0,0, 4,27.9,0, 0,27.9,0,
+    0,29,0, 4,29,0, 4,38,0, 0,38,0],3);
+  glass.geometry.setAttribute('position',pos);
+  glass.geometry.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+  tower.add(glass,canopy);
+  assert.equal(window.PixelAvenue.towerBase(root),false);
+  assert.ok(canopy.visible);
+  pos.setY(4,27.9);
+  const other=glass.clone();
+  other.geometry=glass.geometry.clone();
+  root.add(other);
+  assert.equal(window.PixelAvenue.towerBase(root),true);
+  assert.equal(glass.geometry.drawRange.count,6);
+  assert.equal(glass.geometry.index.count,12);
+  assert.equal(glass.userData.baseVertices,4);
+  assert.equal(other.geometry.drawRange.count,Infinity);
+  assert.equal(canopy.visible,false);
+});
+
+test('步道行人按取景位置和时间出入，转弯时位置连续',()=>{
+  const {point,pedestrians,viewpoints}=window.PixelAvenue;
+  const walk=pedestrians(T,world);
+  const dorm=viewpoints(T,world)[3].focus;
+  const frame=(where,t,min=1056)=>{
+    const actors=[];
+    walk(actors,where,t,min);
+    return actors;
+  };
+  const first=frame(dorm,0);
+  assert.equal(first.filter(a=>a.id.startsWith('path-0-')).length,9);
+  assert.equal(new Set(first.map(a=>a.id)).size,first.length);
+  assert.equal(frame(dorm,1,35).length,0);
+  assert.equal(frame(point(T,world,800,1,900),1).length,0);
+  assert.ok(frame(point(T,world,22,0,245),0).length>0);
+  let previous=first;
+  for(let t=1;t<=165;t++) {
+    const current=frame(dorm,t);
+    for (let i=0;i<current.length;i++) {
+      const a=current[i],b=previous[i];
+      assert.equal(a.id,b.id);
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)<1.75);
+      assert.ok(Number.isFinite(a.yaw));
+    }
+    previous=current;
+  }
 });

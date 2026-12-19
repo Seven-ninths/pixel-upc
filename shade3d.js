@@ -73,12 +73,16 @@
       if (z>1040+(x+185)*(-.405) || Math.abs(x+191)<6) continue;
       trees.push({x,z,base:0,length:2.9+1.23*Math.sin(i*5.11)});
     }
+    trees.push(...window.PixelAvenue.planting(T,world));
+    const illuminate=window.PixelAvenue.paths(T,world,scene,lamps);
     const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);
     const stem=new T.Matrix4();
+    stems.count=0;
     for (let i=shore;i<trees.length;i++) {
-      const {x,z,length}=trees[i];
-      stems.setMatrixAt(i-shore,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
+      const {x,z,length,kind}=trees[i];
+      if (kind==='hedge' || kind==='flowers') continue;
+      stems.setMatrixAt(stems.count++,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
     }
     scene.add(stems);
     const canopy = mask(T, (x, y, r) => {
@@ -139,13 +143,14 @@
       const angle = (minutes / 60 - 6) * Math.PI / 12;
       const altitude = Math.sin(angle);
       const cloud = weather === 'rain' || weather === 'snow' || weather === 'fog';
-      const night = clamp((0.19 - altitude) / 0.25);
+      const night = clamp((0.24 - altitude) / 0.21);
+      illuminate(night);
       pools.visible = halos.visible = lamps.length > 0 && night > 0;
       pools.material.opacity = 0.37 * night;
       halos.material.opacity = (cloud ? 1 : 0.88) * night;
-      const direct = clamp((altitude + 0.02) / 0.29) * (cloud ? 0.42 : 1);
+      const direct = clamp((altitude + 0.04) / 0.19) * (cloud ? 0.42 : 1);
       shadows.visible = direct > 0 && trees.length > 0;
-      shadows.material.opacity = direct * (quality === 'low' ? 0.48 : 0.14);
+      shadows.material.opacity = direct * (quality === 'low' ? 0.48 : 0.19);
       if (!shadows.visible) return;
       if (previous.distanceToSquared(anchor) < 144 && Math.abs(minutes - lastSun) < 3 && quality === lastQuality) return;
       previous.copy(anchor);

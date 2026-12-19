@@ -53,7 +53,7 @@
       const attr=new T.BufferAttribute(new Float32Array(p.count*3),3);
       const curtain=/mainlibrary|admin/.test(name);
       const dorm=/公寓|dorm|grad/.test(name);
-      for (let i=0;i<p.count;i+=4) {
+      for (let i=0;i<(node.userData.baseVertices ?? p.count);i+=4) {
         const x=p.getX(i),z=p.getZ(i),bottom=p.getY(i),top=p.getY(i+2);
         const dx=p.getX(i+1)-x,dz=p.getZ(i+1)-z;
         const width=Math.hypot(dx,dz);
@@ -116,14 +116,6 @@
       mesh.castShadow=mesh.receiveShadow=true;
       base.add(mesh);
     }
-    const paving=new T.MeshLambertMaterial({color:0xc6bdb0});
-    for (let i=0;i<4;i++) {
-      const ring=new T.Mesh(new T.RingGeometry(i*2+.03,i*2+1.96,72),paving);
-      ring.rotation.x=-Math.PI/2;
-      ring.position.y=.057;
-      ring.receiveShadow=true;
-      base.add(ring);
-    }
     const cloth=document.createElement('canvas');
     cloth.width=768;cloth.height=512;
     const ctx=cloth.getContext('2d');
@@ -144,7 +136,13 @@
     const texture=new T.CanvasTexture(cloth);
     texture.colorSpace=T.SRGBColorSpace;
     const fabric=new T.PlaneGeometry(6,4,36,14);
-    const flag=new T.Mesh(fabric,new T.MeshLambertMaterial({map:texture,side:T.DoubleSide}));
+    const flag=new T.Mesh(fabric,new T.MeshLambertMaterial({map:texture,side:T.DoubleSide,color:0xf0eded}));
+    flag.material.onBeforeCompile=shader=>{
+      shader.vertexShader='varying float fold;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nfold=normal.x;');
+      shader.fragmentShader='varying float fold;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+        '#include <map_fragment>\ndiffuseColor.rgb*=.86+.29*fold;');
+    };
     flag.position.set(.08,26.75,0);
     flag.castShadow=true;
     flag.frustumCulled=false;
@@ -160,7 +158,7 @@
         for(let i=0;i<=36;i++) {
           const u=i/36, v=j/14, phase=u*7.8-t+v*.52;
           if (i) {
-            const a=.49*Math.sin(phase)+.2*Math.sin(2.4*phase+t*.37)+.24*Math.sin(t*.43+u);
+            const a=.58*Math.sin(phase)+.26*Math.sin(2.4*phase+t*.37)+.24*Math.sin(t*.43+u);
             x+=Math.cos(a)/6;
             z+=Math.sin(a)/6;
           }
@@ -234,15 +232,23 @@
     float glow=1.-smoothstep(.025,.43,length((interior-vec2(.04,.12))*vec2(.92,1.1)));
     vec3 roomTint=mix(vec3(1.,.55,.26),vec3(1.,.88,.70),room);
     if (room>.91) roomTint=vec3(.62,.76,1.);
-    float on=smoothstep(.49,.62,room)*(1.-day+.47*dusk);
+    float on=smoothstep(.49,.62,room)*(1.-day+.47*dusk*day);
     float lamp=exp(-length((interior-vec2(.1,.09))*vec2(9.,11.)));
     float curtainShadow=mix(.7,1.,roomHash(id-3.));
-    float cabinet=(1.-smoothstep(.094,.099,abs(interior.x-.126)))*(1.-smoothstep(-.055,-.042,interior.y));
+    float shelfX=mix(-.155,.155,roomHash(id+76.));
+    float cabinet=(1.-smoothstep(.067,.074,abs(interior.x-shelfX)))*(1.-smoothstep(-.055,-.042,interior.y));
+    float screen=step(.35,roomHash(id+31.))*(1.-smoothstep(.046,.054,abs(interior.x+shelfX)))*
+      (1.-smoothstep(.032,.038,abs(interior.y+.075)));
+    float chair=(1.-smoothstep(.055,.067,length((interior-vec2(-shelfX,-.19))*vec2(1.,.56))));
+    desk*=1.-highDetail*chair*.7;
     float rail=1.-smoothstep(.003,.011,abs(interior.y+.17));
     desk*=1.-highDetail*max(cabinet*.57,rail*.46);
 
     vec3 indoors=roomTint*(.26+.41*glow+.16*trim+lamp*.9)*desk*curtainShadow;
-    indoors=mix(indoors,roomTint*(.23+.22*curtainFold),max(blind,shade));
+    indoors=mix(indoors,vec3(.14,.21,.34),highDetail*screen);
+    float slats=.91+.09*cos(uv.y*144.)*highDetail;
+    indoors=mix(indoors,roomTint*(.23+.22*curtainFold)*slats,max(blind,shade));
+    indoors*=1.-.52*curtain;
     vec2 windowUV=abs(uv);
     float mullion=1.-smoothstep(.005-aa.x,.008+aa.x,windowUV.x);
     float transom=1.-smoothstep(.004-aa.y,.009+aa.y,abs(uv.y-.153));
@@ -250,6 +256,8 @@
     float metal=max(max(mullion,transom),post*curtain)*highDetail;
     float recess=mix(.44,1.,smoothstep(-.03,.034,min(halfPane.x-windowUV.x,halfPane.y-windowUV.y)));
     vec3 glass=vec3(.014,.026,.048)*(.52+room*.71)+.021*shade+vec3(.032,.04,.046)*blind;
+    glass*=1.-.27*curtain;
+    reflected*=1.-.27*curtain;
     vec3 metalTone=mix(vec3(.046,.055,.060),vec3(.136,.161,.19),curtain);
     diffuseColor.rgb=mix(stone,metalTone,opening);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
