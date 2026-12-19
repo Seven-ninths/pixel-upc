@@ -58,6 +58,11 @@
       float point=fract(sin(dot(floor(d*550.),vec3(35.7,118.3,6.4)))*12423.7);
       stars+=step(.9993,point)*smoothstep(.12,.6,h)*.53;
       vec3 sky=mix(stars,mix(blue,gold,dusk),day);
+      // After sunset, keep illuminated clouds above a cool violet horizon.
+      float twilight=4.*day*(1.-day)*dusk;
+      vec3 afterglow=mix(vec3(.95,.52,.4),vec3(.28,.24,.43),smoothstep(.0,.255,h));
+      afterglow*=.59+.77*gold;
+      sky=mix(sky,afterglow,.63*twilight);
       sky=mix(sky,vec3(dot(sky,vec3(.26,.58,.16)))*vec3(.85,.94,1.),cloudCover);
       vec3 col=mix(horizon,pow(sky,vec3(2.2)),smoothstep(-.018,.185,d.y));
       float ridge=.033+.016*sin(az*45.)+.009*sin(az*94.)+.003*sin(az*320.)+.0014*sin(az*830.);
@@ -79,7 +84,7 @@
       }
       float mu=max(0.,dot(d,sunDir));
       col+=mix(vec3(1.,.94,.84),vec3(1.,.43,.16),dusk)*day*(1.-cloudCover)*
-        ((.09+.30*dusk)*pow(mu,14.)+(.28+.45*dusk)*pow(mu,220.)+2.3*pow(mu,3500.));
+        ((.09+.30*dusk)*pow(mu,14.)+(.28+.45*dusk)*pow(mu,220.)+2.3*pow(mu,3500.)*smoothstep(.55,.84,day));
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`;

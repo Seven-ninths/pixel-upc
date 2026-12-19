@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','actors3d','architecture3d','avenue3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','actors3d','architecture3d','avenue3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -144,4 +144,60 @@ test('步道行人按取景位置和时间出入，转弯时位置连续',()=>{
     }
     previous=current;
   }
+});
+
+test('近景人物表面连续，运动时衣袖和裤管无无效顶点，退远后释放近景绘制',()=>{
+  const scene=new T.Scene(),cast=window.PixelActors3D.create(T,scene);
+  const camera=new T.PerspectiveCamera();
+  const actor={kind:'player',id:'player',x:0,y:0,z:0,yaw:0,moving:true,speed:9};
+  const fabric=scene.getObjectByName('连贯的衣袖与裤管');
+  const head=scene.getObjectByName('面部轮廓');
+  for (const cycling of [false,true]) {
+    actor.cycling=cycling;
+    for(let i=0;i<24;i++) {
+      cast.update({actors:[actor],dt:1/30,time:i/30,camera});
+      assert.equal(head.count,1);
+      assert.equal(fabric.visible,true);
+      const geometry=fabric.geometry;
+      assert.ok(geometry.drawRange.count>0 && geometry.drawRange.count<=geometry.index.count);
+      const active=geometry.drawRange.count/6;
+      for(const key of ['position','normal','color']) {
+        const attr=geometry.attributes[key];
+        assert.ok(attr.updateRanges[0].count>=active*3);
+        assert.ok(attr.array.subarray(0,attr.updateRanges[0].count).every(Number.isFinite));
+      }
+    }
+  }
+  camera.position.z=11;
+  const peer={...actor,id:'peer',kind:'student',cycling:false};
+  cast.update({actors:[peer],dt:1/30,time:1,camera});
+  assert.equal(head.count,0);
+  assert.equal(fabric.visible,false);
+  assert.equal(fabric.geometry.drawRange.count,0);
+  cast.dispose();
+  assert.equal(scene.children.length,0);
+});
+
+test('宿舍阳台避让只在镜头与墙面相交时生效，远景不绘制细栏杆',()=>{
+  const group=new T.Group(),scene=new T.Scene();
+  const g=new T.BufferGeometry();
+  const coords=[0,3.4,0, 3.7,3.4,0, 3.7,18.9,0, 0,18.9,0];
+  g.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+  g.setAttribute('normal',new T.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],3));
+  g.setAttribute('uv',new T.Float32BufferAttribute([0,5,1,5,1,0,0,0],2));
+  const mat=new T.MeshLambertMaterial();
+  mat.name='学生公寓实景 · salmon';
+  group.add(new T.Mesh(g,mat));
+  const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,group);
+  const target=new T.Vector3(2,12,9),dir=new T.Vector3(0,0,-1);
+  const limit=shotLimit(target,dir,12);
+  assert.ok(limit>5 && limit<7);
+  assert.equal(shotLimit(new T.Vector3(2,1,9),dir,12),12);
+  assert.equal(shotLimit(target,dir.clone().negate(),12),12);
+  const trim=scene.getObjectByName('近景窗套、栏杆与空调');
+  updateTrim({position:target},'medium');
+  assert.ok(trim.visible && trim.count>40);
+  updateTrim({position:new T.Vector3(0,0,400)},'medium');
+  assert.ok(!trim.visible);
+  assert.equal(g.attributes.position.count,4);
 });

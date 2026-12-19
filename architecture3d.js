@@ -6,7 +6,14 @@
   const walls=/^(实景立面|学生公寓实景)/;
   const roofs=/^航拍屋顶/;
   function prepare(T,scene,root) {
-    const chunks=new Map();
+    const chunks=new Map(), close=new Map(), fronts=[];
+    // Keep small trim separate from the skyline. Dorm floors are split into
+    // one quad per bay, while the ground floor runs the length of each wing.
+    function detail(x,y,z,w,h,d,yaw,color) {
+      const key=Math.floor(x/68)+','+Math.floor(z/68);
+      if (!close.has(key)) close.set(key,[]);
+      close.get(key).push([x,y,z,w,h,d,yaw,color]);
+    }
     function box(x,y,z,w,h,d,yaw,color) {
       const key=Math.floor(x/165)+','+Math.floor(z/165);
       if (!chunks.has(key)) chunks.set(key,[]);
@@ -65,6 +72,73 @@
         const yaw=Math.atan2(-dz,dx);
         const nx=g.attributes.normal.getX(i),nz=g.attributes.normal.getZ(i);
         const band=(y,w,h,d,along,out,color)=>box(x+dx*along+nx*out,y,z+dz*along+nz*out,w,h,d,yaw,color);
+        const trim=(y,w,h,d,along,out,tint)=>detail(x+dx*along+nx*out,y,z+dz*along+nz*out,w,h,d,yaw,tint);
+        const level=(top-bottom)/floors;
+        const span=width/bays;
+        const lintel=0xbbb8ae, steel=0x36414a, edge=0xd2cdc1;
+        const core=/公寓实景 · core/.test(name);
+        const south=nx*.593+nz*.805>.72;
+        const terrace=dorm && south && !core && floors>=3 && !/grad/.test(name);
+        if (dorm && floors>=3) {
+          // Fixed camera bounds include balcony returns and window ledges.
+          // The player and navigation still use the original ground footprint.
+          fronts.push({x,z,nx,nz,ux:dx/width,uz:dz/width,
+            bounds:new T.Box3(new T.Vector3(-.24,bottom-.24,-.22),
+              new T.Vector3(width+.24,top+.86,(terrace?1.46:core?1.12:.54)+.85))});
+          // Stair bays project above the eaves. Leave the original glass
+          // uncovered between the side piers and the over-door canopy.
+          if (core) {
+            for (const side of [.028,.972]) band((top+bottom)/2+.39,.22,top-bottom+.85,.77,side,.31,edge);
+            band(top+.86,width+.08,.95,.84,.5,.33,lintel);
+            band(top+1.4,width+.21,.13,1.06,.5,.39,edge);
+            band(bottom+.11,width,.26,2.42,.5,1.15,0x797c7d);
+            trim(bottom-.021,width-.21,.045,.14,.5,2.22,0xffdb97);
+          } else {
+            band(top+.55,width+.015,.35,.25,.5,-.015,0xa9a49c);
+            band(top+.76,width+.06,.105,.43,.5,.028,edge);
+            if (terrace) band((top+bottom)*.5,.22,top-bottom,.36,0,.12,lintel);
+          }
+        }
+        if (!curtain && span>1.75 && level>2.25) {
+          // Individual sills, jambs, drip edges and expansion joints. Use
+          // the same window bounds as the fragment shader.
+          const masonry=/salmon|ochre|grad|dorm/.test(name);
+          const opening=span*(masonry ? .636:.728);
+          const sill=level*(masonry ? .234:.222);
+          const head=level*(masonry ? .816:.828);
+          for(let row=0;row<floors;row++) {
+            const floor=bottom+row*level;
+            for(let j=0;j<bays;j++) {
+              const centre=(j+.5)/bays;
+              trim(floor+sill-.04,opening+.23,.11,.38,centre,.151,lintel);
+              trim(floor+head+.052,opening+.15,.112,.21,centre,.082,masonry?0x8e7769:edge);
+              for (const sign of [-1,1]) {
+                trim(floor+(head+sill)*.5,.074,head-sill,.145,
+                  centre+sign*(opening-.052)*.5/width,.059,steel);
+              }
+            }
+            if (terrace) {
+              band(floor+.03,width+.012,.159,1.44,.5,.665,lintel);
+              band(floor+.205,width+.012,.273,.135,.5,1.335,edge);
+              // Powder-coated steel rails and vertical posts; returns close
+              // the ends and separate neighbouring flats.
+              for(const rise of [.52,1.09]) {
+                trim(floor+rise,width+.012,.052,.057,.5,1.33,steel);
+                trim(floor+rise,.05,.052,1.35,.004,.674,steel);
+                trim(floor+rise,.05,.052,1.35,.996,.674,steel);
+              }
+              const bars=Math.max(2,Math.round(width/.58));
+              for(let j=0;j<=bars;j++) trim(floor+.69,.046,.81,.046,j/bars,1.337,steel);
+            } else if (dorm && floors>2 && !core && span>3 && row>0 && (Math.abs(key)+row)%3===0) {
+              // Compressor cabinets on the service elevation.
+              const y=floor+.42;
+              trim(y,.78,.52,.36,.82,.27,0xb4b5aa);
+              trim(y,.45,.413,.032,.82-.081/width,.465,0x616969);
+              for(let k=-2;k<=2;k++) trim(y+k*.078,.43,.022,.033,.82-.081/width,.488,0xadb0a6);
+              trim(y-.3,.87,.066,.54,.82,.245,steel);
+            }
+          }
+        }
         // Continuous shadow gaps, a coping and projecting fins. The GLB
         // already supplies most slab edges and the main library's uprights.
         band(top+.27,width+.16,.22,.63,.5,.075,0xdadcd7);
@@ -84,16 +158,42 @@
     });
     const shape=new T.BoxGeometry(),paint=new T.MeshLambertMaterial();
     const matrix=new T.Matrix4(),color=new T.Color();
-    for (const items of chunks.values()) {
+    const nearby=[];
+    for (const groups of [chunks,close]) for (const items of groups.values()) {
       const mesh=new T.InstancedMesh(shape,paint,items.length);
-      mesh.name='窗檐、压顶与屋面设备';
+      mesh.name=groups===close ? '近景窗套、栏杆与空调' : '窗檐、压顶与屋面设备';
       mesh.castShadow=mesh.receiveShadow=true;
       items.forEach(([x,y,z,w,h,d,yaw,tint],i)=>{
         mesh.setMatrixAt(i,matrix.makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z));
         mesh.setColorAt(i,color.set(tint));
       });
+      if (groups===close) {
+        mesh.computeBoundingSphere();
+        nearby.push(mesh);
+      }
       scene.add(mesh);
     }
+    const probe=new T.Ray(),hit=new T.Vector3();
+    function shotLimit(origin,direction,range) {
+      for(const {x,z,nx,nz,ux,uz,bounds} of fronts) {
+        const dx=origin.x-x,dz=origin.z-z;
+        if (dx*dx+dz*dz>(range+bounds.max.x+4)**2) continue;
+        probe.origin.set(dx*ux+dz*uz,origin.y,dx*nx+dz*nz);
+        probe.direction.set(direction.x*ux+direction.z*uz,direction.y,direction.x*nx+direction.z*nz);
+        if (!bounds.containsPoint(probe.origin) && probe.intersectBox(bounds,hit)) {
+          range=Math.min(range,Math.max(.3,hit.distanceTo(probe.origin)-.38));
+        }
+      }
+      return range;
+    }
+    function updateTrim(camera,quality) {
+      const reach=quality==='low' ? 64 : quality==='high' ? 235 : 148;
+      for (const mesh of nearby) {
+        const bounds=mesh.boundingSphere;
+        mesh.visible=bounds.center.distanceToSquared(camera.position)<(bounds.radius+reach+(mesh.visible?10:0))**2;
+      }
+    }
+    return {updateTrim,shotLimit};
   }
 
   // The reference flight places the flag on the central axis in front
@@ -172,6 +272,77 @@
     return {anchor,update};
   }
 
+  // Adapted from the original Tangdaowan flight renderer. Intersect a
+  // shallow room in window-local space only for sufficiently large panes.
+  const roomCode=`
+    float panel(vec2 st,vec2 lo,vec2 hi,float feather){
+     vec2 q=min(st-lo,hi-st);
+     return smoothstep(-feather,feather,min(q.x,q.y));
+    }
+    // Local room space. The ray intersects the four walls, ceiling and floor
+    // behind the glazing. Furniture and curtains have independent depth planes.
+    vec3 roomLight(vec2 uvRoom, vec2 ray, float seed,float g,float mood){
+     vec2 hitStep=(step(vec2(.0),ray)-uvRoom)/(ray+vec2(.000001));
+     float depth=min(min(hitStep.x,hitStep.y),1.21);
+     vec2 pt=uvRoom+ray*depth;
+     bool side=hitStep.x<=depth+.0001;
+     bool floorHit=hitStep.y<=depth+.0001 && ray.y<0.;
+     bool ceiling=hitStep.y<=depth+.0001 && ray.y>0.;
+     float h=clamp(pt.y,.0,1.);
+     float direct=1.-min(1.,abs(pt.x-.5)*1.57);
+     float lum=(.42+.37*h+.095*direct)*(.96-.175*depth);
+     if(side)lum*=.84+.21*depth;
+     if(floorHit)lum=.22+.13*direct;
+     if(ceiling)lum=.78+.15*direct;
+     vec3 warm=mix(vec3(1.,.52,.255),vec3(.992,.748,.494),seed);
+     warm=mix(warm,vec3(.709,.844,1.),smoothstep(.78,.96,g));
+     vec3 col=warm*lum;
+     // Ceiling strips and pendants
+     if(ceiling){
+        float d=abs(pt.x-.5);
+        float strip=(1.-smoothstep(.021,.045,abs(depth-.53)))*(1.-smoothstep(.18,.245,d));
+        col+=strip*vec3(1.0,.93,.76);
+     }
+     if(depth>=1.2){
+        vec2 st=pt;
+        float door=panel(st,vec2(.07,.0),vec2(.32,.74),.017);
+        float shelf=panel(st,vec2(.62,.14),vec2(.95,.76),.012);
+        float gaps=smoothstep(.065,.12,fract(st.y*6.));
+        col*=1.-.46*door-.38*shelf*(.75+.25*gaps);
+     }
+     // Cabinet, desktop, monitor, chair and study lamp
+     vec2 shelf=uvRoom+ray*.59;
+     if(depth>.59){
+        if(seed>.42){
+            col*=1.-.61*panel(shelf,vec2(.73,.0),vec2(1.,.78),.013);
+            col*=1.-.28*panel(shelf,vec2(.86,.0),vec2(.885,.78),.009);
+        }else{
+            col*=1.-.53*panel(shelf,vec2(.0,.045),vec2(.45,.35),.018);
+            col*=1.-.34*panel(shelf,vec2(.0,.33),vec2(.44,.385),.009);
+        }
+     }
+     vec2 desk=uvRoom+ray*.235;
+     if(depth>.235){
+       float x=mix(.32,.63,g);
+       float furniture=panel(desk,vec2(.04,.218),vec2(.915,.263),.017);
+       furniture=max(furniture,panel(desk,vec2(x-.094,.27),vec2(x+.094,.449),.012));
+       furniture=max(furniture,panel(desk,vec2(x+.092,.024),vec2(x+.245,.43),.021));
+       col*=1.-.81*furniture;
+       col+=vec3(.12,.23,.37)*panel(desk,vec2(x-.083,.30),vec2(x+.083,.439),.012)*step(.52,seed);
+       float spot=exp(-length((desk-vec2(.73-.48*step(.53,g),.395))*vec2(9.,8.)));
+       col+=spot*warm*(.13+.64*smoothstep(.46,.67,seed));
+     }
+     vec2 shade=uvRoom+ray*.056;
+     float edge=min(shade.x,1.-shade.x);
+     float width=.046+seed*.12+.23*smoothstep(.81,.988,seed);
+     float pleat=.62+.12*cos(70.*shade.x)+.045*sin(103.*shade.x);
+     float curtain=1.-smoothstep(width-.008,width+.008,edge);
+     col=mix(col,warm*pleat*.77,curtain);
+     float blind=smoothstep(.74,.75,g)*smoothstep(.85-.38*seed,.86-.38*seed,shade.y);
+     col=mix(col,warm*(.57+.062*cos(108.*shade.y)),blind);
+     return col*mood;
+    }
+  `;
   const wallCode=`
     // Centre the pane inside each structural bay. Filtering the masks by
     // pixel footprint avoids shimmering mullions when viewed from across campus.
@@ -197,12 +368,16 @@
     brickUV.x+=mod(floor(brickUV.y),2.)*.5;
     vec2 joint=abs(fract(brickUV)-.5);
     float mortar=smoothstep(.427,.489,max(joint.x,joint.y))*(1.-smoothstep(.2,.78,fwidth(brickUV.y)));
-    float variation=roomHash(floor(brickUV));
-    vec3 masonry=mix(vec3(.34,.106,.065),vec3(.54,.234,.132),variation*.45+grain*.55);
+    float variation=mix(roomHash(floor(brickUV)),.5,smoothstep(.24,1.05,fwidth(brickUV.y)));
+    vec3 masonry=mix(vec3(.196,.057,.036),vec3(.413,.157,.082),variation*.45+grain*.55);
     cladding=mix(cladding,mix(masonry,vec3(.48,.365,.29),mortar*.51),brick);
     vec2 tiles=abs(fract(facadeUV*vec2(.79,1.62))-.5);
     float lines=smoothstep(.484,.5,max(tiles.x,tiles.y))*(1.-smoothstep(.022,.19,fwidth(facadeUV.y)));
-    cladding*=.91+.155*grain-.18*lines;
+    float age=texture2D(stoneMap,facadeUV*.031).r;
+    float panelNoise=roomHash(floor(facadeUV*vec2(.79,1.62)));
+    cladding*=.76+.195*grain+.12*age+.088*panelNoise-.24*lines;
+    cladding*=1.-.16*smoothstep(.85,1.,f.y)-.075*(1.-smoothstep(.0,.09,f.y));
+    cladding*=mix(vec3(1.),vec3(.78,.84,.94),curtain);
     cladding*=mix(.57,1.,smoothstep(.25,2.35,site.y));
     // Shadows from lintels and projecting masonry, still present on low settings.
     cladding*=1.-.26*smoothstep(.82,.99,f.y)*highDetail;
@@ -213,42 +388,33 @@
     vec3 eye=normalize(cameraPosition-site);
     vec3 ray=reflect(-eye,n);
     vec2 slope=vec2(dot(eye.xz,vec2(n.z,-n.x)),eye.y)/max(.24,dot(n,eye));
-    vec2 uv=rel-.034*slope;
-    vec2 interior=uv-.13*slope;
+    vec2 uv=rel-.038*slope;
+    float variant=roomHash(id+vec2(123.,11.));
     float skyHeight=smoothstep(-.24,.48,ray.y+.045*(room-.5));
     float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
     float az=atan(-ray.z,ray.x)*.15915494;
-    vec2 skyUV=vec2(.42-az,asin(clamp(ray.y,.0,1.))*.63662);
+    vec2 skyUV=vec2(.42-az,asin(clamp(ray.y+.012*(room-.5),0.,1.))*.63662);
     vec3 reflection=mix(texture2D(dayMap,skyUV).rgb,texture2D(eveMap,skyUV+vec2(.26,0.)).rgb,dusk);
-    reflection=reflection*reflection*vec3(.45,.55,.7);
-    float skyline=.06+.12*roomHash(vec2(floor(az*94.),1.));
-    vec3 reflected=mix(vec3(.022,.042,.076),reflection,smoothstep(skyline-.06,skyline+.04,ray.y));
-    reflected+=vec3(.04,.067,.1)*skyHeight;
-    float shade=smoothstep(.32,.36,abs(interior.x)+.13*room);
-    float blind=step(.63,room)*smoothstep(.23,.235,interior.y+.21*room);
-    float curtainFold=.69+.31*cos(interior.x*66.+room*11.);
-    float trim=1.-smoothstep(.27,.30,abs(interior.y));
-    float desk=1.-.68*(1.-smoothstep(-.16,-.138,interior.y))*step(.31,roomHash(id+21.));
-    float glow=1.-smoothstep(.025,.43,length((interior-vec2(.04,.12))*vec2(.92,1.1)));
-    vec3 roomTint=mix(vec3(1.,.55,.26),vec3(1.,.88,.70),room);
-    if (room>.91) roomTint=vec3(.62,.76,1.);
-    float on=smoothstep(.49,.62,room)*(1.-day+.47*dusk*day);
-    float lamp=exp(-length((interior-vec2(.1,.09))*vec2(9.,11.)));
-    float curtainShadow=mix(.7,1.,roomHash(id-3.));
-    float shelfX=mix(-.155,.155,roomHash(id+76.));
-    float cabinet=(1.-smoothstep(.067,.074,abs(interior.x-shelfX)))*(1.-smoothstep(-.055,-.042,interior.y));
-    float screen=step(.35,roomHash(id+31.))*(1.-smoothstep(.046,.054,abs(interior.x+shelfX)))*
-      (1.-smoothstep(.032,.038,abs(interior.y+.075)));
-    float chair=(1.-smoothstep(.055,.067,length((interior-vec2(-shelfX,-.19))*vec2(1.,.56))));
-    desk*=1.-highDetail*chair*.7;
-    float rail=1.-smoothstep(.003,.011,abs(interior.y+.17));
-    desk*=1.-highDetail*max(cabinet*.57,rail*.46);
-
-    vec3 indoors=roomTint*(.26+.41*glow+.16*trim+lamp*.9)*desk*curtainShadow;
-    indoors=mix(indoors,vec3(.14,.21,.34),highDetail*screen);
-    float slats=.91+.09*cos(uv.y*144.)*highDetail;
-    indoors=mix(indoors,roomTint*(.23+.22*curtainFold)*slats,max(blind,shade));
-    indoors*=1.-.52*curtain;
+    reflection=reflection*reflection*vec3(.36,.51,.77);
+    float skyline=.018+.118*roomHash(vec2(floor(az*174.),1.));
+    vec3 silhouette=vec3(.015,.029,.054)*(.68+.55*roomHash(floor(vec2(az*660.,ray.y*66.))));
+    vec3 reflected=mix(silhouette,reflection,smoothstep(skyline-.025,skyline+.038,ray.y));
+    reflected+=vec3(.021,.045,.085)*skyHeight;
+    float topShade=1.-.5*smoothstep(.61,.97,f.y);
+    float sideShade=smoothstep(.0,.142,min(f.x,1.-f.x));
+    float surround=topShade*(.55+.45*sideShade);
+    reflected*=mix(.77+variant*.2,surround,curtain);
+    float shade=smoothstep(.25,.28,abs(uv.x)+.11*room);
+    float blind=step(.62,variant)*smoothstep(.31,.32,uv.y+.29*room);
+    float on=smoothstep(.37,.49,room)*(1.-day+.57*dusk*day);
+    vec3 indoors=mix(vec3(1.,.63,.32),vec3(.62,.79,1.),smoothstep(.73,.94,variant))*.43;
+    if (on>.006 && pane>.01 && highDetail>.08) {
+      vec2 windowPoint=.5+.5*uv/max(halfPane,vec2(.04));
+      vec2 rayRoom=-slope*vec2(.89,1.09);
+      vec3 lit=roomLight(windowPoint,rayRoom,room,variant,.64+.66*variant);
+      indoors=mix(indoors,lit,highDetail);
+    }
+    indoors*=1.-.62*curtain;
     vec2 windowUV=abs(uv);
     float mullion=1.-smoothstep(.005-aa.x,.008+aa.x,windowUV.x);
     float transom=1.-smoothstep(.004-aa.y,.009+aa.y,abs(uv.y-.153));
@@ -256,12 +422,15 @@
     float metal=max(max(mullion,transom),post*curtain)*highDetail;
     float recess=mix(.44,1.,smoothstep(-.03,.034,min(halfPane.x-windowUV.x,halfPane.y-windowUV.y)));
     vec3 glass=vec3(.014,.026,.048)*(.52+room*.71)+.021*shade+vec3(.032,.04,.046)*blind;
-    glass*=1.-.27*curtain;
-    reflected*=1.-.27*curtain;
+    glass*=mix(1.,.76*surround,curtain);
+    glass+=vec3(.008,.019,.033)*curtain*surround*(1.-abs(uv.y));
     vec3 metalTone=mix(vec3(.046,.055,.060),vec3(.136,.161,.19),curtain);
     diffuseColor.rgb=mix(stone,metalTone,opening);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
-    vec3 light=reflected*(.43+room*.135+fresnel*.48)*day+indoors*on;
+    float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
+    vec3 light=reflected*(.32+paneShade*.113+fresnel*.37)*day+indoors*on;
+    light*=mix(1.,.85+.15*surround,curtain);
+    light+=vec3(.022,.03,.043)*curtain*day*surround*step(.76,paneShade);
     totalEmissiveRadiance+=light*pane*(1.-.9*metal)*recess;
   `;
   function apply(mat,sky,textures) {
@@ -287,7 +456,7 @@
           a+=dot(a,a.yzx+33.33);
           return fract((a.x+a.y)*a.z);
         }
-      `+(roof?'':'varying vec3 archCell;')+'\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      `+(roof?'':'varying vec3 archCell;'+roomCode)+'\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n'+(roof?`
           vec2 uvRoof=mat2(.805,.593,-.593,.805)*site.xz;
           float rough=texture2D(stoneMap,uvRoof*.153).r;

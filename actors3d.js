@@ -33,6 +33,12 @@
     const poses = new Map(), colors = new Map(), batches = [];
     const matte = new T.MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 });
     const bright = new T.MeshBasicMaterial();
+    const faceClock={value:0};
+    const portraits=window.PixelPortrait;
+    const skinMat=portraits.skinMaterial(T,faceClock);
+    const weave=portraits.textile(T);
+    const cloth=portraits.clothing(T,root,weave);
+    const hairMat=new T.MeshStandardMaterial({roughness:.64,vertexColors:true});
     const tint = new T.Color();
     const shadowPixels = new Uint8Array(32 * 32 * 4);
     for (let i = 0; i < 32 * 32; i++) {
@@ -70,7 +76,7 @@
       const old = batch.mesh;
       const mesh = new T.InstancedMesh(batch.geometry, batch.material, size);
       mesh.name = batch.name;
-      mesh.castShadow = mesh.receiveShadow = batch.material === matte;
+      mesh.castShadow = mesh.receiveShadow = batch.material.isMeshStandardMaterial===true;
       mesh.frustumCulled = false; // The caller culls actors before submitting them.
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.setColorAt(0, tint);
@@ -105,7 +111,7 @@
 
     const euler = new T.Euler(), rotation = new T.Quaternion(), scale = new T.Vector3();
     const point = new T.Vector3(), temp = new T.Matrix4(), bones = [];
-    let cursor, detailed;
+    let cursor, detailed, close;
     function transform(out, parent, x, y, z, rx, ry, rz, w, h, d) {
       rotation.setFromEuler(euler.set(rx, ry, rz, 'YXZ'));
       out.compose(point.set(x, y, z), rotation, scale.set(w, h, d));
@@ -161,13 +167,18 @@
 
     // Reusable cross sections, in local metres after scaling. Cloth narrows
     // towards a cuff, whereas the face narrows towards the chin.
-    function profile(name, rows, count=12, power=1) {
-      const verts=[],indices=[];
+    function profile(name, rows, count=12, power=1, fabric=false) {
+      const verts=[],indices=[],shades=[];
       const curve=v=>Math.sign(v)*Math.pow(Math.abs(v),power);
       rows.forEach(([y,width,depth,forward=0],r)=>{
         for (let j=0;j<count;j++) {
           const a=TAU*j/count;
-          verts.push(.5*width*curve(Math.sin(a)),y,.5*depth*curve(Math.cos(a))+forward);
+          const fold=fabric ? Math.sin(7*a+y*8)+.55*Math.sin(12*a-y*5) : 0;
+          const drape=.011*fold*(.32+Math.abs(y));
+          const light=(.909+.078*fold)*(1-.28*Math.abs(Math.sin(a))**5)
+            *(1-.22*Math.max(0,(-y-.36)*8))*(1-.18*Math.max(0,(y-.32)*5));
+          if (fabric) shades.push(light,light,light);
+          verts.push(.5*width*curve(Math.sin(a))*(1+drape),y+drape,.5*depth*curve(Math.cos(a))*(1+drape)+forward);
           if (r===0) continue;
           const i=(r-1)*count+j, k=(r-1)*count+(j+1)%count;
           indices.push(i,k,i+count,k,k+count,i+count);
@@ -177,14 +188,21 @@
       g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
       g.setIndex(indices);
       g.computeVertexNormals();
-      return batch(name,g,64);
+      if(fabric) g.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+      return batch(name,g,64,fabric ? weave : matte);
     }
     const oval=batch('人体轮廓',new T.SphereGeometry(.5,12,9),160);
     const far=batch('远景行人',new T.SphereGeometry(.5,7,5),384);
     const coat=profile('外套',[
-      [-.50,.02,.02],[-.49,.80,.92],[-.44,.85,1],[-.38,.91,.97],[-.18,.83,.87],
-      [.09,.89,.96,.02],[.28,.98,1],[.36,1,.91],[.43,.89,.76],[.50,.38,.64],[.51,.01,.01]
-    ],16,.78);
+      [-.50,.02,.02],[-.495,.855,.95],[-.446,.858,.96],[-.427,.90,.98],[-.395,.94,1],
+      [-.36,.90,.95],[-.33,.938,.975],[-.26,.895,.932],[-.166,.882,.925],[-.05,.885,.96,.014],
+      [.06,.917,.998,.016],[.21,.961,1,.012],[.3,1,.968],[.37,.991,.89],[.422,.887,.77],
+      [.463,.707,.64],[.50,.4,.58],[.51,.01,.01]
+    ],32,.84,true);
+    const hood=profile('连帽衫帽兜',[
+      [-.49,.18,.22],[-.37,.76,.76],[-.19,.97,.94],[-.1,.968,.95],[.12,1,1],
+      [.29,.922,.97],[.4,.71,.77],[.42,.32,.4],[.4,.02,.04]
+    ],24,.89,true);
     const tapered=profile('衣袖与裤腿',[
       [-.50,.05,.05],[-.467,.69,.7],[-.41,.74,.73],[-.38,.82,.81],
       [-.34,.76,.8],[-.29,.86,.89,.012],[-.25,.82,.86,-.008],[-.10,.92,.92],
@@ -194,10 +212,13 @@
       [-.50,.24,.28,.23],[-.44,.55,.55,.15],[-.31,.76,.76,.095],[-.13,.95,.92,.035],
       [.06,1,1],[.25,.97,.95,-.01],[.42,.71,.75,-.04],[.5,.03,.03]
     ],18,.89);
+    const straps=sides.map(side=>batch('背包肩带',portraits.strap(T,side),16,weave));
+    const portrait=batch('面部轮廓',portraits.sculpt(T),12,skinMat);
+    const hairstyle=batch('发丝与鬓角',portraits.hair(T),12,hairMat);
     const satchel=profile('书包与前袋',[
       [-.5,.03,.04],[-.486,.78,.76],[-.435,.97,.96],[-.24,1,1],[.18,.96,.92],
       [.36,.91,.84],[.46,.73,.64],[.5,.32,.45],[.51,.01,.02]
-    ],16,.53);
+    ],24,.58,true);
     const trainer=profile('运动鞋',[
       [-.5,.01,.02],[-.45,.96,.97],[-.31,1,1],[.05,.96,.95],[.23,.88,.7,-.13],
       [.48,.69,.49,-.21],[.5,.01,.02,-.2]
@@ -218,9 +239,9 @@
       shape(satchel,parent,cloth,0,.271,-.201,.30,.428,.159);
       if (!detailed) return;
       for (const s of sides) {
-        round(parent,webbing,s*.124,.337,.105,.051,.32,.052,.024,0,s*.17);
-        round(parent,webbing,s*.112,.486,-.008,.056,.057,.307,-.045);
-        shape(block,parent,0x69747a,s*.135,.29,.13,.044,.026,.014,0,0,s*.17);
+        shape(straps[s===1?1:0],parent,0x394957,0,0,0,1,1,1);
+        shape(block,parent,0x6c767a,s*.131,.261,.139,.054,.021,.013,0,s*.21,s*.173);
+        shape(block,parent,webbing,s*.131,.261,.147,.036,.009,.007,0,s*.21,s*.173);
         round(parent,webbing,s*.135,.196,-.2,.047,.149,.139,-.1);
         shape(block,parent,leather,s*.115,.252,-.277,.012,.056,.012,0,0,s*.11);
       }
@@ -237,42 +258,45 @@
       shape(satchel,parent,cloth,0,.162,-.28,.256,.15,.07,0,0,0,.79);
       shape(block,parent,webbing,0,.206,-.312,.21,.008,.009);
       shape(block,parent,leather,-.074,.19,-.32,.013,.033,.012,0,0,-.15);
+      // Flap binding, straps and the stitched leather patch.
+      for (const side of sides) {
+        shape(block,parent,webbing,side*.124,.261,-.271,.018,.149,.019,.18,0,side*.072);
+        shape(block,parent,0x667071,side*.125,.251,-.282,.026,.026,.016);
+        for(let i=0;i<6;i++) shape(box,parent,0xd29d6b,(i-2.5)*.01,.352+side*.019,-.28,.006,.002,.002);
+      }
       shape(block,parent,leather,0,.352,-.272,.067,.049,.009);
       shape(box,parent,0x57341f,0,.352,-.278,.034,.009,.004);
       round(parent,cloth,0,.083,-.22,.293,.066,.147,0,0,0,.65);
     }
 
-    function face(head,skin,hair,style,glasses,blink) {
-      shape(detailed?skull:far,head,skin,0,0,0,.164,.224,.198);
-      round(head,hair,0,.058,-.014,.184,.144,.216);
-      round(head,hair,0,.006,-.058,.169,.164,.133);
+    function face(head,skin,hair,style,glasses) {
+      if (close) {
+        shape(portrait,head,skin,0,0,0,1,1,1);
+        round(head,hair,0,.047,-.018,.173,.158,.199);
+        shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
+      } else {
+        shape(detailed?skull:far,head,skin,0,0,0,.164,.224,.198);
+        round(head,hair,0,.061,-.017,.189,.146,.219);
+        round(head,hair,0,.008,-.055,.169,.172,.133);
+      }
       if (style===1 || style===3) {
-        round(head,hair,0,-.083,-.084,.194,.287,.105,-.12);
-        if (style===3) round(head,hair,0,.076,-.109,.106,.098,.103);
-      }
-      if (!detailed) return;
-      // Short layered hair catches a narrow highlight from either side.
-      for(let i=-3;i<=3;i++) {
-        const s=i/3;
-        round(head,hair,s*.069,.054-.019*s*s,.07-.04*s*s,.051,.089,.062,
-          -.16,.4*s,.45+.2*s,.96+.075*Math.cos(i*4));
-        round(head,hair,s*.052,.026-.045*s*s,-.069+.032*s*s,.058,.144,.086,
-          -.35,0,.13*s,1+.11*Math.sin(i*3.5));
-      }
-      for (const s of sides) {
-        round(head,hair,s*.074,.028,-.005,.033,.112,.129,.16);
-        round(head,skin,s*.08,-.018,-.002,.023,.051,.032,.12);
-        round(head,hair,s*.034,.014,.092,.051,.008,.006,0,s*.22,s*.1);
-        round(head,0x372524,s*.034,-.004,.094,.027,blink? .002:.009,.007,0,s*.23);
-        if (!blink) round(head,0x151617,s*.034,-.004,.097,.011,.011,.006);
-        if (glasses) {
-          shape(rim,head,ink,s*.035,-.004,.105,.061,.041,.034,0,s*.16);
-          shape(box,head,ink,s*.074,.001,.05,.004,.004,.112,0,-s*.15);
+        round(head,hair,0,-.042,-.084,.193,.248,.11,-.12);
+        if (style===3) {
+          round(head,hair,0,.069,-.105,.112,.111,.121);
+          round(head,hair,0,-.093,-.135,.084,.266,.079,.27);
         }
       }
-      if (glasses) shape(box,head,ink,0,0,.107,.017,.004,.004);
-      round(head,skin,0,-.026,.1,.025,.04,.031,-.27);
-      round(head,0x985b4e,0,-.058,.097,.041,.008,.012);
+      if (!detailed) return;
+      for (const s of sides) {
+        round(head,skin,s*.077,-.018,-.002,.026,.057,.031,.19,0,.12*s);
+        round(head,skin,s*.087,-.016,.002,.008,.032,.019,.21,0,0,.58);
+        if (!close) round(head,ink,s*.031,-.003,.093,.023,.008,.007);
+        if (glasses) {
+          shape(rim,head,ink,s*.033,-.004,.103,.059,.046,.032,0,s*.18);
+          shape(box,head,ink,s*.074,.002,.05,.003,.004,.103,0,-s*.22);
+        }
+      }
+      if (glasses) shape(box,head,ink,0,-.004,.109,.013,.003,.004);
     }
 
     function person(base,a,pose,time) {
@@ -284,34 +308,52 @@
       const pants=player ? 0x304059 : pantsTones[(seed>>>6)%pantsTones.length];
       const bag=player ? 0x854931 : bagTones[(seed>>>11)%bagTones.length];
       const clock=time+seed%31;
-      const lean=bike? .32:weight*(.055+.17*sprint);
-      const swing=bike?0:weight*Math.cos(phase-.19);
+      const lean=bike? .32:weight*(.07+.19*sprint);
+      const swing=bike?0:weight*Math.cos(phase-.14);
       const hipY=bike? .906:.909-weight*(.011+.025*Math.cos(phase*2-.26))+.013*weight*sprint;
       const hipZ=bike?-.149:0;
       const breath=Math.sin(clock*2.64)*.003*(1-weight);
       // Shift weight slowly while resting without sliding the planted feet.
       const rest=bike?0:1-weight;
       const shift=rest*Math.sin(clock*.87);
-      const torso=bone(base,.017*shift,hipY,hipZ,lean+.019*rest,
-        .116*swing+.04*shift,.022*swing-.029*shift);
+      const transfer=weight*Math.sin(phase-.18);
+      const torso=bone(base,.017*shift+.017*transfer,hipY,hipZ,lean+.018*rest,
+        .126*swing+.045*shift,.034*transfer-.033*shift);
       shadow(base,bike?1.05:.78,bike?2.36:.77);
       if (bike) bicycle(base,pose);
       round(torso,pants,0,.007,0,.347,.199,.243);
-      shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.436,.572,.268);
-      round(torso,skin,0,.567,.031,.118,.173,.115,lean*-.3);
+      shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
+      round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
       if (detailed) {
-        round(torso,shirt,0,.506,-.047,.306,.102,.233,.25,0,0,.86);
-        round(torso,shirt,0,.485,.043,.217,.097,.18);
-        shape(block,torso,0x58646a,0,.264,.134,.005,.445,.007);
-        shape(block,torso,ink,.071,.35,.135,.046,.019,.006);
-        for (const s of sides) round(torso,cream,s*.045,.412,.137,.006,.126,.006,0,0,.14*s);
+        if (player || seed%3===1) {
+          shape(hood,torso,shirt,0,.491,-.083,.30,.165,.212,.37,0,0,.88);
+          shape(hood,torso,shirt,0,.459,-.101,.306,.128,.215,.32,0,0,.66);
+          for (const side of sides) {
+            round(torso,shirt,side*.075,.494,.032,.103,.08,.244,.52,0,-.38*side,.76);
+            shape(wheel,torso,0x3f515c,side*.051,.467,.139,.018,.009,.018,1.57);
+            shape(wheel,torso,0xabafa6,side*.051,.467,.144,.012,.009,.012,1.57);
+            bar(torso,cream,side*.051,.468,.144,.338+side*.021,.15,.005,.006,wheel);
+            shape(wheel,torso,ink,side*.051,.339+side*.021,.15,.007,.021,.007);
+          }
+        }
+        shape(block,torso,0x29424e,0,.243,.137,.012,.46,.009);
+        shape(block,torso,0x95a2a6,0,.263,.144,.004,.395,.005);
+        shape(block,torso,0x859091,0,.435,.148,.011,.038,.008,-.11);
+        shape(block,torso,ink,.083,.306,.14,.049,.018,.008);
+        shape(box,torso,0x9dafab,.083,.308,.145,.035,.004,.003);
+        for(const side of sides) {
+          shape(block,torso,shirt,side*.105,.098,.116,.019,.145,.016,.033,.37*side,-.53*side,.56);
+          shape(block,torso,shirt,side*.105,.098,.121,.012,.139,.014,.033,.37*side,-.53*side,.85);
+        }
       }
       if (player || seed%4!==0) {
         const bob=(bike ? .003 : .011+.007*sprint)*weight*Math.cos(phase*2-.92);
         backpack(torso,bag,bob,-.043*swing,player || seed%3===0);
       }
-      const head=bone(torso,0,.682+breath,.042,-lean*.84+.033,-.105*swing+Math.sin(clock*.8)*(1-weight)*.11);
-      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,clock%4.3<.11);
+      const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
+      const head=bone(torso,0,.682+breath,.042,-lean*.88-.009+.041*glance*rest,
+        -.108*swing+glance*rest*.235,-.028*transfer+.031*shift);
+      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1);
       for (const s of sides) {
         // Match the stance and swing phases to the same cadence as footsteps.
         const u=(phase/TAU+(s<0? .5:0))%1;
@@ -326,9 +368,13 @@
         const dy=hipY-ankleY,dz=footZ-hipZ;
         const bend=Math.sqrt(Math.max(0,(.409+weight*.01)**2/(dy*dy+dz*dz)-.25));
         const ky=(hipY+ankleY)/2+dz*bend,kz=(hipZ+footZ)/2+dy*bend;
-        section(base,pants,x,hipY,hipZ,ky,kz,.168,.19);
-        section(base,pants,x,ky,kz,ankleY,footZ,.141,.145);
-        if (detailed) round(base,pants,x,ky,kz,.135,.14,.137);
+        if (!close || !cloth.limb(base,false,s,pants,x,hipY,hipZ,ky,kz,ankleY,footZ)) {
+          section(base,pants,x,hipY,hipZ,ky,kz,.168,.19);
+          section(base,pants,x,ky,kz,ankleY,footZ,.141,.145);
+          if (detailed) round(base,pants,x,ky,kz,.135,.14,.137);
+        } else {
+          shape(wheel,base,pants,x,ankleY+.017,footZ,.119,.034,.119,Math.atan2(kz-footZ,ky-ankleY),0,0,.76);
+        }
         const shoe=bone(base,x,ankleY,footZ,bike?0:Math.cos(flight*Math.PI)*lift*.54*weight,s*rest*.115);
         shape(detailed?trainer:far,shoe,player?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
         if (detailed) {
@@ -357,13 +403,19 @@
         // A small natural angle at each shoulder keeps the wrists clear of the hips.
         const arm=bike?base:bone(torso,s*.436*.046,.0005,0,0,0,s*.046);
         const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
-        section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
-        section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
+        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz);
+        if (!seamless) {
+          section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
+          section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
+        }
         const angle=Math.atan2(ez-hz,ey-hy);
         round(arm,skin,ax,hy+.009,hz,.069,.11,.083,angle);
         if (detailed) {
-          round(arm,player ? sleeve : shirt,ax*.947,ay-.023,az,.142,.149,.156,0,0,s*.4);
-          round(arm,sleeve,ax,ey,ez,.111,.119,.119);
+          if (seamless && bike) round(arm,sleeve,ax*.936,ay-.018,az,.141,.156,.154);
+          if (!seamless) {
+            round(arm,player ? sleeve : shirt,ax*.947,ay-.023,az,.142,.149,.156,0,0,s*.4);
+            round(arm,sleeve,ax,ey,ez,.111,.119,.119);
+          }
           if (sleeve!==skin) shape(wheel,arm,shirt,ax,hy*.8+ey*.2,hz*.8+ez*.2,.093,.044,.094,angle,0,0,.76);
           const palm=bone(arm,ax,hy,hz,angle);
           round(palm,skin,-s*.026,.012,.025,.036,.075,.034,-.31);
@@ -455,6 +507,7 @@
 
     const bounds = new T.Sphere();
     function update({ actors, dt, time, camera, frustum }) {
+      faceClock.value=time;
       for (const b of batches) b.mesh.count = 0;
       const delta = Math.max(0, Math.min(0.1, dt || 0));
       const blend = 1 - Math.exp(-delta * 14);
@@ -471,6 +524,7 @@
         const limit = (isCar ? 48 : isCat ? 17 : 23) + (pose.detailed ? 3 : 0);
         const rangeSq = camera ? camera.position.distanceToSquared(a) : 0;
         detailed = pose.detailed = player || a.highlight || rangeSq <= limit * limit;
+        close=player || rangeSq<10*10;
         const speed = a.moving ? Math.abs(a.speed ?? (isCar ? 8 : 1.4)) : 0;
         pose.speed += (speed - pose.speed) * blend;
         pose.weight += ((speed > 0.025 ? 1 : 0) - pose.weight) * blend;
@@ -499,6 +553,7 @@
           shape(ring, base, gold, 0, 0.048, 0, span, span, 1, -Math.PI / 2);
         }
       }
+      cloth.finish();
       for (const { mesh } of batches) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
@@ -516,7 +571,8 @@
         b.mesh.dispose();
         b.geometry.dispose();
       }
-      for (const material of [matte, bright, shadowMat]) material.dispose();
+      cloth.dispose();
+      for (const material of [matte, bright, shadowMat, skinMat, weave, hairMat]) material.dispose();
       shadowMap.dispose();
       colors.clear();
       poses.clear();

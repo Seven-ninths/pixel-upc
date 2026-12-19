@@ -57,7 +57,7 @@
     const modules = [
       ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js', window.PixelAvenue],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['actors3d.js', window.PixelActors3D],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js', window.PixelPortrait], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
@@ -109,7 +109,7 @@
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
-    window.PixelArchitecture.prepare(T,scene,root);
+    const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,root);
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
@@ -221,6 +221,7 @@
       sky.position.copy(camera.position);
       wind.value += dt * (weather==='wind' ? 3.1 : 1.5);
       strength.value = weather==='wind' ? .44 : weather==='rain' ? .15 : .035;
+      updateTrim(camera,quality);
       const high = quality === 'high', low = quality === 'low';
       const reach = low ? 370 : high ? 1020 : 920;
       trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season);
@@ -296,7 +297,7 @@
         rainGeometry.attributes.position.needsUpdate = true;
       }
     }
-    return { update, frustum, bayFocus:bay.focus, pole:plaza.anchor };
+    return { update, frustum, shotLimit, bayFocus:bay.focus, pole:plaza.anchor };
   }
   // A short ribbon on the current section avoids drawing a line through
   // walls or across the whole campus when only the next turn is visible.
@@ -524,7 +525,7 @@
       if (composition) {lens=clamp(lens/scale,.7,2.5);return;}
       if (aerial) { flightDistance = clamp(flightDistance*scale,30,160); return; }
       if (firstPerson) toggleCamera();
-      distance = clamp(distance*scale,2.5,38);
+      distance = clamp(distance*scale,1.18,38);
     }
     listen(canvas,'wheel',e => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY,-110,110)*.0018)); });
     listen(canvas,'contextmenu',e => e.preventDefault());
@@ -568,7 +569,7 @@
       if (shot!==composition || !shotBack.equals(back)) {
         shot=composition;
         shotBack.copy(back);
-        clearance=geo.cameraDistance(pivot,back,composition.distance);
+        clearance=env.shotLimit(pivot,back,geo.cameraDistance(pivot,back,composition.distance));
       }
       return clearance;
     }
@@ -582,7 +583,7 @@
           bearing = turn(bearing,turnTo(origin,target),6,dt);
       }
       const a = bearing - north;
-      const tilt = aerial || firstPerson ? pitch : Math.max(pitch, -Math.asin(1.24/distance));
+      const tilt = aerial || firstPerson ? pitch : Math.max(pitch, -Math.asin(Math.min(1,1.24/distance)));
       back.set(-Math.sin(a)*Math.cos(tilt),Math.sin(tilt),Math.cos(a)*Math.cos(tilt));
       if (composition) {
         const zoom=Math.tan(57*Math.PI/360)/Math.tan(composition.fov*Math.PI/360)
@@ -696,7 +697,7 @@
         ring.scale.setScalar(1 + .05 * Math.sin(elapsed * 3));
       }
       const actors = [];
-      if (actual>1.9) actors.push({id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04,z:pos.z,
+      if (actual>(distance<1.95 ? .94 : 1.9)) actors.push({id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04,z:pos.z,
         yaw:Math.PI+north-heading,moving:speed>.05,speed,cycling:player.cycling,highlight:false});
       const reach = preset==='low'?95:180;
       const used = new Set();

@@ -63,15 +63,24 @@
     wing(-55,49,27.9,49.3,5,13);
     wing(-7,49,49.3,70.7,5,7);
     // Open roof span, shaded soffit and the guardrail on the lower terrace.
-    box(-3,72.14,592.4,105,3,27,0xc7c8c3);
+    box(-3,72.14,592.4,105,3,27,0xb5bbc0);
+    box(-30,70.61,592.5,45,.18,26.31,0x4c595f);
     box(-2,73.84,592.5,111,.68,31.5);
     box(-2,73.36,592.5,109.2,.31,30.8,shadow);
     box(20,75.65,595,18,3.35,11.4,0xd6d8d3);
-    box(-53.6,60,592.5,3.15,21.5,26.5,0xd6d4cb);
+    box(-53.6,60,592.5,3.15,21.5,26.5,0xb0b5bb);
+    for (const y of [27.9,49.3]) {
+      const rows=y===27.9?13:7;
+      const start=49-rows*8;
+      for (let k=0;k<rows;k++) {
+        for (let i=1;i<4;i++) box(start+k*8+i*2,y+10.7,579.34,.075,21.4,.175,0x596f7e);
+      }
+      for (let j=0;j<5;j++) box((49+start)/2,y+j*4.28+3.1,579.33,rows*8,.078,.18,0x667b86);
+    }
     box(-31,49.4,592.5,48,.37,26.6);
     for(let j=0;j<=24;j++) box(-55+j*2,50,579.4,.052,1.1,.063,metal);
     box(-31,50.55,579.4,48,.075,.08,metal);
-    for(let i=0;i<5;i++) box(-30,70.56,582+i*5,45,.17,.39,metal);
+    for(let i=0;i<5;i++) box(-30,70.49,582+i*5,45,.13,.23,metal);
     // A light stone core breaks up the blue curtain wall. Ribbon windows
     // have their own reveals and mullions, including on the lower floors.
     box(27.3,38.9,579.55,18.8,63.7,3.1,0xc2c4c4);
@@ -93,6 +102,8 @@
     box(42.6,27.84,581.4,12,.27,6.9);
     box(47.09,13.99,584.48,.47,27.98,.48);
     box(0,6.42,576.5,86,.95,10.8);
+    box(0,6.29,571.02,86.25,.67,.31,0xe1e1dc);
+    box(0,5.974,570.98,86.25,.115,.34,0x495a62);
     box(-24.7,6.42,568.2,39.9,.95,11.1);
     box(-24.7,5.88,568.2,39.8,.18,10.9,shadow);
     for (const x of [-43,-35,-27,-19,-11]) box(x,5.79,568.1,.23,.22,10.5,0xc2c8c7);
@@ -122,7 +133,12 @@
         shader.fragmentShader.replace('#include <color_fragment>',`
           #include <color_fragment>
           vec2 uvStone=vec2(elevation.x+elevation.z,elevation.y+elevation.z*.13);
-          diffuseColor.rgb*=.88+.2*texture2D(mineral,uvStone*.25).r;`);
+          vec2 st=uvStone*vec2(.74,1.27);
+          vec2 df=min(fwidth(st),vec2(.38));
+          vec2 joints=smoothstep(vec2(.479)-df*.4,vec2(.5)+df*.4,abs(fract(st)-.5));
+          float age=fract(sin(dot(floor(st),vec2(31.47,55.21)))*4312.);
+          diffuseColor.rgb*=vec3(.91,.956,1.03)*(.743+.29*texture2D(mineral,uvStone*.25).r
+            +.119*age-.204*max(joints.x,joints.y));`);
     };
     const trim=new T.InstancedMesh(new T.BoxGeometry(),stone,boxes.length);
     const matrix=new T.Matrix4(), color=new T.Color();
