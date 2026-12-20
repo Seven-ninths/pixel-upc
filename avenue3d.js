@@ -27,6 +27,42 @@
     return true;
   }
 
+  // Two 23 m openings traced from the original central-canopy triangle
+  // boundaries. The local Y of the shape is campus north before rotation.
+  function canopy(T) {
+    const frame=new T.Group();
+    frame.name='主楼 · 双圆孔屋盖';
+    const centres=[[-40.725,591.17],[-13.827,591.40]];
+    const metal=new T.MeshLambertMaterial({color:0xc3ced3});
+    const edge=new T.MeshLambertMaterial({color:0xe1e6e6});
+    function slab(x0,x1,n0,n1,y,h,surface) {
+      const plan=new T.Shape();
+      plan.moveTo(x0,n0); plan.lineTo(x0,n1);
+      plan.lineTo(x1,n1); plan.lineTo(x1,n0); plan.closePath();
+      for(const [x,n] of centres) {
+        const hole=new T.Path();
+        hole.absarc(x,n,11.5,0,Math.PI*2,false);
+        plan.holes.push(hole);
+      }
+      const geometry=new T.ExtrudeGeometry(plan,{depth:h,bevelEnabled:false,curveSegments:48});
+      const mesh=new T.Mesh(geometry,surface);
+      mesh.rotation.x=-Math.PI/2;
+      mesh.position.y=y;
+      mesh.castShadow=mesh.receiveShadow=true;
+      frame.add(mesh);
+    }
+    slab(-55.46,49.46,578.9,605.9,70.64,2.9,metal);
+    slab(-57.5,53.5,576.75,608.25,73.54,.64,edge);
+    for(const [x,n] of centres) {
+      const rim=new T.Mesh(new T.TorusGeometry(11.52,.145,6,96),metal);
+      rim.rotation.x=-Math.PI/2;
+      rim.position.set(x,74.21,-n);
+      rim.castShadow=rim.receiveShadow=true;
+      frame.add(rim);
+    }
+    return frame;
+  }
+
   function build(T,scene,world,sky,textures) {
     const group=new T.Group();
     group.name='图书馆与行政楼 · 南立面';
@@ -61,26 +97,30 @@
       }
     }
     wing(-55,49,27.9,49.3,5,13);
-    wing(-7,49,49.3,70.7,5,7);
-    // Open roof span, shaded soffit and the guardrail on the lower terrace.
-    box(-3,72.14,592.4,105,3,27,0xb5bbc0);
-    box(-30,70.61,592.5,45,.18,26.31,0x4c595f);
-    box(-2,73.84,592.5,111,.68,31.5);
-    box(-2,73.36,592.5,109.2,.31,30.8,shadow);
-    box(20,75.65,595,18,3.35,11.4,0xd6d8d3);
-    box(-53.6,60,592.5,3.15,21.5,26.5,0xb0b5bb);
-    for (const y of [27.9,49.3]) {
-      const rows=y===27.9?13:7;
-      const start=49-rows*8;
+    wing(-2,49,49.3,70.7,5,7);
+    group.add(canopy(T));
+    // Narrow shadow lines on the fascia. No continuous box crosses a light well.
+    for(const n of [577.2,607.8]) box(-2,73.41,n,109.2,.22,.94,shadow);
+    for(const x of [-56.1,52.1]) box(x,73.41,592.5,1,.22,30.2,shadow);
+    box(-53.96,60,592.5,2.62,21.5,26.5,0xb0b5bb);
+    for (const [y,start,rows] of [[27.9,-55,13],[49.3,-2,7]]) {
+      const w=(49-start)/rows;
       for (let k=0;k<rows;k++) {
-        for (let i=1;i<4;i++) box(start+k*8+i*2,y+10.7,579.34,.075,21.4,.175,0x596f7e);
+        for (let i=1;i<4;i++) box(start+(k+i/4)*w,y+10.7,579.34,.075,21.4,.175,0x596f7e);
       }
-      for (let j=0;j<5;j++) box((49+start)/2,y+j*4.28+3.1,579.33,rows*8,.078,.18,0x667b86);
+      for (let j=0;j<5;j++) box((49+start)/2,y+j*4.28+3.1,579.33,rows*w,.078,.18,0x667b86);
     }
-    box(-31,49.4,592.5,48,.37,26.6);
-    for(let j=0;j<=24;j++) box(-55+j*2,50,579.4,.052,1.1,.063,metal);
-    box(-31,50.55,579.4,48,.075,.08,metal);
-    for(let i=0;i<5;i++) box(-30,70.49,582+i*5,45,.13,.23,metal);
+    // From the south the higher headhouse stands directly above the core.
+    box(21,75.31,595,24,2.34,12,0x98a7b0);
+    box(27.3,78.77,594,10.25,9.3,10.5,0x71818b);
+    for(const side of [-1,1]) box(27.3+side*5.06,78.78,594,.29,9.39,10.9,metal);
+    box(27.3,83.52,594,10.84,.33,11.16,0xcbd2d5);
+    for(let j=0;j<11;j++) box(27.3,79.27+j*.31,588.68,8.9,.145,.24,0x3b515d);
+    box(-28.5,49.4,592.5,53,.37,26.6);
+    for(const n of [579.4,605.5]) {
+      for(let j=0;j<=26;j++) box(-54+j*2,50,n,.063,1.1,.063,metal);
+      box(-28,50.55,n,52,.075,.08,metal);
+    }
     // A light stone core breaks up the blue curtain wall. Ribbon windows
     // have their own reveals and mullions, including on the lower floors.
     box(27.3,38.9,579.55,18.8,63.7,3.1,0xc2c4c4);
@@ -329,7 +369,7 @@
       ['光华大道',[17,17,181],[9,6,311],45],
       ['子元广场',[82,58,434],[-56,21,437],51],
       ['宿舍楼间',[-141,13,543],[-199,9.5,547.7],50],
-      ['南门校名',[.2,5.65,-21],[0,2.8,2.5],38],
+      ['南门校名',[.2,5.65,-21],[0,2.8,2.5],38,1320],
       ['创造太阳',[-8,14,154],[.8,6.9,188],35],
       ['田径场',[-8,99,679],[-114,4,795],57],
       ['体育馆',[-207,60,717],[-296,32,826],50],
@@ -337,14 +377,19 @@
       ['钟楼',[-10,24,106],[-56,26,154],43],
       ['东馆与小黄山',[168,172,270],[397,32,457],58],
       ['东馆露台',[289,78,376],[380,24,423],49],
+      ['南门双翼',[2.1,1.85,-45],[0,10.6,3],49,1370],
+      ['海侧看主楼',[1,56,-226],[0,35,327],40,1560],
+      ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],
+      ['训练馆',[-304,36,658],[-345,25,759],43],
+      ['讲堂群',[158,84,486],[275,32,694],42],
       ['西区球场',[-435,132,162],[-438,8,187],48],
       ['唐岛湾全景',[155,960,355],[155,40,455],60],
-    ].map(([name,eye,target,fov])=>{
+    ].map(([name,eye,target,fov,sight=0])=>{
       const focus=point(T,world,...target);
       const delta=point(T,world,...eye).sub(focus);
-      return {name,focus,fov,distance:delta.length(),pitch:Math.asin(delta.y/delta.length()),
+      return {name,focus,fov,sight,distance:delta.length(),pitch:Math.asin(delta.y/delta.length()),
         bearing:Math.atan2(target[0]-eye[0],target[2]-eye[2])};
     });
   }
-  window.PixelAvenue={point,paths,pedestrians,viewpoints,towerBase,build,planting};
+  window.PixelAvenue={canopy,point,paths,pedestrians,viewpoints,towerBase,build,planting};
 })();

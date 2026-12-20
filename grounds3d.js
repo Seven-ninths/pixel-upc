@@ -206,6 +206,22 @@
         if(inside) trees.push({x:u,z:-v,base:0,length:4+rand()*3,kind:'alley'});
       }
     }
+    // Roadside planting beside the south entrance. Keep the fan-shaped
+    // forecourt and the west slip road clear through to Lijiang West Road.
+    for(let i=-27;i<=27;i++) {
+      const x=i*7.1;
+      if(Math.abs(x)<47 || Math.abs(x+64)<6 || Math.abs(x-78)<6) continue;
+      for(const offset of [0,38]) {
+        const pos=window.PixelAvenue.point(T,world,x+rand(),0,-52-x*.046-offset);
+        trees.push({x:pos.x,z:pos.z,base:0,length:2.8+rand()*1.18,kind:'alley'});
+      }
+    }
+    for(const sign of [-1,1]) {
+      for(let i=0;i<7;i++) {
+        const pos=window.PixelAvenue.point(T,world,sign*(43+i*3.45),0,-20-i*2.45);
+        trees.push({x:pos.x,z:pos.z,base:0,length:3.1+rand()*.92,kind:'alley'});
+      }
+    }
     return trees;
   }
 
@@ -587,6 +603,35 @@
       square.position.copy(window.PixelAvenue.point(T,world,-.1,.064,-3.8));
       square.receiveShadow=true;
       scene.add(square);
+      // From the end of the existing apron to the mapped northern curb.
+      // Extend only the pavement, keeping the two carriageways unobstructed.
+      const paving=paint(T,78,44,(ctx,rect,line)=>{
+        rect(-39,-22,78,44,'#a8a9a6');
+        for(let j=-22;j<22;j++) {
+          for(let i=-26;i<26;i++) {
+            const shade=(i*11+j*7)%5;
+            const value=166+shade;
+            rect(i*1.5,j,1.5,1,'rgb('+value+','+(value+1)+','+(value-2)+')');
+          }
+        }
+        ctx.strokeStyle='#7c8081'; ctx.lineWidth=.038;
+        for(let j=-22;j<=22;j++) line(-39,j,39,j);
+        for(let i=-26;i<=26;i++) line(i*1.5,-22,i*1.5,22);
+        for(const x of [-27,-12,12,27]) rect(x-.16,-22,.32,44,'#7c8184');
+        for(const y of [-16,-8,0,8,16]) rect(-39,y-.12,78,.24,'#81878a');
+      });
+      const plan=new T.BufferGeometry();
+      plan.setAttribute('position',new T.Float32BufferAttribute(
+        [-29,0,-22, 29,0,-22, 39,0,22, -39,0,22],3));
+      plan.setAttribute('uv',new T.Float32BufferAttribute([10/78,1,68/78,1,1,0,0,0],2));
+      plan.setIndex([0,2,1,0,3,2]);
+      plan.computeVertexNormals();
+      const forecourt=new T.Mesh(plan,paving);
+      forecourt.name='南门 · 临街铺装';
+      forecourt.rotation.y=world.northAngle;
+      forecourt.position.copy(window.PixelAvenue.point(T,world,0,.05,-36.25));
+      forecourt.receiveShadow=true;
+      scene.add(forecourt);
     }
     // Flush paving beneath the sculpture and its existing three steps.
     const plaza=paint(T,16,18,(ctx,rect,line,arc)=>{

@@ -84,6 +84,11 @@
       }
       // At drone height the mapped town replaces the distant silhouettes.
       col=mix(col,horizon,(1.-smoothstep(-.085,.006,d.y))*smoothstep(25.,135.,cameraPosition.y));
+      // The far clipping plane hides the lower part of the sky sphere.
+      // Match the fog colour at this moving horizon instead of cutting off
+      // the silhouettes along a floating ruler-straight edge in aerial views.
+      float limit=-max(0.,cameraPosition.y)/1950.;
+      col=mix(horizon,col,smoothstep(limit-.006,limit+.035,d.y));
       float mu=max(0.,dot(d,sunDir));
       col+=mix(vec3(1.,.94,.84),vec3(1.,.43,.16),dusk)*day*(1.-cloudCover)*
         ((.09+.30*dusk)*pow(mu,14.)+(.28+.45*dusk)*pow(mu,220.)+2.3*pow(mu,3500.)*smoothstep(.55,.84,day));

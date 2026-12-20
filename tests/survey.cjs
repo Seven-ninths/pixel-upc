@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..');
 global.window={};
-for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','terraces3d'])
+for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d'])
   require(path.join(repo,lib+'.js'));
 const T=window.PixelEngine.THREE,world=window.PixelCampusView;
 // Load actual geometry without decoding embedded GLTF images in Node.
@@ -31,6 +31,7 @@ for (const n of gltf.nodes){
   }
 }
 window.PixelGrounds.alignClock(T,root,world);
+window.PixelElevations.calibrate(root);
 const geo=window.PixelWorld3D.create(T,root,world);
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
@@ -117,5 +118,62 @@ test('东馆天窗随三层屋面起伏，绿篱不越过雕塑前的两侧路�
   for (const {x,z} of hedge) {
     const u=(x-235.5)*c-(z-435)*s,v=-(x-235.5)*s-(z-435)*c;
     assert.ok(u>-5.6 && u<8.2 && v>181 && v<186.8);
+  }
+});
+
+test('调整五组建筑的标高，保留门廊、连桥和场馆台阶，重复加载不再拉伸',()=>{
+  const byPart=key=>root.children.find(node=>node.children.some(mesh=>mesh.material.name===key));
+  const targets=[
+    ['体育馆 · 航拍主馆金属屋顶',31.4],
+    ['训练馆 · 航拍银色弧形屋面',23.8],
+    ['航拍屋顶 · way-924350798',15.3],
+    ['航拍屋顶 · way-924350799',25.2],
+    ['东馆第3台地 · 实拍花园与铺装',25.53],
+    ['体育中心 · 铺装平台',4.089],
+  ];
+  for(let pass=0;pass<2;pass++) {
+    window.PixelElevations.calibrate(root);
+    for(const [key,y] of targets) {
+      const node=byPart(key);
+      const box=new T.Box3().setFromObject(node,true);
+      assert.ok(Math.abs(box.max.y-y)<.002,key+' '+box.max.y);
+      for(const child of node.children) {
+        const g=child.geometry;
+        assert.ok(g.attributes.position.array.every(Number.isFinite));
+        if(g.attributes.normal) assert.ok(g.attributes.normal.array.every(Number.isFinite));
+      }
+    }
+  }
+  const east=byPart('东馆第3台地 · 实拍花园与铺装');
+  const bridge=root.children.find(n=>n.name.includes('弧形步行桥'));
+  assert.ok(!bridge.userData.heightProfile && east.userData.heightProfile);
+  assert.equal(root.children.filter(n=>n.userData.heightProfile).length,5);
+  const lobby=byPart('体育馆 · 航拍主馆金属屋顶').children.find(m=>m.material.name==='体育馆 · 门廊后墙');
+  assert.ok(Math.abs(lobby.geometry.boundingBox.max.y-4.28)<.001);
+  assert.equal(root.children.filter(n=>n.children.some(m=>m.material.name.includes('gatehouse'))).length,2);
+});
+
+test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
+  const shell=window.PixelAvenue.canopy(T);
+  shell.updateMatrixWorld(true);
+  const ray=new T.Raycaster();
+  function cover(x,n) {
+    ray.set(new T.Vector3(x,95,-n),new T.Vector3(0,-1,0));
+    return ray.intersectObject(shell,true).length>0;
+  }
+  for(const [x,n] of [[-40.725,591.17],[-13.827,591.40]]) {
+    assert.ok(!cover(x,n) && !cover(x+10.9,n) && !cover(x,n-10.9));
+    assert.ok(cover(x+12,n) && cover(x,n-12));
+  }
+  assert.ok(cover(-27,591) && cover(27,591));
+});
+
+test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
+  const shots=window.PixelAvenue.viewpoints(T,world);
+  for(const {name,focus,bearing,pitch,distance} of shots.slice(12,17)) {
+    const a=bearing-world.northAngle;
+    const back=new T.Vector3(-Math.sin(a)*Math.cos(pitch),Math.sin(pitch),Math.cos(a)*Math.cos(pitch));
+    const actual=geo.cameraDistance(focus,back,distance);
+    assert.ok(actual>=distance-.01,name+' '+actual+' / '+distance);
   }
 });

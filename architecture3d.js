@@ -58,6 +58,9 @@
       if (!walls.test(name) || !g.attributes.uv || p.count%4) return;
       const uv=g.attributes.uv;
       const attr=new T.BufferAttribute(new Float32Array(p.count*3),3);
+      const booth=/gatehouse/.test(name);
+      const ribbon=/wenli|yifu$/.test(name) || booth;
+      const hall=/lecture/.test(name) && node.parent?.name==='讲堂群';
       const curtain=/mainlibrary|admin/.test(name);
       const dorm=/公寓|dorm|grad/.test(name);
       for (let i=0;i<(node.userData.baseVertices ?? p.count);i+=4) {
@@ -98,6 +101,50 @@
             band(top+.76,width+.06,.105,.43,.5,.028,edge);
             if (terrace) band((top+bottom)*.5,.22,top-bottom,.36,0,.12,lintel);
           }
+        }
+        if (ribbon) {
+          // The gatehouses have a dark continuous glazed frontage. Along
+          // Wenli and Yifu the pale bands continue past the window jambs.
+          const pale=booth?0x89989e:0xd9e0e1;
+          band(top+.19,width+.18,.49,.65,.5,.106,pale);
+          band(top-.13,width+.1,.11,.47,.5,.134,0x39444f);
+          for(let row=0;row<floors;row++) {
+            const y=bottom+level*row;
+            band(y+level*.195,width+.045,.25,.42,.5,.143,pale);
+            band(y+level*.843,width+.045,.19,.47,.5,.16,pale);
+            band(y+level*.801,width,.075,.27,.5,.096,0x4b595e);
+            for(let j=0;j<bays;j++){
+              const middle=(j+.5)/bays;
+              trim(y+.503*level,.064,.575*level,.129,middle,.044,0x9faeaf);
+              trim(y+.63*level,span*.96,.059,.105,middle,.039,0x465155);
+            }
+          }
+          // Wider end walls frame the two strips separated by the stair
+          // tower on the street elevation of the humanities building.
+          for(const side of [0,1]) band((top+bottom)/2,.55,top-bottom,.58,side,.18,pale);
+          if(!booth && south && /wenli/.test(name) && width>35) {
+            for(let j=0;j<bays;j+=2) {
+              band(bottom+level*.5,.48,level,.83,(j+.5)/bays,.41,pale);
+            }
+            band(bottom+level,width+.27,.43,1.55,.5,.64,0xbcc7cc);
+            const side=width>60 ? 1:0;
+            band((bottom+top)/2,3.28,top-bottom,1.1,side,.5,0x394d5a);
+            band((bottom+top)/2,.32,top-bottom,1.17,side,.61,0xb7c7ce);
+            band(top+1.11,3.49,2.38,2.4,side,-.57,0xb2c1ca);
+          }
+          continue;
+        }
+        if (hall && width>6) {
+          // Each chord of the lecture crescent carries its own fins and
+          // horizontal screens, including the returns around the courtyards.
+          const rhythm=Math.max(1,Math.round(width/8.5));
+          for(let j=0;j<=rhythm;j++) {
+            band((top+bottom)/2,.43,top-bottom,.81,j/rhythm,.24,0xc9d2d2);
+          }
+          for(let j=1;j<floors;j++) {
+            band(bottom+level*j,width+.1,.34,.88,.5,.31,0xc9d1d0);
+          }
+          band(top+.12,width+.12,.48,1.26,.5,.42,0xdbdeda);
         }
         if (!curtain && span>1.75 && level>2.25) {
           // Individual sills, jambs, drip edges and expansion joints. Use
@@ -148,7 +195,7 @@
             band(bottom+(top-bottom)*row/floors,width,.122,curtain ? .39:.23,.5,.089,curtain?0xbcc5c9:0xb1a99e);
           }
         }
-        if (width>7 && !curtain && (!dorm || /core/.test(name))) {
+        if (width>7 && !curtain && !hall && (!dorm || /core/.test(name))) {
           for (let j=0;j<=bays;j+=dorm?2:3) {
             band((bottom+top)*.5,.29,top-bottom,.37,j/bays,.1,0xd5d4cb);
           }
@@ -354,6 +401,8 @@
     float highDetail=1.-smoothstep(.09,.44,max(aa.x,aa.y));
     vec2 halfPane=vec2(mix(.364,.465,curtain),mix(.303,.428,curtain));
     halfPane-=vec2(.046,.012)*brick;
+    halfPane=mix(halfPane,vec2(.503,.299),ribbon);
+    halfPane=mix(halfPane,vec2(.492,.385),booth);
     if (archCell.z>299.) halfPane.x=.0;
     vec2 rel=f-vec2(.5,.525);
     vec2 edge=abs(rel)-halfPane;
@@ -364,6 +413,8 @@
     vec2 facadeUV=vec2(dot(site.xz,normalize(vec2(n.z,-n.x))),site.y);
     float grain=texture2D(stoneMap,facadeUV*.191).r;
     vec3 cladding=mix(vec3(.65,.636,.583),vec3(.59,.62,.628),curtain);
+    cladding=mix(cladding,vec3(.727,.761,.774),ribbon);
+    cladding=mix(cladding,vec3(.28,.33,.365),booth);
     vec2 brickUV=facadeUV*vec2(3.75,12.);
     brickUV.x+=mod(floor(brickUV.y),2.)*.5;
     vec2 joint=abs(fract(brickUV)-.5);
@@ -423,6 +474,7 @@
     float recess=mix(.44,1.,smoothstep(-.03,.034,min(halfPane.x-windowUV.x,halfPane.y-windowUV.y)));
     vec3 glass=vec3(.014,.026,.048)*(.52+room*.71)+.021*shade+vec3(.032,.04,.046)*blind;
     glass*=mix(1.,.76*surround,curtain);
+    glass=mix(glass,vec3(.036,.098,.117),booth*.86);
     glass+=vec3(.008,.019,.033)*curtain*surround*(1.-abs(uv.y));
     vec3 metalTone=mix(vec3(.046,.055,.060),vec3(.136,.161,.19),curtain);
     diffuseColor.rgb=mix(stone,metalTone,opening);
@@ -430,6 +482,8 @@
     float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
     vec3 light=reflected*(.32+paneShade*.113+fresnel*.37)*day+indoors*on;
     light*=mix(1.,.85+.15*surround,curtain);
+    light+=vec3(.037,.078,.097)*booth*day;
+    light+=vec3(.022,.037,.051)*curtain*day*surround;
     light+=vec3(.022,.03,.043)*curtain*day*surround*step(.76,paneShade);
     totalEmissiveRadiance+=light*pane*(1.-.9*metal)*recess;
   `;
@@ -442,6 +496,7 @@
     mat.customProgramCacheKey=()=>roof?'roofTiles':'bayWindows';
     mat.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{day:sky.day,dusk:sky.dusk,dayMap:sky.clearSky,eveMap:sky.eveningSky,
+        ribbon:{value:Number(/wenli|yifu$|gatehouse/.test(name))},booth:{value:Number(/gatehouse/.test(name))},
         stoneMap:{value:textures.stone},curtain:{value:Number(curtain)},brick:{value:Number(brick)}});
       shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell;')+'\n'+
         shader.vertexShader.replace('#include <project_vertex>',
@@ -449,7 +504,7 @@
       shader.fragmentShader=`
         varying vec3 site;
         uniform sampler2D stoneMap;
-        uniform float day,dusk,curtain,brick;
+        uniform float day,dusk,curtain,brick,ribbon,booth;
         uniform sampler2D dayMap,eveMap;
         float roomHash(vec2 p) {
           vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));

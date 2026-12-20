@@ -57,7 +57,7 @@
     const modules = [
       ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js', window.PixelAvenue],
       ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js', window.PixelGrounds],
-      ['terraces3d.js', window.PixelTerraces],
+      ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
       ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js', window.PixelPortrait], ['actors3d.js', window.PixelActors3D],
       ['world3d.js', window.PixelWorld3D], ['paving3d.js', window.PixelPaving3D],
@@ -154,6 +154,7 @@
       node.geometry.computeBoundingSphere();
     });
     const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
+    window.PixelElevations.dress(T,scene,root,world,skyColors);
     const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.
@@ -221,15 +222,18 @@
     const night = new T.Color(0x493d62);
     const gray = new T.Color(0x97aabb);
     let lastSeason, lastLight, lastSetting, lastAerial;
-    function update(camera, anchor, dt, { season, minutes, weather }, quality, aerial) {
+    function update(camera, anchor, dt, { season, minutes, weather }, quality, aerial, sight=0) {
       sky.position.copy(camera.position);
       wind.value += dt * (weather==='wind' ? 3.1 : 1.5);
       strength.value = weather==='wind' ? .44 : weather==='rain' ? .15 : .035;
       updateTrim(camera,quality);
       const high = quality === 'high', low = quality === 'low';
       const altitudeGain=aerial ? clamp((camera.position.y-45)*2.5,0,760) : 0;
-      const reach = low ? Math.max(370+altitudeGain*.7,Math.min(camera.position.y*1.86,1680))
+      const baseReach = low ? Math.max(370+altitudeGain*.7,Math.min(camera.position.y*1.86,1680))
         : (high ? 1020 : 920)+altitudeGain;
+      // Reserve enough visibility for the tower at the far end of the
+      // entrance axis, including when the camera is near street level.
+      const reach=Math.max(baseReach,sight);
       fog.far = weather === 'fog' ? 105 : reach;
       fog.near = weather === 'fog' ? 8 : Math.min(reach*.74,reach*.21+altitudeGain*.92);
       trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season);
@@ -372,6 +376,7 @@
     progress(79, '正在校准地面、桥梁和入口…');
     await new Promise(resolve => requestAnimationFrame(resolve));
     window.PixelGrounds.alignClock(T,root,world);
+    window.PixelElevations.calibrate(root);
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
     const camera = new T.PerspectiveCamera(57, 1, .075, 1950);
@@ -698,7 +703,7 @@
       autonomous = travel;
       setCamera(pos,dt,travel);
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
-      env.update(camera,focus,dt,details,preset,aerial);
+      env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
       shade?.update(focus,details.minutes,details.weather,preset);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);
