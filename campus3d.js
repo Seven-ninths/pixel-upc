@@ -377,6 +377,7 @@
     await new Promise(resolve => requestAnimationFrame(resolve));
     window.PixelGrounds.alignClock(T,root,world);
     window.PixelElevations.calibrate(root);
+    window.PixelElevations.academic(T,root,world);
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
     const camera = new T.PerspectiveCamera(57, 1, .075, 1950);

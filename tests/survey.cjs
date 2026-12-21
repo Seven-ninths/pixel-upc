@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..');
 global.window={};
-for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d'])
+for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d'])
   require(path.join(repo,lib+'.js'));
 const T=window.PixelEngine.THREE,world=window.PixelCampusView;
 // Load actual geometry without decoding embedded GLTF images in Node.
@@ -24,6 +24,7 @@ for (const n of gltf.nodes){
     const geom=new T.BufferGeometry();
     geom.setAttribute('position',attr(p.attributes.POSITION,3));
     if(p.attributes.TEXCOORD_0!==undefined) geom.setAttribute('uv',attr(p.attributes.TEXCOORD_0,2));
+    geom.setAttribute('normal',attr(p.attributes.NORMAL,3));
     geom.setIndex(attr(p.indices,1));
     const mesh=new T.Mesh(geom);
     mesh.material.name=gltf.materials[p.material].name;
@@ -32,6 +33,7 @@ for (const n of gltf.nodes){
 }
 window.PixelGrounds.alignClock(T,root,world);
 window.PixelElevations.calibrate(root);
+window.PixelElevations.academic(T,root,world);
 const geo=window.PixelWorld3D.create(T,root,world);
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
@@ -147,7 +149,7 @@ test('调整五组建筑的标高，保留门廊、连桥和场馆台阶，重�
   const east=byPart('东馆第3台地 · 实拍花园与铺装');
   const bridge=root.children.find(n=>n.name.includes('弧形步行桥'));
   assert.ok(!bridge.userData.heightProfile && east.userData.heightProfile);
-  assert.equal(root.children.filter(n=>n.userData.heightProfile).length,5);
+  assert.equal(root.children.filter(n=>n.userData.heightProfile).length,21);
   const lobby=byPart('体育馆 · 航拍主馆金属屋顶').children.find(m=>m.material.name==='体育馆 · 门廊后墙');
   assert.ok(Math.abs(lobby.geometry.boundingBox.max.y-4.28)<.001);
   assert.equal(root.children.filter(n=>n.children.some(m=>m.material.name.includes('gatehouse'))).length,2);
@@ -170,10 +172,126 @@ test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
 
 test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
   const shots=window.PixelAvenue.viewpoints(T,world);
-  for(const {name,focus,bearing,pitch,distance} of shots.slice(12,17)) {
+  assert.equal(shots.length,30);
+  const {shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
+  for(const {name,focus,bearing,pitch,distance} of shots.slice(12,-2)) {
     const a=bearing-world.northAngle;
     const back=new T.Vector3(-Math.sin(a)*Math.cos(pitch),Math.sin(pitch),Math.cos(a)*Math.cos(pitch));
-    const actual=geo.cameraDistance(focus,back,distance);
+    const actual=shotLimit(focus,back,geo.cameraDistance(focus,back,distance));
     assert.ok(actual>=distance-.01,name+' '+actual+' / '+distance);
+  }
+});
+
+function byWay(id) {
+  return root.children.find(n=>n.children.some(m=>m.material.name==='航拍屋顶 · way-'+id));
+}
+function checkRows(mesh,expected) {
+  const {position:p,uv}=mesh.geometry.attributes;
+  for(let i=0;i<p.count;i+=4) {
+    const rows=Math.abs(uv.getY(i)-uv.getY(i+2));
+    assert.equal(rows,p.getY(i+2)<3.41?1:expected,mesh.parent.name+' '+mesh.material.name);
+  }
+}
+test('22 栋编号公寓的入口独立计层，屋顶、窗排和楼梯间同步',()=>{
+  const halls=root.children.filter(n=>/^(\d+号学生公寓|研究生公寓\d号楼)$/.test(n.name));
+  assert.equal(halls.length,22);
+  for(const g of halls) {
+    const grad=g.name.startsWith('研究生'),id=Number(g.name.match(/\d+/)[0]);
+    const rows=grad?(id===3?8:6):id>=18?7:id>=10?6:5;
+    const top=3.4+rows*(grad?3.22:3.1)+.42;
+    assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-top)<.003,g.name);
+    for(const m of g.children) {
+      if(/公寓实景|实景立面/.test(m.material.name)) checkRows(m,rows);
+      if(!g.userData.heightProfile || !/^(metal|white|brick|concrete)$/.test(m.material.name)) continue;
+      for(const i of m.geometry.index.array) assert.ok(m.geometry.attributes.position.getY(i)>top-.44);
+    }
+  }
+});
+
+test('4 座连廊连接对应楼梯间，地面留通道，相机避开桥面',()=>{
+  const {links,shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
+  assert.deepEqual(links.map(o=>o.id),[10,12,14,16]);
+  for(const {a,b} of links) {
+    const mid=new T.Vector3((a.x+b.x)/2,1.7,(a.z+b.z)/2);
+    assert.ok(!geo.blocked(mid.x,mid.z,0));
+    assert.ok(Math.abs(a.y-9.6)<.01);
+    const d=shotLimit(mid,new T.Vector3(0,1,0),18);
+    assert.ok(d>6 && d<8);
+    assert.equal(shotLimit(mid,new T.Vector3(1,0,0),4),4);
+  }
+});
+
+test('E 座塔楼加裙房共 21 层，两个特种实验楼块分高低，保留各入口原标高',()=>{
+  window.PixelElevations.academic(T,root,world);
+  for(const [id,rows,top] of [[924350773,3,81.9],[924350774,15,52.75],
+    [924350834,4,17.82],[924350835,5,21.62],[581429222,5,21.50],[856247224,5,24.42]]) {
+    const g=byWay(id);
+    assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-top)<.003,g.name);
+    for(const m of g.children) {
+      if(m.material.name.startsWith('实景立面')) checkRows(m,m.userData.upperBlock?18:rows);
+      if(m.material.name.startsWith('实景入口')) {
+        assert.ok(Math.abs(m.geometry.attributes.position.getY(0)-.45)<.002);
+      }
+    }
+  }
+  const g=byWay(924350773);
+  assert.equal(g.children.filter(m=>m.userData.upperBlock).length,1);
+  const down=new T.Vector3(0,-1,0);
+  function roofAt(u,n) {
+    const origin=window.PixelAvenue.point(T,world,u,100,n);
+    const ray=new T.Raycaster(origin,down);
+    return ray.intersectObject(g,true)[0]?.point.y;
+  }
+  assert.ok(Math.abs(roofAt(260,30)-81.9)<.01);
+  assert.ok(Math.abs(roofAt(209,31)-13.08)<.01);
+  assert.equal(roofAt(220,43),undefined);
+  assert.equal(roofAt(260,48),undefined);
+  assert.ok(Math.abs(roofAt(260,58)-13.08)<.01);
+  assert.equal(g.children.filter(m=>m.name==='工科楼E座 · 内庭院').length,1);
+});
+
+test('两组基础实验楼的挑高首层和五层标准层共用同一条楼板线',()=>{
+  for(const id of [924350836,924350837]) {
+    const g=byWay(id);
+    assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-27.9)<.003);
+    const wall=g.children.find(m=>m.material.name==='实景立面 · foundation');
+    const {position:p,uv,normal}=wall.geometry.attributes;
+    for(let i=0;i<p.count;i+=8) {
+      assert.ok(Math.abs(p.getY(i+2)-p.getY(i)-6)<.001);
+      assert.equal(uv.getY(i),1);
+      assert.equal(uv.getY(i+4),5);
+      assert.ok(Math.abs(p.getY(i+6)-p.getY(i+4)-21)<.001);
+      for(let j=0;j<2;j++) {
+        const a=new T.Vector3().fromBufferAttribute(p,i+3-j);
+        const b=new T.Vector3().fromBufferAttribute(p,i+4+j);
+        assert.ok(a.equals(b));
+      }
+      assert.ok(Math.abs(new T.Vector3().fromBufferAttribute(normal,i).length()-1)<.001);
+    }
+  }
+});
+
+test('四栋工科楼各七层，三组架空走廊和观海平台下方留空',()=>{
+  for(let id=924350849;id<=924350852;id++) {
+    const g=byWay(id);
+    assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-28.92)<.01);
+    checkRows(g.children.find(m=>m.material.name==='实景立面 · eng_abc'),7);
+    assert.equal(g.children.filter(m=>m.name==='工科楼 · 南立面桁架').length,1);
+  }
+  assert.equal(root.children.filter(g=>g.userData.gallery).length,3);
+  for(const [x,z] of [[-432,58],[-343,58],[-256,61],[-180,65]]) {
+    const p=window.PixelAvenue.point(T,world,x,1.65,z);
+    assert.ok(!geo.blocked(p.x,p.z,0));
+    const up=geo.cameraDistance(p,new T.Vector3(0,1,0),12);
+    assert.ok(up>1.3 && up<3,x+' '+up);
+  }
+});
+
+test('一至三号楼之间只保留沿街连廊和屋面',()=>{
+  for(const id of [924350832,924350833]) {
+    const g=byWay(id);
+    assert.equal(g.userData.arcade,true);
+    assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-3.4)<.001);
+    assert.deepEqual(g.children.map(m=>m.material.name),['stone','学生公寓实景 · base','航拍屋顶 · way-'+id]);
   }
 });

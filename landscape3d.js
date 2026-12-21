@@ -25,7 +25,7 @@
     // view down the bay open and fade the skyline into the hills in mist.
     vec3 skyline(vec3 color,float az,float y,float row,float bay) {
       float x=az*row+row*.137;
-      float key=floor(x);
+      float key=mod(floor(x),row);
       float seed=randomCell(vec2(key,row));
       // Vary block heights by neighbourhood. A few towers rise above a
       // much lower urban edge instead of forming a continuous high wall.
@@ -48,7 +48,8 @@
     }
     void main() {
       vec3 d=normalize(dir);
-      float az=atan(-d.z,d.x)*.15915494;
+      float angle=atan(-d.z,d.x);
+      float az=angle*.15915494;
       float h=clamp(d.y,0.,1.);
       float y=asin(h)*.63661977;
       vec3 blue=textureLod(clearSky,vec2(.42-az,y),0.).rgb;
@@ -65,8 +66,9 @@
       sky=mix(sky,afterglow,.63*twilight);
       sky=mix(sky,vec3(dot(sky,vec3(.26,.58,.16)))*vec3(.85,.94,1.),cloudCover);
       vec3 col=mix(horizon,pow(sky,vec3(2.2)),smoothstep(-.018,.185,d.y));
-      float ridge=.033+.016*sin(az*45.)+.009*sin(az*94.)+.003*sin(az*320.)+.0014*sin(az*830.);
-      float foothills=.01+.009*cos(az*57.)+.006*cos(az*166.)+.002*sin(az*528.);
+      // Integer harmonics keep both the height and slope continuous at ±π.
+      float ridge=.033+.016*sin(angle*7.)+.009*sin(angle*15.)+.003*sin(angle*51.)+.0014*sin(angle*132.);
+      float foothills=.01+.009*cos(angle*9.)+.006*cos(angle*26.)+.002*sin(angle*84.);
       col=mix(horizon*vec3(.73,.78,.86),col,smoothstep(ridge-.002,ridge+.002,d.y));
       col=mix(horizon*vec3(.48,.56,.69),col,smoothstep(foothills-.002,foothills+.002,d.y));
       col=mix(col,horizon,smoothstep(.0,.065,-d.y));
@@ -76,8 +78,8 @@
         col=skyline(col,az,d.y,143.,bay);
         // Low roofs and a broken tree line connect the skyline with the
         // campus. The bay stays open towards the sea.
-        float roof=-.039+.021*randomCell(vec2(floor(az*445.),6.));
-        float edge=-.044+.006*sin(az*157.)+.0035*cos(az*783.)+.0015*sin(az*3324.);
+        float roof=-.039+.021*randomCell(vec2(mod(floor(az*445.),445.),6.));
+        float edge=-.044+.006*sin(angle*25.)+.0035*cos(angle*125.)+.0015*sin(angle*529.);
         float band=(1.-bay)*(1.-cloudCover)*smoothstep(-.146,-.043,d.y);
         col=mix(col,horizon*.71,band*(1.-smoothstep(roof-.0008,roof+.0008,d.y))*.65);
         col=mix(col,horizon*vec3(.48,.59,.55),band*(1.-smoothstep(edge-.001,edge+.001,d.y))*.53);

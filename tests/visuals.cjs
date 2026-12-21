@@ -73,12 +73,13 @@ test('幕墙按楼层和墙宽分窗，保留原轮廓',()=>{
   assert.deepEqual([...g.attributes.position.array],positions);
 });
 
-test('十九个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
+test('三十个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
   const geo=window.PixelWorld3D.create(T,new T.Group(),world);
   const {point}=window.PixelAvenue;
   const views=window.PixelAvenue.viewpoints(T,world);
   const eyes=[[-24,26,392],[17,17,181],[82,58,434],[-141,13,543],
     [.2,5.65,-21],[-8,14,154],[-8,99,679],[-207,60,717],[196,128,684],[-10,24,106],[168,172,270],[289,78,376],
+    [-419,17,578],[-281,25,646],[-261,71,269],[216,44,390],[-12,65,150],[-153,48,-58],[126,69,-102],[447,124,-123],[-137,75,58],[161,82,803],[-48,33,350],
     [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-435,132,162],[155,960,355]];
   assert.equal(views.length,eyes.length);
   views.forEach(({bearing,pitch,distance,focus,fov},i)=>{

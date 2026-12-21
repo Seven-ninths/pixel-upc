@@ -212,6 +212,20 @@
     [-151,464,-229,461],
     [-139,342,-217,343],
   ];
+  // Landscape islands in the wide paved gaps. Keep the central east-west
+  // lane, north-south crossings and entrance aprons unobstructed.
+  const beds=[
+    [-210,282,-184,282],[-178,282,-151,282],[-208,292,-186,292],[-176,292,-147,292],
+    [302,130.7,342,129.4],[365,128.7,407,127.35],
+    [302,184,340,184.1],[369,184.2,404,184.3],
+    [308,237.1,345,236.5],[370,236.1,402,235.6],
+    [-50,692,-12,692],[18,691,57,691],[86,690,124,690],
+  ];
+  for(const [x,n] of [[-405,628],[-432,512.4],[-456.7,390.4],[-481,271.1]]) {
+    for(const north of [n+5.8,n+12.5]) {
+      beds.push([x+6,north,x+20,north],[x+37,north,x+52,north]);
+    }
+  }
   function along([x,y,u,v],t,offset=0) {
     const width=Math.hypot(u-x,v-y);
     return [x+t*(u-x)-(v-y)*offset/width,y+t*(v-y)+(u-x)*offset/width];
@@ -228,6 +242,11 @@
       const m=new T.Matrix4().makeRotationY(angle);
       m.scale(new T.Vector3(width,height,depth)).setPosition(u,y,-v);
       list.push([m,new T.Color(color)]);
+    }
+    for(const bed of beds) {
+      const len=Math.hypot(bed[2]-bed[0],bed[3]-bed[1]);
+      put(parts,bed,.5,0,.065,len,.159,2.66,0xb8bcb4);
+      put(parts,bed,.5,0,.153,len-.28,.08,2.35,0x648747);
     }
     const iron=0x353c41;
     for (const walk of walks) {
@@ -359,6 +378,18 @@
         }
       }
     }
+    for(const bed of beds) {
+      const len=Math.hypot(bed[2]-bed[0],bed[3]-bed[1]);
+      const count=Math.max(2,Math.round(len/8));
+      for(let i=0;i<count;i++) {
+        const [u,v]=along(bed,(i+.5)/count,0);
+        add(u,v,2.32+.65*rand(),'alley');
+      }
+      for(let i=1;i<len-1;i+=1.27) {
+        const [u,v]=along(bed,i/len,rand()*.6-.3);
+        add(u,v,.56+.32*rand());
+      }
+    }
     return plants;
   }
   // Shots use the same datum as the tower. A fixed orbit centre lets users
@@ -377,6 +408,17 @@
       ['钟楼',[-10,24,106],[-56,26,154],43],
       ['东馆与小黄山',[168,172,270],[397,32,457],58],
       ['东馆露台',[289,78,376],[380,24,423],49],
+      ['十一号楼',[-419,17,578],[-380,12,605],43],
+      ['黄河路连廊',[-281,25,646],[-335,13,648],49],
+      ['公寓内院',[-261,71,269],[-153,14,290],49],
+      ['研究生公寓',[216,44,390],[344,15,281],33],
+      ['南教楼',[-12,65,150],[96,19,231],43],
+      ['工科楼群',[-153,48,-58],[-323,14,48],32],
+      ['工科楼E座南侧',[126,69,-102],[245,40,16],39],
+      ['东南教学区',[447,124,-123],[297,38,0],43],
+      ['特种实验楼',[-137,75,58],[-207,26,149],48],
+      ['基础实验楼',[161,82,803],[45,16,689],42],
+      ['一至三号公寓',[-48,33,350],[-107,11,450],42],
       ['南门双翼',[2.1,1.85,-45],[0,10.6,3],49,1370],
       ['海侧看主楼',[1,56,-226],[0,35,327],40,1560],
       ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],

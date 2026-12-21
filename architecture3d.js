@@ -5,7 +5,315 @@
   'use strict';
   const walls=/^(实景立面|学生公寓实景)/;
   const roofs=/^航拍屋顶/;
+  // Widths refer to the material samples embedded in the campus GLB.
+  // The shade on an E-block window occupies its own half bay.
+  const schools={
+    southteach:{pitch:3.9,glass:.625,height:.76,tint:0xc6d0d3},
+    eng_abc:{pitch:3.55,glass:.636,height:.6,tint:0xb5c4cf},
+    eng_e:{pitch:3.95,glass:.827,height:.81,tint:0xe0dad0},
+    foundation:{pitch:4.1,glass:.68,height:.49,tint:0xb4bfc3},
+    training:{pitch:3.7,glass:.92,height:.91,tint:0x81939e},
+    lab:{pitch:3.96,glass:.973,height:.938,tint:0x6f889e},
+  };
+  function teachingFace(kind,profile,band,trim,width,bays,top,bottom,rows) {
+    const delta=top-bottom,level=delta/rows,span=width/bays;
+    const south=kind==='southteach',wing=kind==='eng_abc';
+    const labs=kind==='lab' || kind==='training',gallery=kind==='foundation',screen=kind==='eng_e';
+    const pale=0xd6dfe1,shadow=0x344b5c,frame=0x435962;
+    const mid=(bottom+top)*.5;
+    // White side returns and dark, recessed strips under the cantilever.
+    if(!gallery || rows>1) {
+      band(top+.27,width+.29,.53,south?1.74:.89,.5,.26,pale);
+      band(top-.12,width+.14,.19,.74,.5,.27,shadow);
+    }
+    if(south) {
+      band(top-.61,width+.23,.8,1.04,.5,.37,0xc0cbd1);
+      band(top+.58,width+.32,.11,1.96,.5,.29,pale);
+    }
+    for(let row=0;row<rows;row++) {
+      const floor=bottom+row*level;
+      const y=floor+.525*level;
+      if(labs) {
+        band(y,width,.088,.151,.5,.065,shadow);
+        band(floor+.038,width,.19,.28,.5,.091,frame);
+      } else if(gallery) {
+        // The field image shows a deep gallery with a solid parapet.
+        if(row || bottom>5) {
+          band(floor-.06,width,.28,1.58,.5,.69,pale);
+          band(floor+.41,width,.96,.19,.5,1.37,0xb7c2c8);
+          band(floor+.92,width,.092,.248,.5,1.37,pale);
+        }
+      } else if(south) {
+        band(floor+.23,width+.09,.84,.83,.5,.32,0xd2dbdf);
+        band(floor+.69,width,.078,.87,.5,.335,shadow);
+        band(floor-.25,width,.104,.52,.5,.22,0x718894);
+      } else {
+        band(floor+.11,width+.06,screen ? .35:.28,.42,.5,.135,screen?0xdad3c8:0xcfd9e0);
+      }
+      for(let j=0;j<bays;j++) {
+        const pos=(j+.5)/bays;
+        const w=span*profile.glass,h=level*profile.height;
+        if(kind==='training' && j%3===1) {
+          band(y,span*.28,level,.189,pos,.074,0x4b5960);
+          for(let l=0;l<9;l++) trim(y+(l-4)*level/9,span*.29,.101,.128,pos,.211,0x909c9f);
+        }
+        if(screen) {
+          // A solid panel behind the slats also masks the room light.
+          band(y,w*.5,h,.17,pos+.247*profile.glass/bays,.091,frame);
+          for(let l=0;l<12;l++) trim(y+h*((l+.5)/12-.5),w*.51,.101,.218,
+            pos+.247*profile.glass/bays,.205,0xa5b1b7);
+        }
+        if(!labs) {
+          trim(y-h*.5-.04,w+.114,.091,.37,pos,.168,pale);
+          trim(y+h*.5+.047,w+.107,.11,.296,pos,.124,shadow);
+        }
+        trim(y+h*.225,w,.072,.129,pos,.056,frame);
+        if(labs || south || wing) {
+          for(const side of [-1,1]) trim(y,.057,h,.16,pos+side*profile.glass*.264/bays,.048,frame);
+        }
+        if(gallery && (row || bottom>5) && j%2===0) {
+          trim(y+.47,.83,.58,.5,pos+.43/bays,.32,0xd5d8ce);
+          trim(y+.47,.51,.42,.04,pos+.43/bays,.59,frame);
+        }
+      }
+    }
+    for(let j=0;j<=bays;j++) {
+      if(labs) {
+        band(mid,j%4===0 ? .246:.09,delta,.37,j/bays,.164,frame);
+      } else if(gallery) {
+        if(j%2===0 || j===bays) band(mid,.32,delta,1.53,j/bays,.66,pale);
+      } else if(south || screen || j%3===0 || j===bays) {
+        const edge=j===0 || j===bays;
+        const w=south?(edge ? .87:.49):screen ? .23:.32;
+        band(mid,w,delta,south ? .91:.54,j/bays,.26,edge || wing?pale:profile.tint);
+      }
+    }
+    if(south && width>=30) {
+      // The white envelope wraps around the recessed classroom bays.
+      for(const side of [0,1]) {
+        const pos=side?1-.5/bays:.5/bays;
+        band(mid,span*.96,delta,1.18,pos,.45,0xd4dcdc);
+        band(mid,.28,delta,1.22,pos,.48,0xb9c6ca);
+      }
+    }
+  }
+
+  // The south end of each engineering block has a broad pale return,
+  // a dark stair slit and several small square lights on the side wall.
+  function engineeringEnd(band,trim,width,bottom,top,level,side) {
+    const panel=0xc9d2d6,glass=0x293b4b;
+    const mid=(bottom+top)*.5,delta=top-bottom;
+    const w=width*(side ? .87:.36);
+    const centre=side ? .44:1-w/(2*width);
+    band(mid,w,delta,.67,centre,.51,panel);
+    const slit=side ? .67:.875;
+    band(mid,1.57,delta-3.3,.13,slit,.87,glass);
+    for(let j=0;j<7;j++) {
+      const h=bottom+level*(j+.54);
+      if(side) band(h,1.24,1.31,.119,.35,.85,glass);
+      else if(j<6) band(h,3.93,2.08,.125,.721,.87,glass);
+      trim(h-level*.47,1.61,.18,.18,slit,.95,0x9caeb2);
+    }
+    for(let j=1;j<6;j++) trim(mid,.038,delta,.04,centre+(j/6-.5)*w/width,.86,0xa6b2b6);
+  }
+
+  // Model each opening in the red frame as a recessed loggia. The upper
+  // wall quads are already split into actual room widths, not whole slabs.
+  function residenceFace({band,trim,core,grad,terrace,rows,width,top,bottom,level,seed,south,side,graphite,street}) {
+    const pale=0xe5e2d7,rail=0x35545b,trimGreen=0x397866,brick=0xc66643;
+    const delta=top-bottom,mid=bottom+delta*.5;
+    if(core) {
+      // Glazed stair tower with a contrasting cap that rises above the eave.
+      for(const s of [.029,.971]) band(mid+.68,.19,delta+1.55,.89,s,.37,pale);
+      for(let row=0;row<rows;row++) {
+        band(bottom+row*level+.09,width,.173,.23,.5,.1,rail);
+        trim(bottom+(row+.47)*level,width,.084,.186,.5,.093,rail);
+      }
+      band(mid,.066,delta,.182,.5,.088,rail);
+      band(top+.86,width,1.82,2.94,.5,-.76,0x41616d);
+      for(let j=0;j<4;j++) band(top+.88,.089,1.86,.112,j/3,.738,rail);
+      band(top+1.84,width+.15,.15,3.28,.5,-.72,rail);
+      band(bottom-.039,width+.07,.22,2.21,.5,1.03,pale);
+      trim(bottom-.18,width-.22,.049,.123,.5,2.04,0xf7cf97);
+      return;
+    }
+    // Return walls are predominantly pale panels with a vertical reveal.
+    const frame=grad ? 0xe4dfd1 : brick;
+    const fascia=grad || street ? pale : trimGreen;
+    band(top+.34,width+.014,.73,.47,.5,.123,pale);
+    band(top+.71,width+.021,.12,.61,.5,.173,0xc0c9c4);
+    if(!side) {
+      band(top-.31,width+.012,.46,.55,.5,.19,fascia);
+      band(top-.54,width+.034,.115,terrace?2.16:.97,.5,terrace ? .83:.33,fascia);
+    }
+    if(terrace) {
+      // Open balconies above and below the central terracotta frame.
+      const z=1.32;
+      for(let row=0;row<rows;row++) {
+        const y=bottom+row*level;
+        const framed=graphite && row>0 && row<rows-1;
+        const red=!grad && !street && row>0 && row<rows-1;
+        const lintel=framed ? 0x616267 : red ? brick:pale;
+        band(y-.046,width+.01,.18,1.56,.5,.707,0xb6b6ad);
+        band(y+.084,width+.013,framed ? .73 : red ? .61:.286,.31,.5,z+.035,lintel);
+        band(y+.56,width-.04,.085,.088,.5,z-.036,rail);
+        band(y+1.013,width-.04,.058,.083,.5,z-.036,grad?0x839e9c:rail);
+        if(red || framed) band(y+level-.21,width+.013,.43,.29,.5,z+.06,lintel);
+        if(street) {
+          band(y+level*.5,width*.27,level,1.41,.14,.7,0xbb6a4c);
+          trim(y+.63,.7,.47,.52,.16,1.41,0xe2e2dc);
+          trim(y+.63,.46,.36,.04,.16,1.68,0x78898a);
+        }
+        // Opaque returns preserve the visual depth at oblique angles.
+        const pier=framed ? .49:red ? .388:.132;
+        for(const s of [0,1]) band(y+level*.5,pier,level,1.54,s,.724,lintel);
+        for(let j=1;j<9;j++) trim(y+.64,.037,.736,.054,j/9,z-.048,rail);
+        // A minority of occupied balconies have a rack and hanging textiles.
+        const serial=Math.abs(seed*17+row*31);
+        if(serial%5<=1) {
+          trim(y+2.16,width*.78,.039,.043,.5,.891,rail);
+          const colors=[0x5d848e,0xcac5b4,0x74909e,0x495770,0xb0b6bb,0x984b40];
+          for(let j=0;j<1+serial%3;j++) {
+            const h=.73+((serial+j*13)%6)*.075;
+            trim(y+2.16-h*.5,.44,h,.09,.32+.166*j,.89,colors[(serial+j)%colors.length]);
+          }
+        }
+      }
+      band(top-level,width+.025,.446,.348,.5,1.382,graphite?0x616267:street?pale:frame);
+    } else {
+      if(!side && south) {
+        // Smaller halls on Huicui Road have paired, flush windows.
+        band(mid,.275,delta,.46,.01,.169,frame);
+      }
+      for(let row=0;row<rows;row++) {
+        const y=bottom+row*level;
+        band(y+.01,width+.009,.182,.23,.5,.108,side?pale:frame);
+        trim(y+level*.232,width*(side ? .29:.72),.11,.361,.5,.146,0xc3c3be);
+        trim(y+level*.832,width*(side ? .29:.72),.092,.183,.5,.075,rail);
+        if(!side && (Math.abs(seed)+row)%3===0) {
+          trim(y+.48,.76,.552,.443,.79,.284,0xd8d7cb);
+          trim(y+.48,.424,.39,.03,.77,.52,0x657076);
+          for(let j=0;j<4;j++) trim(y+.33+j*.099,.45,.027,.018,.77,.54,0xa1abad);
+        }
+      }
+    }
+  }
+
+  // The two adjacent stair bays at the east end of each wing define
+  // the bridge axis. Missing/changed geometry must not leave a floating span.
+  function crossings(T,landings,box,detail,fronts) {
+    const links=[];
+    for(let id=10;id<=16;id+=2) {
+      function end(n) {
+        const bays=landings.get(n);
+        if(!bays || bays.length<2) return;
+        bays.sort((a,b)=>(b.x-a.x)*.805-(b.z-a.z)*.593);
+        const [a,b]=bays;
+        if(Math.hypot(a.x-b.x,a.z-b.z)>4.8) return;
+        return {x:(a.x+b.x)/2,z:(a.z+b.z)/2,y:a.y};
+      }
+      const a=end(id),b=end(id+1);
+      if(!a || !b || Math.abs(a.y-b.y)>.05) continue;
+      const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+      if(len<20 || len>36) continue;
+      const yaw=Math.atan2(-dz,dx),ux=dx/len,uz=dz/len;
+      const deck=a.y,w=3.38;
+      function beam(t,y,out,l,h,d,color,add=box) {
+        add(a.x+t*dx-uz*out,deck+y,a.z+t*dz+ux*out,l,h,d,yaw,color);
+      }
+      beam(.5,-.23,0,len+.52,.51,w,0xb6b7b1);
+      beam(.5,2.92,0,len+.55,.23,w+.22,0xcbd4d1);
+      for(const side of [-1,1]) {
+        beam(.5,.26,side*1.58,len+.46,.69,.18,0xb05536);
+        beam(.5,1.06,side*1.58,len+.46,.076,.11,0x405457);
+        beam(.5,2.73,side*1.58,len+.46,.19,.19,0x3a7066);
+        for(let j=0;j<=12;j++) beam(j/12,1.42,side*1.58,.148,2.88,.14,0x50686a);
+        for(let j=0;j<48;j++) beam(j/48,.82,side*1.58,.046,.48,.043,0x43555a,detail);
+      }
+      fronts.push({x:a.x,z:a.z,ux,uz,nx:-uz,nz:ux,bounds:new T.Box3(
+        new T.Vector3(-.35,deck-.65,-1.92),
+        new T.Vector3(len+.35,deck+3.22,1.92))});
+      links.push({id,a,b});
+    }
+    return links;
+  }
+
+  // One texture and one draw for entrance signs and blue number plates.
+  // Pick adjacent south-facing stair bays, away from bridges.
+  function entrances(T,scene,doors,plates,box,detail) {
+    const vertices=[],uvs=[],indices=[],names=[];
+    const slots=doors.size+plates.size;
+    for(const [label,bays] of doors) {
+      let pair;
+      for(let i=0;i<bays.length && !pair;i++) {
+        const a=bays[i],b=bays.slice(i+1).find(o=>Math.hypot(o.x-a.x,o.z-a.z)<4.4 &&
+          a.nx*o.nx+a.nz*o.nz>.99);
+        if(b) pair=[a,b];
+      }
+      if(!pair) continue;
+      const [a,b]=pair,x=(a.x+b.x)/2,z=(a.z+b.z)/2,{nx,nz}=a;
+      const yaw=Math.atan2(nx,nz);
+      function piece(offset,y,out,width,h,d,color,add=box) {
+        add(x+nz*offset+nx*out,y,z-nx*offset+nz*out,width,h,d,yaw,color);
+      }
+      piece(0,1.57,.35,5.78,3.11,.59,0x22343e);
+      piece(0,1.55,.683,4.18,2.79,.09,0x284955);
+      for(const s of [-1,1]) {
+        piece(s*2.68,1.62,.49,.51,3.25,1.15,0xd6d4ca);
+        piece(s*.1,1.4,.79,.048,.64,.048,0xd8d4c2,detail);
+        piece(s*1.94,1.5,.76,.075,2.8,.07,0x8f9b9d);
+      }
+      piece(0,1.49,.756,.061,2.88,.044,0x84959b);
+      piece(0,2.65,.764,4.4,.091,.11,0x76868d);
+      piece(0,3.35,2.147,6.28,1.025,.206,0x324e52);
+      if(typeof document==='undefined') continue;
+      const k=names.length,i=vertices.length/3;
+      names.push(label);
+      for(const [dx,dy] of [[-3,-.47],[3,-.47],[3,.47],[-3,.47]]) {
+        vertices.push(x+nz*dx+nx*2.26,3.35+dy,z-nx*dx+nz*2.26);
+        uvs.push(dx<0?0:1,1-(k+(dy<0?1:0))/slots);
+      }
+      indices.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    if(typeof document==='undefined' || !slots) return;
+    const sheet=document.createElement('canvas');
+    sheet.width=384;sheet.height=slots*60;
+    const ctx=sheet.getContext('2d');
+    ctx.fillStyle='#244749';
+    ctx.fillRect(0,0,sheet.width,sheet.height);
+    ctx.font='600 38px "Microsoft YaHei",sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='#fff9e6';
+    names.forEach((s,j)=>ctx.fillText(s,192,j*60+31,350));
+    for(const {number,x,y,z,nx,nz} of plates.values()) {
+      const k=names.length,i=vertices.length/3;
+      names.push(number);
+      ctx.fillStyle='#1b5774';
+      ctx.fillRect(132,k*60,120,60);
+      ctx.font='bold 43px Arial,sans-serif';
+      ctx.fillStyle='#f4f8ef';
+      ctx.fillText(number,192,k*60+32);
+      for(const [dx,dy] of [[-1.3,-.71],[1.3,-.71],[1.3,.71],[-1.3,.71]]) {
+        vertices.push(x+nz*dx,y+dy,z-nx*dx);
+        uvs.push((dx<0?139:245)/384,1-(k+(dy<0 ? .96:.04))/slots);
+      }
+      indices.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    const map=new T.CanvasTexture(sheet);
+    map.colorSpace=T.SRGBColorSpace;
+    map.anisotropy=4;
+    const geom=new T.BufferGeometry();
+    geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geom.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    const signs=new T.Mesh(geom,new T.MeshLambertMaterial({map,emissiveMap:map,emissive:0x555555}));
+    signs.name='公寓入口楼号';
+    scene.add(signs);
+  }
+
   function prepare(T,scene,root) {
+    const landings=new Map(),doors=new Map(),plates=new Map();
     const chunks=new Map(), close=new Map(), fronts=[];
     // Keep small trim separate from the skyline. Dorm floors are split into
     // one quad per bay, while the ground floor runs the length of each wing.
@@ -25,6 +333,8 @@
       const g=node.geometry;
       const p=g.attributes.position;
       if (roofs.test(name) && !name.includes('central-canopy')) {
+        // The E-block podium has a real upper block, with its own rooftop plant.
+        if(node.parent?.userData.crown || node.parent?.name==='特种实验楼') return;
         // Place low ventilation housings well inside large roof triangles.
         const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
         let count=0;
@@ -63,12 +373,18 @@
       const hall=/lecture/.test(name) && node.parent?.name==='讲堂群';
       const curtain=/mainlibrary|admin/.test(name);
       const dorm=/公寓|dorm|grad/.test(name);
+      const hallNo=Number(node.parent?.name.match(/^(\d+)号学生公寓/)?.[1]);
+      const smallHall=hallNo>=4 && hallNo<=9;
+      const grad=/grad/.test(name) || node.parent?.name.startsWith('研究生公寓');
+      const grad3=node.parent?.name==='研究生公寓3号楼';
+      const kind=name.split(' · ')[1];
+      const profile=kind==='training' && !node.parent?.userData.academic ? null : schools[kind];
       for (let i=0;i<(node.userData.baseVertices ?? p.count);i+=4) {
         const x=p.getX(i),z=p.getZ(i),bottom=p.getY(i),top=p.getY(i+2);
         const dx=p.getX(i+1)-x,dz=p.getZ(i+1)-z;
         const width=Math.hypot(dx,dz);
         const floors=Math.max(1,Math.round(Math.abs(uv.getY(i)-uv.getY(i+2))));
-        const bays=Math.max(1,Math.round(width/(curtain?6.35:dorm?3.64:3.85)));
+        const bays=Math.max(1,Math.round(width/(profile?.pitch ?? (curtain?6.35:dorm?3.64:3.85))));
         const key=width<1.65 ? 300 : (Math.round(x*3)+Math.round(z*7)*37)%197;
         for (let k=0;k<4;k++) attr.setXYZ(i+k,k===1||k===2?bays:0,k<2?0:floors,key);
         if (width<3 || top-bottom<2.65) continue;
@@ -79,28 +395,64 @@
         const level=(top-bottom)/floors;
         const span=width/bays;
         const lintel=0xbbb8ae, steel=0x36414a, edge=0xd2cdc1;
-        const core=/公寓实景 · core/.test(name);
+        const east=nx*.805-nz*.593;
+        const side=Math.abs(east)>.8;
         const south=nx*.593+nz*.805>.72;
-        const terrace=dorm && south && !core && floors>=3 && !/grad/.test(name);
+        const street=hallNo>=1 && hallNo<=3 && east>.8;
+        const core=!street && /公寓实景 · core/.test(name);
+        const u=grad3 ? (x+dx/2-235.5)*.805-(z+dz/2-435)*.593 : 0;
+        const end=grad3 && !south && !side && u<304;
+        const westEnd=hallNo>=10 && hallNo<=19 && east<-.8;
+        if(node.parent?.userData.arcade || (street && floors===1)) {
+          band(top+.08,width+.12,.6,.76,.5,.29,0x387063);
+          band(top+.44,width+.09,.15,.81,.5,.3,0xd9ddd4);
+          if(east>.8) {
+            for(let j=0;j<=bays;j++) band((bottom+top)/2,.29,top-bottom,1.07,j/bays,.46,0xd7d9cf);
+          }
+          continue;
+        }
+        if((westEnd || end) && floors===1 && width>10) {
+          const roof=end ? 29.16 : hallNo>=18 ? 25.1 : 22;
+          // Broad brick end walls on the western halls. Leave the vertical
+          // slit visible between two panels and put the number on the pier.
+          const color=end || hallNo>=18 ? 0xe5e5de : 0xb65f41;
+          band((roof+top)/2,width,roof-top,.42,.5,.25,color);
+          band((roof+top)/2,width*.17,roof-top,.14,.5,.52,0xe6e4db);
+          const n=end ? 8 : hallNo>=18 ? 7:6;
+          for(let j=0;j<n;j++) band(top+(j+.54)*(roof-top)/n,1.06,1.8,.14,.5,.62,0x344f5c);
+          const at=end ? .78:.19;
+          const label=node.parent.name;
+          if(!plates.has(label)) plates.set(label,{number:end?'3':String(hallNo),
+            x:x+dx*at+nx*.49,y:roof*.78,z:z+dz*at+nz*.49,nx,nz});
+          continue;
+        }
+        if((end || westEnd) && floors>=3) continue;
+        const graphite=grad3 && (side || (u>310 && u<345) || (u>379 && u<425));
+        const terrace=dorm && (street || south || grad3 && (!side || east<-.8)) &&
+          !core && floors>=3 && !smallHall;
         if (dorm && floors>=3) {
-          // Fixed camera bounds include balcony returns and window ledges.
-          // The player and navigation still use the original ground footprint.
           fronts.push({x,z,nx,nz,ux:dx/width,uz:dz/width,
             bounds:new T.Box3(new T.Vector3(-.24,bottom-.24,-.22),
-              new T.Vector3(width+.24,top+.86,(terrace?1.46:core?1.12:.54)+.85))});
-          // Stair bays project above the eaves. Leave the original glass
-          // uncovered between the side piers and the over-door canopy.
-          if (core) {
-            for (const side of [.028,.972]) band((top+bottom)/2+.39,.22,top-bottom+.85,.77,side,.31,edge);
-            band(top+.86,width+.08,.95,.84,.5,.33,lintel);
-            band(top+1.4,width+.21,.13,1.06,.5,.39,edge);
-            band(bottom+.11,width,.26,2.42,.5,1.15,0x797c7d);
-            trim(bottom-.021,width-.21,.045,.14,.5,2.22,0xffdb97);
-          } else {
-            band(top+.55,width+.015,.35,.25,.5,-.015,0xa9a49c);
-            band(top+.76,width+.06,.105,.43,.5,.028,edge);
-            if (terrace) band((top+bottom)*.5,.22,top-bottom,.36,0,.12,lintel);
+              new T.Vector3(width+.24,top+(core?2:.86),(terrace?1.54:core?1.12:.54)+.85))});
+          if(core && south && (hallNo || grad)) {
+            const label=node.parent.name;
+            if(!doors.has(label)) doors.set(label,[]);
+            doors.get(label).push({x:x+dx*.5,z:z+dz*.5,nx,nz});
           }
+          if(core && hallNo>=10 && hallNo<=17 && (hallNo%2===0 ? south : nx*.593+nz*.805<-.72)) {
+            if(!landings.has(hallNo)) landings.set(hallNo,[]);
+            landings.get(hallNo).push({x:x+dx*.5,z:z+dz*.5,y:bottom+level*2});
+          }
+          residenceFace({band,trim,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
+          continue;
+        }
+        if(profile) {
+          teachingFace(kind,profile,band,trim,width,bays,top,bottom,floors);
+          if(kind==='eng_abc' && ((south && width>38 && width<46) ||
+            (east>.8 && width>20 && width<25))) {
+            engineeringEnd(band,trim,width,bottom,top,level,side);
+          }
+          continue;
         }
         if (ribbon) {
           // The gatehouses have a dark continuous glazed frontage. Along
@@ -164,26 +516,6 @@
                   centre+sign*(opening-.052)*.5/width,.059,steel);
               }
             }
-            if (terrace) {
-              band(floor+.03,width+.012,.159,1.44,.5,.665,lintel);
-              band(floor+.205,width+.012,.273,.135,.5,1.335,edge);
-              // Powder-coated steel rails and vertical posts; returns close
-              // the ends and separate neighbouring flats.
-              for(const rise of [.52,1.09]) {
-                trim(floor+rise,width+.012,.052,.057,.5,1.33,steel);
-                trim(floor+rise,.05,.052,1.35,.004,.674,steel);
-                trim(floor+rise,.05,.052,1.35,.996,.674,steel);
-              }
-              const bars=Math.max(2,Math.round(width/.58));
-              for(let j=0;j<=bars;j++) trim(floor+.69,.046,.81,.046,j/bars,1.337,steel);
-            } else if (dorm && floors>2 && !core && span>3 && row>0 && (Math.abs(key)+row)%3===0) {
-              // Compressor cabinets on the service elevation.
-              const y=floor+.42;
-              trim(y,.78,.52,.36,.82,.27,0xb4b5aa);
-              trim(y,.45,.413,.032,.82-.081/width,.465,0x616969);
-              for(let k=-2;k<=2;k++) trim(y+k*.078,.43,.022,.033,.82-.081/width,.488,0xadb0a6);
-              trim(y-.3,.87,.066,.54,.82,.245,steel);
-            }
           }
         }
         // Continuous shadow gaps, a coping and projecting fins. The GLB
@@ -203,7 +535,30 @@
       }
       g.setAttribute('bayGrid',attr);
     });
+    entrances(T,scene,doors,plates,box,detail);
+    const links=crossings(T,landings,box,detail,fronts);
     const shape=new T.BoxGeometry(),paint=new T.MeshLambertMaterial();
+    // Subtle brick and mortar on the deep balcony returns. The effect
+    // fades before the coursing becomes smaller than a screen pixel.
+    paint.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 trimPoint; varying float fired;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          trimPoint=(instanceMatrix*vec4(transformed,1.)).xyz;
+          fired=step(instanceColor.g*2.7,instanceColor.r);
+        `);
+      shader.fragmentShader='varying vec3 trimPoint; varying float fired;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec2 st=vec2(dot(trimPoint.xz,vec2(1.36,.24))*3.4,trimPoint.y*11.);
+          float fade=1.-smoothstep(.15,.69,fwidth(st.y));
+          st.x+=.5*mod(floor(st.y),2.);
+          vec2 tile=abs(fract(st)-.5);
+          float joint=smoothstep(.415,.49,max(tile.x,tile.y));
+          float shade=fract(dot(floor(st),vec2(.1741,.7183)));
+          diffuseColor.rgb*=1.+fired*(-.073+fade*(.09*(shade-.5)+.21*joint));
+        `);
+    };
     const matrix=new T.Matrix4(),color=new T.Color();
     const nearby=[];
     for (const groups of [chunks,close]) for (const items of groups.values()) {
@@ -240,7 +595,7 @@
         mesh.visible=bounds.center.distanceToSquared(camera.position)<(bounds.radius+reach+(mesh.visible?10:0))**2;
       }
     }
-    return {updateTrim,shotLimit};
+    return {updateTrim,shotLimit,links};
   }
 
   // The reference flight places the flag on the central axis in front
@@ -403,6 +758,10 @@
     halfPane-=vec2(.046,.012)*brick;
     halfPane=mix(halfPane,vec2(.503,.299),ribbon);
     halfPane=mix(halfPane,vec2(.492,.385),booth);
+    halfPane=mix(halfPane,bayPanel.xy,bayPanel.z);
+    halfPane=mix(halfPane,vec2(.484,.493),stair);
+    float endWall=housing*step(.80,abs(dot(n.xz,vec2(.805,-.593))));
+    halfPane.x*=1.-.68*endWall*(1.-stair);
     if (archCell.z>299.) halfPane.x=.0;
     vec2 rel=f-vec2(.5,.525);
     vec2 edge=abs(rel)-halfPane;
@@ -422,6 +781,8 @@
     float variation=mix(roomHash(floor(brickUV)),.5,smoothstep(.24,1.05,fwidth(brickUV.y)));
     vec3 masonry=mix(vec3(.196,.057,.036),vec3(.413,.157,.082),variation*.45+grain*.55);
     cladding=mix(cladding,mix(masonry,vec3(.48,.365,.29),mortar*.51),brick);
+    cladding=mix(cladding,vec3(.77,.76,.69),endWall);
+    cladding=mix(cladding,bayTone,bayPanel.z);
     vec2 tiles=abs(fract(facadeUV*vec2(.79,1.62))-.5);
     float lines=smoothstep(.484,.5,max(tiles.x,tiles.y))*(1.-smoothstep(.022,.19,fwidth(facadeUV.y)));
     float age=texture2D(stoneMap,facadeUV*.031).r;
@@ -475,12 +836,15 @@
     vec3 glass=vec3(.014,.026,.048)*(.52+room*.71)+.021*shade+vec3(.032,.04,.046)*blind;
     glass*=mix(1.,.76*surround,curtain);
     glass=mix(glass,vec3(.036,.098,.117),booth*.86);
+    glass+=vec3(.009,.035,.049)*(stair+bayPanel.z);
+    glass+=vec3(.008,.038,.032)*housing;
     glass+=vec3(.008,.019,.033)*curtain*surround*(1.-abs(uv.y));
     vec3 metalTone=mix(vec3(.046,.055,.060),vec3(.136,.161,.19),curtain);
     diffuseColor.rgb=mix(stone,metalTone,opening);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
     float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
-    vec3 light=reflected*(.32+paneShade*.113+fresnel*.37)*day+indoors*on;
+    vec3 light=reflected*(.32+paneShade*.113+fresnel*.37+bayPanel.w)*day+indoors*on;
+    light=mix(light,reflected*.53*day+vec3(.22,.202,.143)*(.7-.63*day),stair);
     light*=mix(1.,.85+.15*surround,curtain);
     light+=vec3(.037,.078,.097)*booth*day;
     light+=vec3(.022,.037,.051)*curtain*day*surround;
@@ -492,11 +856,17 @@
     const roof=roofs.test(name);
     if (!roof && !walls.test(name)) return false;
     const curtain=/mainlibrary|admin/.test(name);
-    const brick=/salmon|ochre|grad|dorm/.test(name);
+    const brick=/salmon|ochre|dorm/.test(name);
+    const profile=schools[name.split(' · ')[1]];
+    const stair=/公寓实景 · core/.test(name);
+    const housing=/公寓实景|grad/.test(name);
     mat.customProgramCacheKey=()=>roof?'roofTiles':'bayWindows';
     mat.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{day:sky.day,dusk:sky.dusk,dayMap:sky.clearSky,eveMap:sky.eveningSky,
         ribbon:{value:Number(/wenli|yifu$|gatehouse/.test(name))},booth:{value:Number(/gatehouse/.test(name))},
+        housing:{value:Number(housing)},stair:{value:Number(stair)},
+        bayPanel:{value:profile?[profile.glass/2,profile.height/2,1,/lab$/.test(name) ? .3:.081]:[0,0,0,0]},
+        bayTone:{value:profile ? [16,8,0].map(shift=>((profile.tint>>shift)&255)**2/65025):[0,0,0]},
         stoneMap:{value:textures.stone},curtain:{value:Number(curtain)},brick:{value:Number(brick)}});
       shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell;')+'\n'+
         shader.vertexShader.replace('#include <project_vertex>',
@@ -504,7 +874,9 @@
       shader.fragmentShader=`
         varying vec3 site;
         uniform sampler2D stoneMap;
-        uniform float day,dusk,curtain,brick,ribbon,booth;
+        uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing;
+        uniform vec4 bayPanel;
+        uniform vec3 bayTone;
         uniform sampler2D dayMap,eveMap;
         float roomHash(vec2 p) {
           vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
