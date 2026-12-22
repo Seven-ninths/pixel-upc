@@ -126,10 +126,18 @@
           float border=min(oval,length(max(court,0.))+min(max(court.x,court.y),0.)-1.1);
           tiles=mix(tiles,limestone*.63,1.-smoothstep(.33,.46,border));
           tiles=mix(tiles,lawnColor*(.76+.24*smoothstep(0.,1.,-border)),1.-smoothstep(-.06,.06,border));
-          float field=1.-smoothstep(7.,7.2,abs(uv.x-1.7));
-          field*=smoothstep(32.,33.,uv.y)*(1.-smoothstep(308.,309.,uv.y));
+          // Rounded ends from OSM 924354545 and 924354544. The forecourt
+          // of the sculpture and the east-west crossing stay paved.
+          vec2 southStrip=vec2(uv.x-mix(3.3,2.45,smoothstep(56.,138.,uv.y)),
+            uv.y-clamp(uv.y,56.3,136.35));
+          vec2 northStrip=vec2(uv.x-mix(1.,.62,smoothstep(235.,323.,uv.y)),
+            uv.y-clamp(uv.y,235.25,322.36));
+          float verge=min(length(southStrip)-8.23,length(northStrip)-8.11);
+          float field=1.-smoothstep(-.05,.05,verge);
+          float kerb=1.-smoothstep(.17,.26,abs(verge-.13));
           float axis=(1.-smoothstep(47.,51.,abs(uv.x-1.7)))*smoothstep(3.,7.,uv.y)*(1.-smoothstep(392.,401.,uv.y));
           vec3 avenue=mix(land,lawnColor,field);
+          avenue=mix(avenue,limestone*.85,kerb);
           float walkX=abs(uv.x>0. ? uv.x-22.1 : uv.x+17.56);
           float footpath=(1.-smoothstep(1.04,1.11,walkX))*smoothstep(31.,32.,uv.y)*(1.-smoothstep(316.,317.,uv.y));
           avenue=mix(avenue,limestone,footpath);

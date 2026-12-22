@@ -9,7 +9,9 @@
   ];
   const dorm = '19号学生公寓';
   const libraries = ['图书馆总馆', '图书馆东馆'];
-  const dining = ['唐岛湾餐厅', '荟萃苑餐厅', '玉兰苑餐厅', '学苑餐厅'];
+  const shops = new Map((window.PixelCampusView?.shops || []).filter(s=>s.shop.kind!=='parcel').map(s=>[s.name,s.shop]));
+  const dining = ['唐岛湾餐厅', '荟萃苑餐厅', '玉兰苑餐厅', '学苑餐厅',
+    ...[...shops].filter(([,shop])=>shop.kind==='meal').map(([name])=>name)];
   const statuses = { upcoming: '未开始', available: '可进入', active: '进行中', completed: '已完成', missed: '缺席' };
   const attendanceLabels = { 'on-time': '准时到课', late: '迟到', absent: '缺席' };
   const homeworkLabels = { upcoming: '尚未开放', available: '待完成', overdue: '可补交', completed: '已完成', late: '补交完成', missed: '未交' };
@@ -154,7 +156,7 @@
     const weekdayOf = day => day % calendar.daysPerWeek;
     const formatDay = day => formatWeek(weekOf(day)) + ' · ' + weekdays[weekdayOf(day)];
     const lastCalendarDay = calendar.examWeek * calendar.daysPerWeek - 1;
-    const namedLocations = new Set([...courses.map(course => course.landmark), dorm, ...libraries, ...dining]);
+    const namedLocations = new Set([...courses.map(course => course.landmark), dorm, ...libraries, ...dining, ...shops.keys()]);
     const warning = byId('save-warning');
     function onSaveStatus(error) {
       warning.hidden = !error;
@@ -649,11 +651,17 @@
       values.append(list);
       content.append(values);
       const essentials = card('校园生活');
-      const nearDining = dining.find(isNear);
+      const nearShop = [...shops.keys()].find(isNear);
+      const kind = shops.get(nearShop)?.kind;
+      const nearDining = nearShop ? kind === 'meal' : dining.some(isNear);
+      const nearMarket = kind === 'market';
+      const supplies = [...shops.keys()].find(name => shops.get(name).kind === 'market') || dining[0];
       essentials.append(group(
         button(nearDining ? '吃一顿饭 · ¥' + store.foods.meal.price : '前往餐厅', () => nearDining ? stamp(student.eat('meal')) : goTo(dining[0])),
-        button(nearDining ? '买份零食 · ¥' + store.foods.snack.price : '去买零食', () => nearDining ? stamp(student.eat('snack')) : goTo(dining[0])),
-        button(nearDining ? '买日用品 · ¥' + store.supplies.price : '前往校园补给点', () => nearDining ? stamp(student.buySupplies()) : goTo(dining[0])),
+        button(nearDining || nearShop ? (kind === 'drink' ? '买杯饮品 · ¥' : '买份零食 · ¥') + store.foods.snack.price : '去买零食',
+          () => nearDining || nearShop ? stamp(student.eat('snack')) : goTo(dining[0])),
+        button(nearMarket ? '买日用品 · ¥' + store.supplies.price : '前往校园补给点',
+          () => nearMarket ? stamp(student.buySupplies()) : goTo(supplies)),
         button(isNear(dorm) ? '睡到明天' : '回学生公寓', () => isNear(dorm) ? sleep() : goTo(dorm)),
         button(isBike ? '下车步行' : '骑自行车', () => {
           isBike = !isBike;
@@ -913,6 +921,17 @@
         }
         building.append(group(...courses.filter(course => student.state.enrollment.includes(course.id))
           .map(course => button('自习 · ' + course.title, () => stamp(student.study(course.id))))));
+        content.append(building);
+      } else if (shops.has(place)) {
+        const {kind,address}=shops.get(place);
+        const building=card(place, address+'。价格与消费计入游戏内的生活费。');
+        const actions=[];
+        if(kind==='meal') actions.push(button('点一份套餐 · ¥'+store.foods.meal.price,
+          ()=>stamp(student.eat('meal')),{primary:true}));
+        actions.push(button((kind==='drink'?'买杯饮品':'买份零食')+' · ¥'+store.foods.snack.price,
+          ()=>stamp(student.eat('snack'))));
+        if(kind==='market') actions.push(button('买日用品 · ¥'+store.supplies.price,()=>stamp(student.buySupplies())));
+        building.append(group(...actions));
         content.append(building);
       } else if (dining.includes(place)) {
         const meal = () => stamp(student.eat('meal'));

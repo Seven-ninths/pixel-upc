@@ -155,6 +155,7 @@
     });
     const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
     window.PixelElevations.dress(T,scene,root,world,skyColors);
+    const frontages=window.PixelFrontages.build(T,scene,world,root);
     const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.
@@ -266,6 +267,7 @@
         const dusk = clamp(1.4-Math.abs(altitude)*3.35,0,1);
         const overcast = weather === 'rain' || weather === 'fog' || weather === 'snow';
         skyColors.day.value = day;
+        frontages.setDaylight(day);
         skyColors.dusk.value = dusk;
         skyColors.sunDir.value.set(Math.cos(angle),Math.max(.075,altitude),.47).normalize();
         skyColors.cloudCover.value=overcast ? .85 : 0;
@@ -378,6 +380,7 @@
     window.PixelGrounds.alignClock(T,root,world);
     window.PixelElevations.calibrate(root);
     window.PixelElevations.academic(T,root,world);
+    window.PixelFrontages.refit(T,root,world);
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
     const camera = new T.PerspectiveCamera(57, 1, .075, 1950);
@@ -416,7 +419,7 @@
     const actorState = new Map();
     const gateStone = geo.toMap(235.5,435);
     const pins = destinations.map(landmark => ({
-      name:landmark.name,pos:geo.to3D(landmark.name==='南门' ? gateStone : landmark.entrance || landmark),
+      name:landmark.name,shop:!!landmark.shop,pos:geo.to3D(landmark.name==='南门' ? gateStone : landmark.entrance || landmark),
     }));
     let selectedQuality = 'auto', preset = 'medium', ratio = 1, frameCount = 0, frameTime = 0;
     let bearing = 0, pitch = .153, distance = 6.2, actual = distance;
@@ -683,7 +686,8 @@
           const d = pos.distanceTo(item.pos);
           if (d<8 || d>255) continue;
           const target = item.name===travel?.target.name;
-          const level = /广场|南门|求索园|创造太阳/.test(item.name) ? 5 : 17;
+          if (item.shop && !target && d>65) continue;
+          const level = item.shop ? 4.65 : /广场|南门|求索园|创造太阳/.test(item.name) ? 5 : 17;
           if (item.pos.distanceTo(pos)>42 && geo.cameraDistance(pivot,item.pos.clone().add(new T.Vector3(0,level,0)).sub(pivot).normalize(),22)<20) continue;
           label(item.name+'  '+Math.round(d)+' m',project(item.pos.x,item.pos.y+level,item.pos.z),target?'target-label':'place-label');
         }

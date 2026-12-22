@@ -75,7 +75,14 @@
     const label = world.labels.find(item => item.name === name);
     return label ? [{ ...label, area }] : [];
   });
-  for (const destination of mapDestinations) landmarkSelect.add(new Option(destination.name, destination.name));
+  const shopGroup = document.createElement('optgroup');
+  shopGroup.label = '校园店铺与服务';
+  for (const destination of mapDestinations) {
+    const option = new Option(destination.name, destination.name);
+    if (destination.shop) shopGroup.append(option);
+    else landmarkSelect.add(option);
+  }
+  landmarkSelect.append(shopGroup);
 
   const { collisionAt, inCampus, obstacles, enclosing, closestEdge } = window.PixelCollision.create(world, radius);
 
@@ -96,6 +103,7 @@
     approach: roadNavigator().landing(landmark),
   });
   const landmarkTargets = landmarks.map(makeLandmarkTarget);
+  const shopTargets=world.shops.map(makeLandmarkTarget);
   const studentTargets = new Map();
   const seasonNames = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
   const modalOpen = () => loading || settings.open || mapDialog.open || chatDialog.open || photoDialog.open || helpDialog.open || studentUi?.open;
@@ -192,7 +200,7 @@
     }
     const nearestLandmark = findLandmark(player);
     const venue = findTarget(player, studentTargets.values());
-    const name = venue?.name || nearestLandmark?.name || closest?.name || '唐岛湾校区';
+    const name = (nearestLandmark?.shop && nearestLandmark.name) || venue?.name || nearestLandmark?.name || closest?.name || '唐岛湾校区';
     if (name !== locationName.textContent) locationName.textContent = name;
     if (openedLandmark) {
       byId('landmark-student-action').hidden = !studentUi?.availableAt(openedLandmark.name) || !studentIsNear(openedLandmark.name);
@@ -203,6 +211,8 @@
   }
 
   function proximity(point, { landmark, footprints, approach }) {
+    if (landmark.shop) return approach ?
+      Math.hypot(point.x-approach.x,point.y-approach.y)/(4.15*world.geo.unitsPerMeter) : Infinity;
     let score = approach ? Math.hypot(point.x - approach.x, point.y - approach.y) / 8 : Infinity;
     if (footprints.length) {
       for (const shape of footprints) {
@@ -229,7 +239,9 @@
   }
 
   function findLandmark(point) {
-    if (arrival && Math.hypot(point.x - arrival.x, point.y - arrival.y) < 12) return arrival.landmark;
+    const shop=findTarget(point,shopTargets);
+    if (shop) return shop;
+    if (arrival && !arrival.landmark.shop && Math.hypot(point.x - arrival.x, point.y - arrival.y) < 12) return arrival.landmark;
     if (arrival && point === player) arrival = null;
     return findTarget(point, landmarkTargets);
   }
@@ -615,7 +627,7 @@
     walkStart.disabled = !name;
     mapTeleport.disabled = !name;
     const destination = selectedDestination();
-    byId('map-route-message').textContent = destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
+    byId('map-route-message').textContent = destination?.shop ? destination.shop.address+' · 浅色方框为店门外落点。' : destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
     redrawMap();
   }
 
@@ -759,7 +771,7 @@
     const gate = landmarks.find(landmark => landmark.name === '南门');
     const gateCheck = activities.progress.find(item => item.id === 'gate');
     const atGate = gate && gateCheck && !gateCheck.done && Math.hypot(gate.x - player.x, gate.y - player.y) < 25;
-    const venue = studentUi?.active ? location : null;
+    const venue = studentUi?.active ? (sign?.shop ? (studentTargets.has(sign.name) ? sign : null) : location) : null;
     return { student, cat, sign, gate: atGate, venue };
   }
 

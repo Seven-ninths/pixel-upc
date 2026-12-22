@@ -328,7 +328,7 @@
     };
   }
 
-  function planting(T,world) {
+  function planting(T,world,existing=[]) {
     let seed=247;
     const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const plants=[];
@@ -390,6 +390,46 @@
         add(u,v,.56+.32*rand());
       }
     }
+    // OSM 924354537, the park between Wenli and South Teaching. The
+    // path junctions come from the same projection as the walking graph.
+    // Keep the diagonal paths open, including the north-east spur.
+    const paths=[[18,171,109,171],[109,171,179,173],[93,170,38,122],
+      [102,170,102,227],[109,171,179,230],[145,201,179,203]];
+    function clearance(x,y,[a,b,c,d]) {
+      const dx=c-a,dy=d-b;
+      const t=Math.min(1,Math.max(0,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy)));
+      return Math.hypot(x-a-t*dx,y-b-t*dy);
+    }
+    const occupied=existing.filter(p=>p.length>1).map(({x,z})=>[x,z]);
+    function grove(u,v,size,kind) {
+      const p=point(T,world,u,0,v);
+      if(occupied.some(([x,z])=>(x-p.x)**2+(z-p.z)**2<16)) return;
+      occupied.push([p.x,p.z]);
+      add(u,v,size,kind);
+    }
+    for(let u=31;u<168;u+=7.7) for(let v=135;v<221;v+=7.1) {
+      const x=u+rand()*4.6-2.3,y=v+rand()*4.4-2.2;
+      if(paths.some(path=>clearance(x,y,path)<3.85)) continue;
+      // Leave several clearings in the lawn, with taller trees at its edges.
+      const edge=x<44 || x>155 || y<146 || y>208;
+      if(!edge && (Math.sin(x*.12)+Math.cos(y*.189)<.32 || rand()<.26)) continue;
+      grove(x,y,(edge?3.01:2.42)+rand()*1.37,edge || rand()<.83?'alley':'blossom');
+    }
+    // Gardens on the east pavement, then the named streets' two wooded
+    // medians. Keep the busier junctions clear of canopies.
+    for(const [x,a,b] of [[26,46,82],[27,89,119],[-25,40,84],[-27,101,153]]) {
+      for(let y=a+2;y<b;y+=6.55) grove(x+rand(),y,3.14+rand()*.96,'alley');
+    }
+    for(const [a,b,left,right] of [[57,138,-4.9,11.1],[235,324,-7,9]]) {
+      for(let y=a;y<=b;y+=6.85) {
+        for(const x of [left+1.9,right-2]) grove(x+rand()*.46,y,2.98+rand()*1.1,'alley');
+      }
+    }
+    // A pair of fan-shaped flower beds on each side of the sculpture.
+    for(const sign of [-1,1]) for(let i=0;i<16;i++) {
+      const a=.5+i*.036;
+      add(1.3+sign*7.17*Math.sin(a),189.94-7.62*Math.cos(a),.59+rand()*.06,'flowers');
+    }
     return plants;
   }
   // Shots use the same datum as the tower. A fixed orbit centre lets users
@@ -419,6 +459,10 @@
       ['特种实验楼',[-137,75,58],[-207,26,149],48],
       ['基础实验楼',[161,82,803],[45,16,689],42],
       ['一至三号公寓',[-48,33,350],[-107,11,450],42],
+      ['玉兰苑沿街',[-248,6.3,646],[-234.5,3.1,665],44],
+      ['逸夫会议中心',[-21,27,40],[-87,12,99],51],
+      ['文理楼',[12,21,25],[55,10,40],48],
+      ['南门中轴',[.8,20,102],[1,10.7,183],39],
       ['南门双翼',[2.1,1.85,-45],[0,10.6,3],49,1370],
       ['海侧看主楼',[1,56,-226],[0,35,327],40,1560],
       ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],

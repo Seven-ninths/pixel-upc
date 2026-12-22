@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..');
 global.window={};
-for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d'])
+for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d','frontages3d'])
   require(path.join(repo,lib+'.js'));
 const T=window.PixelEngine.THREE,world=window.PixelCampusView;
 // Load actual geometry without decoding embedded GLTF images in Node.
@@ -34,6 +34,7 @@ for (const n of gltf.nodes){
 window.PixelGrounds.alignClock(T,root,world);
 window.PixelElevations.calibrate(root);
 window.PixelElevations.academic(T,root,world);
+window.PixelFrontages.refit(T,root,world);
 const geo=window.PixelWorld3D.create(T,root,world);
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
@@ -64,7 +65,7 @@ test('地图经纬度落在真实 GLB 屋顶顶点，校准钟塔后四角贴合
   });
 });
 
-test('从出生点沿 74 条道路导航，每 30 厘米检查三维、二维碰撞和传送落点',()=>{
+test('从出生点沿 83 条道路导航，每 30 厘米检查三维、二维碰撞和传送落点',()=>{
   let count=0;
   for(const dest of world.labels) {
     const line=geo.correctRoute(nav.route(world.spawn,dest));
@@ -84,7 +85,7 @@ test('从出生点沿 74 条道路导航，每 30 厘米检查三维、二维碰
       }
     }
   }
-  assert.equal(count,74);
+  assert.equal(count,83);
 });
 
 test('校外建筑保留地图编号和已知层数，场地与外部道路分层',()=>{
@@ -172,7 +173,7 @@ test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
 
 test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
   const shots=window.PixelAvenue.viewpoints(T,world);
-  assert.equal(shots.length,30);
+  assert.equal(shots.length,34);
   const {shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
   for(const {name,focus,bearing,pitch,distance} of shots.slice(12,-2)) {
     const a=bearing-world.northAngle;
@@ -294,4 +295,52 @@ test('一至三号楼之间只保留沿街连廊和屋面',()=>{
     assert.ok(Math.abs(new T.Box3().setFromObject(g,true).max.y-3.4)<.001);
     assert.deepEqual(g.children.map(m=>m.material.name),['stone','学生公寓实景 · base','航拍屋顶 · way-'+id]);
   }
+});
+
+test('逸夫楼两级屋面、钟塔、采光院和外阶与碰撞表一致',()=>{
+  const group=byWay(924350814),original=group.children.length;
+  window.PixelFrontages.refit(T,root,world);
+  assert.equal(group.children.length,original);
+  const p=(x,n,y=0)=>window.PixelAvenue.point(T,world,x,y,n);
+  const roof=(x,n)=>new T.Raycaster(p(x,n,60),new T.Vector3(0,-1,0)).intersectObject(group,true)[0]?.point.y;
+  assert.equal(roof(-146,71),undefined);
+  assert.equal(roof(-144,85),19);
+  assert.equal(roof(-50,128),9.5);
+  const tower=root.children.find(g=>g.name==='逸夫楼钟塔');
+  assert.ok(Math.abs(new T.Box3().setFromObject(tower,true).max.y-40.3)<.002);
+  let y=0;
+  for(let i=0;i<31;i++){
+    const step=p(-85.45-i*.42,70);
+    y=geo.height(step.x,step.z,y);
+    assert.ok(Math.abs(y-.141*(i+1))<.001);
+    assert.equal(geo.blocked(step.x,step.z,y),false);
+    const t=geo.toMap(step.x,step.z);
+    assert.ok(!collisionAt(t.x,t.y));
+  }
+});
+
+test('九个店铺落点贴合对应墙面，相邻招牌留出间隙',()=>{
+  assert.equal(world.shops.length,9);
+  const ids=new Set();
+  for(const shop of world.shops){
+    const {id,east,north,u,v,width}=shop.shop;
+    assert.ok(!ids.has(id));
+    ids.add(id);
+    const point=window.PixelAvenue.point(T,world,east,1.3,north);
+    const dest=geo.to3D(nav.landing(shop));
+    assert.ok(dest.distanceTo(geo.to3D(shop.entrance))<.001,shop.name);
+    dest.y=point.y;
+    assert.ok(Math.abs(dest.distanceTo(point)-2.65)<.001);
+    const ray=new T.Raycaster(dest,point.clone().sub(dest).normalize(),0,2.79);
+    assert.ok(ray.intersectObject(root,true).some(hit=>Math.abs(hit.distance-2.65)<.19),shop.name);
+    for(const other of world.shops){
+      if(other===shop || other.shop.u!==u || other.shop.v!==v)continue;
+      const d=Math.hypot(other.shop.east-east,other.shop.north-north);
+      assert.ok(d>(width+other.shop.width)/2+.04,shop.name+' '+other.name);
+    }
+  }
+  const kfc=world.shops.find(t=>t.shop.id===8579025243);
+  const marker=geo.fromLonLat(120.1670222,35.9423991);
+  assert.ok(geo.to3D(kfc).distanceTo(marker)<.01);
+  assert.ok(kfc.shop.v<-.99 && kfc.shop.north>654 && kfc.shop.north<684);
 });

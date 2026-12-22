@@ -19,7 +19,10 @@
         d.fromBufferAttribute(p,i).sub(src[0]);
         const u=d.dot(x)/x.lengthSq(),v=d.dot(y)/y.lengthSq();
         a.lerpVectors(sw,se,u).lerp(b.lerpVectors(nw,ne,u),v);
-        p.setXYZ(i,a.x,p.getY(i),a.z);
+        // The university specifies 40.3 m including the crown. Keep
+        // the four dials square in projection and lower their datum together.
+        const h=p.getY(i);
+        p.setXYZ(i,a.x,h>=35 ? h-.72:h*(34.58/35.3),a.z);
       }
       p.needsUpdate=true;
       g.computeVertexNormals();
