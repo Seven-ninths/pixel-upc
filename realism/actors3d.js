@@ -1,0 +1,584 @@
+(() => {
+  'use strict';
+
+  // One batch per primitive, shared by all actors. Feet are on y=0, forward is +Z.
+  const TAU = Math.PI * 2;
+  const sides = [-1, 1];
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const skinTones = [0xf1c4a1, 0xe7ad7e, 0xc5815d, 0xf4c6a9, 0xd89a70];
+  const hairTones = [0x29202b, 0x332834, 0x502e23, 0x263243, 0x472d30, 0x201e25];
+  const pantsTones = [0x2d415d, 0x394e68, 0x454453, 0x384554, 0x78675c];
+  const bagTones = [0x2b4357, 0xd19b55, 0x4b695d, 0x885166, 0x535778, 0x723f37];
+  const ink = 0x202839, cream = 0xfff5df, gold = 0xffc445;
+
+  // Travel is accelerated for campus-scale distances. Share a bounded visual
+  // cadence with the audio layer, in full strides or pedal rotations per second.
+  function playerCadence(speed, cycling) {
+    if (cycling) return Math.min(1.55, speed * 0.095);
+    if (speed <= 5) return Math.min(speed / 1.16, 1.25 * Math.sqrt(speed / 5));
+    return Math.min(1.65, 1.25 + (speed - 5) * 0.1);
+  }
+
+  function seedFor(id) {
+    const text = String(id);
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return hash >>> 0;
+  }
+
+  function create(T, scene) {
+    const root = new T.Group();
+    root.name = '校园生活 · 同学、猫与车辆';
+    scene.add(root);
+    const poses = new Map(), colors = new Map(), batches = [];
+    const matte = new T.MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 });
+    const bright = new T.MeshBasicMaterial();
+    const faceClock={value:0};
+    const portraits=window.PixelPortrait;
+    const skinMat=portraits.skinMaterial(T,faceClock);
+    const weave=portraits.textile(T);
+    const cloth=portraits.clothing(T,root,weave);
+    const hairMat=new T.MeshStandardMaterial({roughness:.64,vertexColors:true});
+    const tint = new T.Color();
+    const shadowPixels = new Uint8Array(32 * 32 * 4);
+    for (let i = 0; i < 32 * 32; i++) {
+      const r2 = ((i % 32 - 15.5) ** 2 + ((i >> 5) - 15.5) ** 2) / 248;
+      shadowPixels.set([255, 255, 255, Math.round(225 * clamp(1 - r2) ** 1.5)], 4 * i);
+    }
+    const shadowMap = new T.DataTexture(shadowPixels, 32, 32);
+    shadowMap.magFilter = T.LinearFilter;
+    shadowMap.minFilter = T.LinearFilter;
+    shadowMap.needsUpdate = true;
+    const shadowMat = new T.MeshBasicMaterial({
+      transparent: true, opacity: 0.54, depthWrite: false, map: shadowMap,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    });
+
+    // Bevel the silhouettes without loading an external character or texture.
+    function blockGeometry(cabin = false) {
+      const base = new T.BoxGeometry(1, 1, 1, 3, 3, 3);
+      const p = base.attributes.position;
+      const edge = v => Math.sign(v) * (Math.abs(v) > 0.4 ? 0.5 : 0.37);
+      for (let i = 0; i < p.count; i++) {
+        const x = edge(p.getX(i)), y = edge(p.getY(i)), z = edge(p.getZ(i));
+        const factor = Math.sqrt((Math.abs(x) === 0.5) + (Math.abs(y) === 0.5) + (Math.abs(z) === 0.5));
+        const cut = v => Math.abs(v) < 0.5 ? v : Math.sign(v) * (0.37 + 0.13 / factor);
+        const top = cabin ? cut(y) + 0.5 : 0;
+        p.setXYZ(i, cut(x) * (1 - 0.14 * top), cut(y), cut(z) * (1 - 0.36 * top) - top * 0.04);
+      }
+      const flat = base.toNonIndexed();
+      base.dispose();
+      flat.computeVertexNormals();
+      return flat;
+    }
+
+    function resize(batch, size) {
+      const old = batch.mesh;
+      const mesh = new T.InstancedMesh(batch.geometry, batch.material, size);
+      mesh.name = batch.name;
+      mesh.castShadow = mesh.receiveShadow = batch.material.isMeshStandardMaterial===true;
+      mesh.frustumCulled = false; // The caller culls actors before submitting them.
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.setColorAt(0, tint);
+      mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+      mesh.count = 0;
+      if (old) {
+        mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+        mesh.instanceColor.array.set(old.instanceColor.array);
+        mesh.count = old.count;
+        root.remove(old);
+        old.dispose();
+      }
+      root.add(mesh);
+      batch.mesh = mesh;
+    }
+
+    function batch(name, geometry, capacity, material = matte) {
+      const result = { name, geometry, material };
+      resize(result, capacity);
+      batches.push(result);
+      return result;
+    }
+    const block = batch('轮廓', blockGeometry(), 512);
+    const box = batch('衣饰与细节', new T.BoxGeometry(), 512);
+    const wheel = batch('车轮', new T.CylinderGeometry(0.5, 0.5, 1, 12), 192);
+    const cabin = batch('车窗', blockGeometry(true), 48);
+    const tire = batch('自行车胎', new T.TorusGeometry(0.294, 0.027, 6, 28), 2);
+    const ear = batch('猫耳', new T.ConeGeometry(0.5, 1, 4, 1, false, Math.PI / 4), 24);
+    const contacts = batch('接触阴影', new T.PlaneGeometry(), 96, shadowMat);
+    const ring = batch('附近互动', new T.RingGeometry(0.46, 0.5, 48), 4, bright);
+    const lamp = batch('反光片', new T.BoxGeometry(), 192, bright);
+
+    const euler = new T.Euler(), rotation = new T.Quaternion(), scale = new T.Vector3();
+    const point = new T.Vector3(), temp = new T.Matrix4(), bones = [];
+    let cursor, detailed, close;
+    function transform(out, parent, x, y, z, rx, ry, rz, w, h, d) {
+      rotation.setFromEuler(euler.set(rx, ry, rz, 'YXZ'));
+      out.compose(point.set(x, y, z), rotation, scale.set(w, h, d));
+      return parent ? out.premultiply(parent) : out;
+    }
+    function bone(parent, x, y, z, rx = 0, ry = 0, rz = 0, size = 1) {
+      const matrix = bones[cursor++] ?? (bones[cursor - 1] = new T.Matrix4());
+      return transform(matrix, parent, x, y, z, rx, ry, rz, size, size, size);
+    }
+    function shape(batch, parent, color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, shade = 1) {
+      if (batch === block && !detailed) batch = box;
+      const size = batch.mesh.instanceMatrix.count;
+      if (batch.mesh.count >= size) resize(batch, size * 2);
+      const mesh = batch.mesh, index = mesh.count++;
+      if (!colors.has(color)) colors.set(color, new T.Color(color));
+      mesh.setColorAt(index, tint.copy(colors.get(color)).multiplyScalar(shade));
+      mesh.setMatrixAt(index, transform(temp, parent, x, y, z, rx, ry, rz, w, h, d));
+    }
+    function bar(parent, color, x, y, z, endY, endZ, width, depth = width, type = block) {
+      const dy = endY - y, dz = endZ - z;
+      shape(type, parent, color, x, y + dy / 2, z + dz / 2, width, Math.hypot(dy, dz) + 0.009, depth, Math.atan2(dz, dy));
+    }
+    function shadow(parent, width, depth, offset = 0) {
+      shape(contacts, parent, 0x17263a, 0, 0.026, offset, width, depth, 1, -Math.PI / 2);
+    }
+
+    function bicycle(base, pose) {
+      const paint = 0xf3ab3b, metal = 0xb6cfce;
+      for (const end of sides) {
+        const axle = bone(base, 0, 0.321, end * 0.53, pose.roll);
+        shape(tire, axle, ink, 0, 0, 0, 1, 1, 1, 0, Math.PI / 2);
+        for (let i = 0; i < 6; i++) shape(box, axle, metal, 0, 0, 0, 0.012, 0.56, 0.009, i * Math.PI / 6);
+        shape(wheel, axle, ink, 0, 0, 0, 0.08, 0.13, 0.08, 0, 0, Math.PI / 2);
+      }
+      bar(base, paint, 0, 0.32, -0.53, 0.31, 0, 0.046);
+      bar(base, paint, 0, 0.32, -0.53, 0.72, -0.13, 0.04);
+      bar(base, paint, 0, 0.31, 0, 0.79, -0.15, 0.053);
+      bar(base, paint, 0, 0.31, 0, 0.69, 0.43, 0.068);
+      bar(base, paint, 0, 0.69, 0.43, 0.64, -0.12, 0.042);
+      bar(base, metal, 0, 0.32, 0.53, 1.04, 0.395, 0.048);
+      shape(block, base, ink, 0, 0.794, -0.145, 0.18, 0.06, 0.245);
+      shape(block, base, metal, 0, 1.04, 0.395, 0.575, 0.035, 0.035);
+      shape(lamp, base, cream, 0, 0.85, 0.448, 0.076, 0.052, 0.053);
+      shape(lamp, base, 0xff6641, 0, 0.721, -0.205, 0.074, 0.054, 0.04);
+      for (const side of sides) {
+        shape(block, base, ink, side * 0.242, 1.04, 0.395, 0.116, 0.052, 0.054);
+        const y = 0.31 + side * 0.128 * Math.sin(pose.phase);
+        const z = side * 0.128 * Math.cos(pose.phase);
+        bar(base, ink, side * 0.067, 0.31, 0, y, z, 0.027);
+        shape(box, base, ink, side * 0.124, y, z, 0.133, 0.03, 0.083);
+      }
+    }
+
+    // Reusable cross sections, in local metres after scaling. Cloth narrows
+    // towards a cuff, whereas the face narrows towards the chin.
+    function profile(name, rows, count=12, power=1, fabric=false) {
+      const verts=[],indices=[],shades=[];
+      const curve=v=>Math.sign(v)*Math.pow(Math.abs(v),power);
+      rows.forEach(([y,width,depth,forward=0],r)=>{
+        for (let j=0;j<count;j++) {
+          const a=TAU*j/count;
+          const fold=fabric ? Math.sin(7*a+y*8)+.55*Math.sin(12*a-y*5) : 0;
+          const drape=.011*fold*(.32+Math.abs(y));
+          const light=(.909+.078*fold)*(1-.28*Math.abs(Math.sin(a))**5)
+            *(1-.22*Math.max(0,(-y-.36)*8))*(1-.18*Math.max(0,(y-.32)*5));
+          if (fabric) shades.push(light,light,light);
+          verts.push(.5*width*curve(Math.sin(a))*(1+drape),y+drape,.5*depth*curve(Math.cos(a))*(1+drape)+forward);
+          if (r===0) continue;
+          const i=(r-1)*count+j, k=(r-1)*count+(j+1)%count;
+          indices.push(i,k,i+count,k,k+count,i+count);
+        }
+      });
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+      g.setIndex(indices);
+      g.computeVertexNormals();
+      if(fabric) g.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+      return batch(name,g,64,fabric ? weave : matte);
+    }
+    const oval=batch('人体轮廓',new T.SphereGeometry(.5,12,9),160);
+    const far=batch('远景行人',new T.SphereGeometry(.5,7,5),384);
+    const coat=profile('外套',[
+      [-.50,.02,.02],[-.495,.855,.95],[-.446,.858,.96],[-.427,.90,.98],[-.395,.94,1],
+      [-.36,.90,.95],[-.33,.938,.975],[-.26,.895,.932],[-.166,.882,.925],[-.05,.885,.96,.014],
+      [.06,.917,.998,.016],[.21,.961,1,.012],[.3,1,.968],[.37,.991,.89],[.422,.887,.77],
+      [.463,.707,.64],[.50,.4,.58],[.51,.01,.01]
+    ],32,.84,true);
+    const hood=profile('连帽衫帽兜',[
+      [-.49,.18,.22],[-.37,.76,.76],[-.19,.97,.94],[-.1,.968,.95],[.12,1,1],
+      [.29,.922,.97],[.4,.71,.77],[.42,.32,.4],[.4,.02,.04]
+    ],24,.89,true);
+    const tapered=profile('衣袖与裤腿',[
+      [-.50,.05,.05],[-.467,.69,.7],[-.41,.74,.73],[-.38,.82,.81],
+      [-.34,.76,.8],[-.29,.86,.89,.012],[-.25,.82,.86,-.008],[-.10,.92,.92],
+      [.06,.96,.94,.016],[.17,.94,.96],[.22,1,1,-.011],[.39,.97,.96],[.47,.71,.76],[.5,.04,.04]
+    ],10,.84);
+    const skull=profile('下颌与额头',[
+      [-.50,.24,.28,.23],[-.44,.55,.55,.15],[-.31,.76,.76,.095],[-.13,.95,.92,.035],
+      [.06,1,1],[.25,.97,.95,-.01],[.42,.71,.75,-.04],[.5,.03,.03]
+    ],18,.89);
+    const straps=sides.map(side=>batch('背包肩带',portraits.strap(T,side),16,weave));
+    const portrait=batch('面部轮廓',portraits.sculpt(T),12,skinMat);
+    const hairstyle=batch('发丝与鬓角',portraits.hair(T),12,hairMat);
+    const satchel=profile('书包与前袋',[
+      [-.5,.03,.04],[-.486,.78,.76],[-.435,.97,.96],[-.24,1,1],[.18,.96,.92],
+      [.36,.91,.84],[.46,.73,.64],[.5,.32,.45],[.51,.01,.02]
+    ],24,.58,true);
+    const trainer=profile('运动鞋',[
+      [-.5,.01,.02],[-.45,.96,.97],[-.31,1,1],[.05,.96,.95],[.23,.88,.7,-.13],
+      [.48,.69,.49,-.21],[.5,.01,.02,-.2]
+    ],12,.7);
+    const rim=batch('眼镜与提环',new T.TorusGeometry(.5,.049,5,20),12);
+    function round(p,c,x,y,z,w,h,d,rx=0,ry=0,rz=0,shade=1) {
+      shape(detailed?oval:far,p,c,x,y,z,w,h,d,rx,ry,rz,shade);
+    }
+    function section(p,c,x,y,z,endY,endZ,w,d) {
+      const length=Math.hypot(endY-y,endZ-z);
+      shape(detailed?tapered:far,p,c,x,(y+endY)*.5,(z+endZ)*.5,w,length+w*.57,d,
+        Math.atan2(z-endZ,y-endY));
+    }
+    function backpack(anchor, cloth, bob, sway, bottle) {
+      const parent=bone(anchor,0,bob,0,0,0,sway);
+      const webbing=0x222c37, leather=0xa96639;
+      shape(satchel,parent,webbing,0,.275,-.14,.315,.435,.12);
+      shape(satchel,parent,cloth,0,.271,-.201,.30,.428,.159);
+      if (!detailed) return;
+      for (const s of sides) {
+        shape(straps[s===1?1:0],parent,0x394957,0,0,0,1,1,1);
+        shape(block,parent,0x6c767a,s*.131,.261,.139,.054,.021,.013,0,s*.21,s*.173);
+        shape(block,parent,webbing,s*.131,.261,.147,.036,.009,.007,0,s*.21,s*.173);
+        round(parent,webbing,s*.135,.196,-.2,.047,.149,.139,-.1);
+        shape(block,parent,leather,s*.115,.252,-.277,.012,.056,.012,0,0,s*.11);
+      }
+      if (bottle) {
+        // A bottle sits inside the elastic side pocket, below the shoulder.
+        shape(wheel,parent,0x688797,.16,.257,-.214,.073,.187,.073,-.07);
+        shape(wheel,parent,0xd3d8d7,.16,.35,-.22,.071,.014,.071,-.07);
+        shape(wheel,parent,webbing,.16,.368,-.221,.057,.024,.057,-.07);
+        shape(satchel,parent,webbing,.15,.185,-.205,.105,.156,.133);
+        shape(wheel,parent,cloth,.16,.252,-.21,.097,.014,.116);
+      }
+      shape(rim,parent,webbing,0,.473,-.154,.103,.1,.109);
+      shape(satchel,parent,webbing,0,.168,-.267,.262,.167,.063);
+      shape(satchel,parent,cloth,0,.162,-.28,.256,.15,.07,0,0,0,.79);
+      shape(block,parent,webbing,0,.206,-.312,.21,.008,.009);
+      shape(block,parent,leather,-.074,.19,-.32,.013,.033,.012,0,0,-.15);
+      // Flap binding, straps and the stitched leather patch.
+      for (const side of sides) {
+        shape(block,parent,webbing,side*.124,.261,-.271,.018,.149,.019,.18,0,side*.072);
+        shape(block,parent,0x667071,side*.125,.251,-.282,.026,.026,.016);
+        for(let i=0;i<6;i++) shape(box,parent,0xd29d6b,(i-2.5)*.01,.352+side*.019,-.28,.006,.002,.002);
+      }
+      shape(block,parent,leather,0,.352,-.272,.067,.049,.009);
+      shape(box,parent,0x57341f,0,.352,-.278,.034,.009,.004);
+      round(parent,cloth,0,.083,-.22,.293,.066,.147,0,0,0,.65);
+    }
+
+    function face(head,skin,hair,style,glasses) {
+      if (close) {
+        shape(portrait,head,skin,0,0,0,1,1,1);
+        round(head,hair,0,.047,-.018,.173,.158,.199);
+        shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
+      } else {
+        shape(detailed?skull:far,head,skin,0,0,0,.164,.224,.198);
+        round(head,hair,0,.061,-.017,.189,.146,.219);
+        round(head,hair,0,.008,-.055,.169,.172,.133);
+      }
+      if (style===1 || style===3) {
+        round(head,hair,0,-.042,-.084,.193,.248,.11,-.12);
+        if (style===3) {
+          round(head,hair,0,.069,-.105,.112,.111,.121);
+          round(head,hair,0,-.093,-.135,.084,.266,.079,.27);
+        }
+      }
+      if (!detailed) return;
+      for (const s of sides) {
+        round(head,skin,s*.077,-.018,-.002,.026,.057,.031,.19,0,.12*s);
+        round(head,skin,s*.087,-.016,.002,.008,.032,.019,.21,0,0,.58);
+        if (!close) round(head,ink,s*.031,-.003,.093,.023,.008,.007);
+        if (glasses) {
+          shape(rim,head,ink,s*.033,-.004,.103,.059,.046,.032,0,s*.18);
+          shape(box,head,ink,s*.074,.002,.05,.003,.004,.103,0,-s*.22);
+        }
+      }
+      if (glasses) shape(box,head,ink,0,-.004,.109,.013,.003,.004);
+    }
+
+    function person(base,a,pose,time) {
+      const entity=a.entity || a, player=a.kind==='player', bike=!!a.cycling;
+      const {seed,phase,weight,sprint}=pose;
+      const skin=entity.skin || (player ? 0xe5b492 : skinTones[seed%skinTones.length]);
+      const hair=entity.hair || (player ? 0x241e20 : hairTones[(seed>>>3)%hairTones.length]);
+      const shirt=entity.color || entity.shirt || 0x50859a;
+      const pants=player ? 0x304059 : pantsTones[(seed>>>6)%pantsTones.length];
+      const bag=player ? 0x854931 : bagTones[(seed>>>11)%bagTones.length];
+      const clock=time+seed%31;
+      const lean=bike? .32:weight*(.07+.19*sprint);
+      const swing=bike?0:weight*Math.cos(phase-.14);
+      const hipY=bike? .906:.909-weight*(.011+.025*Math.cos(phase*2-.26))+.013*weight*sprint;
+      const hipZ=bike?-.149:0;
+      const breath=Math.sin(clock*2.64)*.003*(1-weight);
+      // Shift weight slowly while resting without sliding the planted feet.
+      const rest=bike?0:1-weight;
+      const shift=rest*Math.sin(clock*.87);
+      const transfer=weight*Math.sin(phase-.18);
+      const torso=bone(base,.017*shift+.017*transfer,hipY,hipZ,lean+.018*rest,
+        .126*swing+.045*shift,.034*transfer-.033*shift);
+      shadow(base,bike?1.05:.78,bike?2.36:.77);
+      if (bike) bicycle(base,pose);
+      round(torso,pants,0,.007,0,.347,.199,.243);
+      shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
+      round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
+      if (detailed) {
+        if (player || seed%3===1) {
+          shape(hood,torso,shirt,0,.491,-.083,.30,.165,.212,.37,0,0,.88);
+          shape(hood,torso,shirt,0,.459,-.101,.306,.128,.215,.32,0,0,.66);
+          for (const side of sides) {
+            round(torso,shirt,side*.075,.494,.032,.103,.08,.244,.52,0,-.38*side,.76);
+            shape(wheel,torso,0x3f515c,side*.051,.467,.139,.018,.009,.018,1.57);
+            shape(wheel,torso,0xabafa6,side*.051,.467,.144,.012,.009,.012,1.57);
+            bar(torso,cream,side*.051,.468,.144,.338+side*.021,.15,.005,.006,wheel);
+            shape(wheel,torso,ink,side*.051,.339+side*.021,.15,.007,.021,.007);
+          }
+        }
+        shape(block,torso,0x29424e,0,.243,.137,.012,.46,.009);
+        shape(block,torso,0x95a2a6,0,.263,.144,.004,.395,.005);
+        shape(block,torso,0x859091,0,.435,.148,.011,.038,.008,-.11);
+        shape(block,torso,ink,.083,.306,.14,.049,.018,.008);
+        shape(box,torso,0x9dafab,.083,.308,.145,.035,.004,.003);
+        for(const side of sides) {
+          shape(block,torso,shirt,side*.105,.098,.116,.019,.145,.016,.033,.37*side,-.53*side,.56);
+          shape(block,torso,shirt,side*.105,.098,.121,.012,.139,.014,.033,.37*side,-.53*side,.85);
+        }
+      }
+      if (player || seed%4!==0) {
+        const bob=(bike ? .003 : .011+.007*sprint)*weight*Math.cos(phase*2-.92);
+        backpack(torso,bag,bob,-.043*swing,player || seed%3===0);
+      }
+      const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
+      const head=bone(torso,0,.682+breath,.042,-lean*.88-.009+.041*glance*rest,
+        -.108*swing+glance*rest*.235,-.028*transfer+.031*shift);
+      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1);
+      for (const s of sides) {
+        // Match the stance and swing phases to the same cadence as footsteps.
+        const u=(phase/TAU+(s<0? .5:0))%1;
+        const contact=.56-.16*sprint;
+        const flight=Math.max(0,(u-contact)/(1-contact));
+        const lift=Math.sin(flight*Math.PI);
+        const reach=contact*pose.stride*.5*weight;
+        const footZ=bike?s*.128*Math.cos(phase)-.035:
+          s*.048*rest+reach*(u<contact?1-2*u/contact:2*flight*flight*(3-2*flight)-1);
+        const ankleY=bike? .411+s*.128*Math.sin(phase):.093+(.135+sprint*.16)*lift*weight;
+        const x=s*(bike? .127:.089+.013*rest);
+        const dy=hipY-ankleY,dz=footZ-hipZ;
+        const bend=Math.sqrt(Math.max(0,(.409+weight*.01)**2/(dy*dy+dz*dz)-.25));
+        const ky=(hipY+ankleY)/2+dz*bend,kz=(hipZ+footZ)/2+dy*bend;
+        if (!close || !cloth.limb(base,false,s,pants,x,hipY,hipZ,ky,kz,ankleY,footZ)) {
+          section(base,pants,x,hipY,hipZ,ky,kz,.168,.19);
+          section(base,pants,x,ky,kz,ankleY,footZ,.141,.145);
+          if (detailed) round(base,pants,x,ky,kz,.135,.14,.137);
+        } else {
+          shape(wheel,base,pants,x,ankleY+.017,footZ,.119,.034,.119,Math.atan2(kz-footZ,ky-ankleY),0,0,.76);
+        }
+        const shoe=bone(base,x,ankleY,footZ,bike?0:Math.cos(flight*Math.PI)*lift*.54*weight,s*rest*.115);
+        shape(detailed?trainer:far,shoe,player?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
+        if (detailed) {
+          shape(trainer,shoe,cream,0,-.069,.054,.12,.048,.274);
+          round(shoe,0x475460,0,-.026,-.068,.092,.04,.041);
+          for (let i=0;i<3;i++) round(shoe,cream,0,.022-i*.007,.075+.021*i,.085,.009,.011);
+          if (!bike) shadow(bone(base,x,0,footZ),.235,.45,.05);
+        }
+        const ax=s*.209;
+        let ay=.436,az=.006,ey,ez,hy,hz;
+        if (bike) {
+          ay=hipY+Math.cos(lean)*.436;
+          az=hipZ+Math.sin(lean)*.436;
+          hy=1.04;hz=.395;
+          const elbow=Math.sqrt(Math.max(0,.314**2/((hy-ay)**2+(hz-az)**2)-.25));
+          ey=(ay+hy)/2-(hz-az)*elbow;
+          ez=(az+hz)/2+(hy-ay)*elbow;
+        } else {
+          const upper=-swing*s*(.43+.35*sprint)-.095-.38*sprint+rest*(s*.045+.022*Math.sin(clock*1.7+s));
+          const lower=upper+.24+sprint*.98;
+          ey=ay-.295*Math.cos(upper);
+          ez=az+.295*Math.sin(upper);
+          hy=ey-.302*Math.cos(lower);
+          hz=ez+.302*Math.sin(lower);
+        }
+        // A small natural angle at each shoulder keeps the wrists clear of the hips.
+        const arm=bike?base:bone(torso,s*.436*.046,.0005,0,0,0,s*.046);
+        const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
+        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz);
+        if (!seamless) {
+          section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
+          section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
+        }
+        const angle=Math.atan2(ez-hz,ey-hy);
+        round(arm,skin,ax,hy+.009,hz,.069,.11,.083,angle);
+        if (detailed) {
+          if (seamless && bike) round(arm,sleeve,ax*.936,ay-.018,az,.141,.156,.154);
+          if (!seamless) {
+            round(arm,player ? sleeve : shirt,ax*.947,ay-.023,az,.142,.149,.156,0,0,s*.4);
+            round(arm,sleeve,ax,ey,ez,.111,.119,.119);
+          }
+          if (sleeve!==skin) shape(wheel,arm,shirt,ax,hy*.8+ey*.2,hz*.8+ez*.2,.093,.044,.094,angle,0,0,.76);
+          const palm=bone(arm,ax,hy,hz,angle);
+          round(palm,skin,-s*.026,.012,.025,.036,.075,.034,-.31);
+          for (let j=0;j<4;j++) {
+            round(palm,skin,-s*.005,-.044+.004*Math.abs(j-2),.026-j*.017,
+              .031,.069-.006*Math.abs(j-2),.023,-.15,0,-s*.27);
+          }
+          if (player && s===-1) {
+            shape(wheel,palm,ink,0,.031,0,.075,.021,.084);
+            shape(block,palm,0x596a74,-.033,.031,0,.012,.035,.035);
+          }
+        }
+      }
+    }
+
+    function cat(base, a, pose, time) {
+      const fur = a.entity?.color || 0xe39c5c;
+      const clock = time + pose.seed % 13;
+      const bob = 0.012 * pose.weight * Math.cos(2 * pose.phase);
+      const body = bone(base, 0, 0.232 + bob, 0);
+      shadow(base, 0.59, 0.92);
+      shape(block, body, fur, 0, 0, 0, 0.236, 0.217, 0.452);
+      shape(block, body, cream, 0, -0.024, 0.185, 0.194, 0.184, 0.107);
+      if (a.entity?.found) {
+        shape(block, body, 0x2697a0, 0, 0.065, 0.187, 0.241, 0.046, 0.155);
+        shape(block, body, gold, 0, 0.036, 0.267, 0.038, 0.039, 0.024);
+      }
+      for (const side of sides) {
+        for (const end of sides) {
+          const cycle = pose.phase + (side === end ? Math.PI : 0);
+          const step = Math.sin(cycle) * pose.weight;
+          const lift = Math.max(0, Math.cos(cycle)) * 0.065 * pose.weight;
+          const z = end * 0.147, foot = z + step * 0.074;
+          bar(base, fur, side * 0.072, 0.184 + bob, z, 0.045 + lift, foot, 0.078, 0.089);
+          shape(block, base, cream, side * 0.072, 0.03 + lift, foot + 0.01, 0.084, 0.06, 0.105);
+        }
+      }
+      const head = bone(body, 0, 0.146, 0.205, 0.04 * Math.sin(clock * 2.4), Math.sin(clock * 1.23) * (1 - pose.weight) * 0.46);
+      shape(block, head, fur, 0, 0, 0, 0.283, 0.226, 0.224);
+      for (const s of sides) {
+        shape(ear, head, fur, s * 0.089, 0.133, -0.009, 0.143, 0.126, 0.161, -0.12, 0, -s * 0.22);
+        if (detailed) {
+          shape(ear, head, 0xe18e83, s * 0.089, 0.126, 0.027, 0.085, 0.086, 0.099, -0.12, 0, -s * 0.22);
+          shape(block, head, ink, s * 0.073, -0.003, 0.111, 0.031, clock % 3.84 < 0.1 ? 0.009 : 0.039, 0.013);
+          shape(block, head, cream, s * 0.027, -0.048, 0.116, 0.071, 0.051, 0.041);
+          shape(box, head, fur, s * 0.035, 0.082, 0.11, 0.014, 0.041, 0.009, 0, 0, s * 0.1, 0.53);
+          for (const n of sides) shape(box, head, 0x654e44, s * 0.118, -0.055 + n * 0.011, 0.117,
+            0.117, 0.004, 0.005, 0, 0, s * n * 0.13);
+          shape(block, body, fur, 0, 0.085, -0.06 + s * 0.063, 0.21, 0.057, 0.044, 0, 0, 0, 0.62);
+        }
+      }
+      shape(block, head, 0xb45852, 0, -0.027, 0.139, 0.035, 0.021, 0.012);
+      let tail = bone(body, 0, 0.029, -0.19, -0.93 - pose.weight * 0.22, 0.46 * Math.sin(clock * 2.6));
+      for (let i = 0; i < 5; i++) {
+        shape(block, tail, i === 4 ? cream : fur, 0, 0.04, 0, 0.065, 0.103, 0.065, 0, 0, 0, i % 2 ? 0.62 : 1);
+        tail = bone(tail, 0, 0.081, 0, i === 3 ? -0.67 : 0.385, 0, Math.sin(clock * 2.6 - i * 0.38) * 0.142);
+      }
+    }
+
+    function car(base, a, pose) {
+      const paint = a.entity?.color || 0x7998a6;
+      const hatch = pose.seed % 2 === 1;
+      const roof = hatch ? 1.511 : 1.397;
+      shadow(base, 3.02, 5.92);
+      shape(block, base, ink, 0, 0.399, 0, 1.722, 0.33, 3.991);
+      shape(block, base, paint, 0, 0.675, 0, 1.786, 0.624, 4.03);
+      shape(cabin, base, 0x304e64, 0, (roof + 0.92) / 2, -0.155, 1.705, roof - 0.92, hatch ? 2.85 : 2.65);
+      shape(block, base, paint, 0, roof, -0.264, 1.493, 0.106, hatch ? 1.89 : 1.757);
+      shape(box, base, ink, 0, 0.544, 2.016, 0.781, 0.178, 0.022);
+      for (const side of sides) {
+        shape(lamp, base, 0xffefba, side * 0.558, 0.755, 1.957, 0.414, 0.12, 0.148);
+        shape(lamp, base, 0xe64a3d, side * 0.546, 0.745, -1.957, 0.438, 0.131, 0.148);
+        for (const end of sides) {
+          shape(wheel, base, 0x232838, side * 0.822, 0.321, end * 1.267, 0.644, 0.238, 0.644, 0, 0, Math.PI / 2);
+          if (detailed) {
+            shape(wheel, base, 0xc4d0cf, side * 0.822, 0.321, end * 1.267, 0.409, 0.257, 0.409, 0, 0, Math.PI / 2);
+            shape(box, base, ink, side * 0.952, 0.321, end * 1.267, 0.016, 0.084, 0.361, pose.roll);
+            shape(block, base, ink, side * 0.894, 0.834, end * 0.521 - 0.362, 0.029, 0.047, 0.166);
+          }
+        }
+        if (detailed) {
+          shape(block, base, paint, side * 0.939, 1.026, 0.778, 0.217, 0.119, 0.179);
+          shape(box, base, 0x255b90, 0, 0.548, side * 2.036, 0.422, 0.109, 0.026);
+          shape(box, base, paint, side * 0.786, (roof + 0.94) / 2, -0.239,
+            0.076, roof - 0.906, 0.129, 0, 0, side * 0.223);
+        }
+      }
+    }
+
+    const bounds = new T.Sphere();
+    function update({ actors, dt, time, camera, frustum }) {
+      faceClock.value=time;
+      for (const b of batches) b.mesh.count = 0;
+      const delta = Math.max(0, Math.min(0.1, dt || 0));
+      const blend = 1 - Math.exp(-delta * 14);
+      for (const a of actors) {
+        const key = a.id;
+        let pose = poses.get(key);
+        if (!pose) {
+          const seed = seedFor(key);
+          pose = { seed, phase: a.kind === 'player' ? 0 : (seed % 97) * TAU / 97,
+            weight: 0, speed: 0, roll: 0, detailed: true };
+          poses.set(key, pose);
+        }
+        const isCar = a.kind === 'car', isCat = a.kind === 'cat', player = a.kind === 'player';
+        const limit = (isCar ? 48 : isCat ? 17 : 23) + (pose.detailed ? 3 : 0);
+        const rangeSq = camera ? camera.position.distanceToSquared(a) : 0;
+        detailed = pose.detailed = player || a.highlight || rangeSq <= limit * limit;
+        close=player || rangeSq<10*10;
+        const speed = a.moving ? Math.abs(a.speed ?? (isCar ? 8 : 1.4)) : 0;
+        pose.speed += (speed - pose.speed) * blend;
+        pose.weight += ((speed > 0.025 ? 1 : 0) - pose.weight) * blend;
+        pose.sprint = player ? clamp((pose.speed - 5) / 4) : clamp((pose.speed - 1.6) / 1.45);
+        pose.stride = a.cycling ? 3.7 : isCat ? 0.32 : 1.16 + 0.61 * pose.sprint;
+        const cadence = player ? playerCadence(speed, a.cycling)
+          : Math.min(isCat ? 3.6 : 2.3, pose.speed / pose.stride);
+        pose.phase = (pose.phase + TAU * delta * cadence) % TAU;
+        if (player && !a.cycling && pose.weight < 0.04 && !a.moving) pose.phase = 0;
+        const rollingSpeed = a.cycling ? cadence * pose.stride : speed;
+        pose.roll = (pose.roll + delta * rollingSpeed / 0.321) % TAU;
+        // Advance poses even when the actor is offscreen, without building its parts.
+        if (frustum && !player) {
+          bounds.center.set(a.x, a.y + 1, a.z);
+          bounds.radius = isCar ? 4 : 2.5;
+          if (!frustum.intersectsSphere(bounds)) continue;
+        }
+        cursor = 0;
+        const size = player || isCar || isCat || a.cycling ? 1 : 0.928 + (pose.seed % 12) * 0.011;
+        const base = bone(null, a.x, a.y, a.z, 0, a.yaw || 0, 0, size);
+        if (isCar) car(base, a, pose);
+        else if (isCat) cat(base, a, pose, time);
+        else person(base, a, pose, time);
+        if (a.highlight) {
+          const span = (isCat ? 0.9 : 1.32) + 0.04 * Math.sin(time * 4);
+          shape(ring, base, gold, 0, 0.048, 0, span, span, 1, -Math.PI / 2);
+        }
+      }
+      cloth.finish();
+      for (const { mesh } of batches) {
+        mesh.visible = mesh.count > 0;
+        if (!mesh.visible) continue;
+        for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(0, mesh.count * attr.itemSize);
+          attr.needsUpdate = true;
+        }
+      }
+    }
+
+    function dispose() {
+      scene.remove(root);
+      for (const b of batches) {
+        b.mesh.dispose();
+        b.geometry.dispose();
+      }
+      cloth.dispose();
+      for (const material of [matte, bright, shadowMat, skinMat, weave, hairMat]) material.dispose();
+      shadowMap.dispose();
+      colors.clear();
+      poses.clear();
+    }
+    return { update, dispose };
+  }
+
+  window.PixelActors3D = { create, playerCadence };
+})();

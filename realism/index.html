@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18332d">
+  <title>实景版 · 唐岛湾漫游 | 像素 UPC</title>
+  <meta name="campus-version" content="realism-a15cc89">
+  <style>
+    #startup-error {
+      box-sizing: border-box;
+      max-width: 36rem;
+      margin: 12vh auto;
+      padding: 1.5rem;
+      border: 1px solid #b5c4b5;
+      border-radius: 12px;
+      background: #f2f5ec;
+      color: #20392e;
+      font: 16px/1.6 system-ui, sans-serif;
+    }
+    #startup-error h1 { margin: 0 0 0.75rem; font-size: 1.35rem; }
+    #startup-error p { margin: 0.5rem 0; }
+  </style>
+  <script>
+    (() => {
+      let failed = false;
+      function showStartupError() {
+        const message = document.getElementById('startup-error');
+        if (!failed || !message) return;
+        document.querySelector('.explorer').hidden = true;
+        message.hidden = false;
+      }
+
+      window.addEventListener('error', event => {
+        const target = event.target;
+        const failedScript = target instanceof HTMLScriptElement && target.hasAttribute('src') && !target.dataset.optional;
+        const failedStylesheet = target instanceof HTMLLinkElement && target.rel === 'stylesheet';
+        if (!failedScript && !failedStylesheet) return;
+        failed = true;
+        showStartupError();
+      }, true);
+      document.addEventListener('DOMContentLoaded', showStartupError, { once: true });
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="campus3d.css">
+  <link rel="stylesheet" href="rooms3d.css">
+  <link rel="stylesheet" href="missions.css">
+  <script defer src="campus.js"></script>
+  <script defer src="campus-details.js"></script>
+  <script defer src="campus-view.js?v=a15cc89"></script>
+  <script defer src="landmarks.js"></script>
+  <script defer src="collision.js"></script>
+  <script defer src="navigation.js"></script>
+  <script defer src="activities.js"></script>
+  <script defer src="life.js"></script>
+  <script defer src="lecture-content.js"></script>
+  <script defer src="student.js?v=a15cc89"></script>
+  <script defer src="missions.js"></script>
+  <script defer src="social.js"></script>
+  <script defer src="rooms3d.js" data-optional="3d"></script>
+  <script defer src="student-ui.js?v=a15cc89"></script>
+  <script defer src="render.js"></script>
+  <script defer src="audio3d.js" data-optional="3d"></script>
+  <script defer src="traffic3d.js" data-optional="3d"></script>
+  <script defer src="shade3d.js?v=a15cc89" data-optional="3d"></script>
+  <script defer src="frontages3d.js?v=a15cc89" data-optional="3d"></script>
+  <script defer src="campus3d.js?v=a15cc89" data-optional="3d"></script>
+  <script defer src="game.js?v=a15cc89"></script>
+  <link rel="icon" href="data:,">
+  <meta name="campus-glb" content="assets3d/campus.glb">
+</head>
+<body>
+  <section id="startup-error" role="alert" hidden>
+    <h1>游戏文件没有加载完整</h1>
+    <p>如果你是从 ZIP 压缩包内打开的，请关闭此页，先选择「全部解压」，再打开解压后文件夹里的 <code>index.html</code>。</p>
+    <p>请保留游戏目录里的所有脚本、样式和 <code>assets3d</code> 子目录。也可以直接打开单文件版「唐岛湾校园生活3D.html」。</p>
+  </section>
+  <main class="explorer" aria-label="唐岛湾校区自由漫游">
+    <canvas id="scene" width="720" height="450" aria-label="中国石油大学（华东）唐岛湾校区漫游画面">请使用支持 Canvas 的浏览器打开漫游。</canvas>
+    <canvas id="scene3d" hidden aria-label="唐岛湾校园三维漫游，按住拖动旋转镜头，滚轮缩放"></canvas>
+    <div id="world-labels" hidden aria-hidden="true"></div>
+    <section id="loading3d" aria-live="polite" hidden>
+      <div class="load-inner">
+        <svg viewBox="0 0 440 100" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M1 92h438M49 92V62h72V40h36v52M101 92V70h-18m38-21h36m-36 7h36m-36 7h36M167 92V23h12v69m-12-60h12m-6-9V8m10 84V60h48V39h40v53m-40-44h40m-40 8h40m-40 8h40m-40 8h40M190 70h33m-33 8h33m51 14V68l18-16 65-8 44 18v30M281 66l71-9 45 10m-116 6 71-8 45 9m-116 6 71-7 45 9M352 45v47"/>
+          <circle cx="308" cy="29" r="17" fill="currentColor" stroke="none"/>
+          <path d="m45 31 8 3 7-6m7-10 6 3 6-5m-67 75v-9q-7-1-7-8t6-9q9-3 11 7t-8 10m14 9V77q-6-4-3-11l5-10 6 10q4 6-4 11"/>
+        </svg>
+        <h2>唐岛湾校区</h2><p>中国石油大学（华东）</p>
+        <progress id="load-meter" max="100" value="5"></progress>
+        <p id="load-state">正在准备三维校园…</p>
+        <button type="button" id="load-cancel">进入 2D 校园</button>
+      </div>
+    </section>
+
+    <header class="top-bar">
+      <div class="location hud-surface">
+        <h1 title="像素 UPC · 实景版 a15cc89">唐岛湾 <span aria-hidden="true">·</span> 实景版</h1>
+        <p><span class="location-pin" aria-hidden="true"></span><span class="visually-hidden">附近地标：</span><span id="location-name">南门</span></p>
+      </div>
+      <nav class="actions" aria-label="漫游工具">
+        <button id="mode-toggle" type="button" aria-label="切换二维与三维校园">进入 3D</button>
+        <button id="student-open" type="button" aria-haspopup="dialog" aria-controls="student-dialog">学生手册</button>
+        <button id="map-toggle" type="button" aria-haspopup="dialog" aria-controls="map-dialog">地图 <kbd aria-hidden="true">M</kbd></button>
+        <button id="photo-open" type="button" aria-haspopup="dialog" aria-controls="photo-dialog">明信片 <kbd aria-hidden="true">P</kbd></button>
+        <button id="reset" type="button">回南门 <kbd aria-hidden="true">R</kbd></button>
+        <button id="fullscreen-button" type="button" aria-label="进入全屏" aria-pressed="false"><span data-fullscreen-label>全屏</span> <kbd aria-hidden="true">F</kbd></button>
+        <button id="help-open" type="button" aria-haspopup="dialog" aria-controls="help-dialog" aria-label="操作指南">指南</button>
+      </nav>
+    </header>
+
+    <section class="campus-dock" aria-label="校园位置与探索进度">
+      <details id="mini-panel" class="campus-panel hud-surface" open>
+        <summary><span>小地图</span><span id="mini-region" class="panel-meta"></span></summary>
+        <canvas id="mini-map" width="160" height="115" aria-label="附近校园小地图"></canvas>
+        <p id="mini-position" class="mini-position"></p>
+      </details>
+      <details id="explore-panel" class="campus-panel hud-surface">
+        <summary><span>探索</span><span id="progress-count" class="panel-meta">0/5</span></summary>
+        <dl class="explore-stats">
+          <div><dt>校园猫</dt><dd id="cat-count">0/5</dd></div>
+          <div><dt>光华大道</dt><dd id="axis-distance">0 / 120 米</dd></div>
+        </dl>
+        <ul id="campus-checklist" aria-label="校园探索记录"></ul>
+      </details>
+      <details id="student-vitals" class="campus-panel hud-surface" open hidden>
+        <summary><span>生活状态</span><span id="student-day" class="panel-meta"></span></summary>
+        <p id="student-next-class" class="mini-position" aria-live="polite"></p>
+        <dl id="student-metrics" class="explore-stats"></dl>
+      </details>
+    </section>
+
+    <section class="campus-state hud-surface" aria-label="校园时间与季节">
+      <div class="clock-row">
+        <time id="clock-time">08:43</time>
+        <span id="clock-phase" class="panel-meta">上课</span>
+      </div>
+      <select id="clock-jump" aria-label="选择模拟时段">
+        <option value="">模拟时段</option>
+        <option value="523">08:43 上课</option>
+        <option value="526">08:46 小课间</option>
+        <option value="576">09:36 大课间</option>
+        <option value="750">12:30 午间</option>
+        <option value="1056">17:36 傍晚</option>
+        <option value="1092">18:12 暮色</option>
+        <option value="1220">20:20 夜晚</option>
+      </select>
+      <div class="seasons" role="group" aria-label="切换季节">
+        <button type="button" data-season="spring" aria-pressed="false" aria-label="春季">春</button>
+        <button type="button" data-season="summer" aria-pressed="true" aria-label="夏季">夏</button>
+        <button type="button" data-season="autumn" aria-pressed="false" aria-label="秋季">秋</button>
+        <button type="button" data-season="winter" aria-pressed="false" aria-label="冬季">冬</button>
+      </div>
+      <div id="student-clock-controls" class="student-clock-controls" hidden>
+        <button id="student-clock-pause" type="button" aria-pressed="false">暂停</button>
+        <select id="student-clock-speed" aria-label="校园时间倍速">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+      <div class="camera-actions" hidden id="camera-actions">
+        <button type="button" id="camera-toggle" title="切换视角 V">第一人称</button>
+        <button type="button" id="aerial-toggle" title="切换航拍视角 B" aria-pressed="false">航拍</button>
+        <button type="button" id="world-options" title="画质、声音与天气" aria-label="画质、声音与天气">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16"/><path stroke-width="3" stroke-linecap="round" d="M6 4v2m8 3v2m-6 3v2"/></svg>
+        </button>
+        <button type="button" id="film-view" hidden title="依次查看视频机位 G，按 C 回到角色上方" aria-pressed="false">视频机位</button>
+      </div>
+    </section>
+
+    <section id="quest-hud" class="hud-surface" hidden aria-label="当前主线">
+      <button type="button" id="quest-book" title="查看今日主线"><small id="quest-chapter"></small><strong id="quest-task"></strong></button>
+      <button type="button" id="quest-go"></button>
+    </section>
+    <aside id="landmark-card" class="landmark-card hud-surface" aria-labelledby="landmark-name" hidden>
+      <div class="landmark-heading">
+        <h2 id="landmark-name"></h2>
+        <button id="landmark-close" class="compact-button" type="button" aria-label="收起地标介绍">×</button>
+      </div>
+      <div id="landmark-content" class="landmark-content" role="region" aria-label="地标详细内容" tabindex="0">
+        <figure class="landmark-media">
+          <img id="landmark-image" alt="" decoding="async" hidden>
+          <figcaption><a id="landmark-image-credit" target="_blank" rel="noopener" hidden></a></figcaption>
+          <p id="landmark-image-fallback" class="landmark-image-fallback" hidden>图片暂不可查看。</p>
+        </figure>
+        <p id="landmark-summary"></p>
+        <div id="landmark-details"></div>
+        <div id="landmark-sources" class="landmark-sources" aria-label="地标资料"></div>
+      </div>
+      <button id="landmark-student-action" class="compact-button" type="button" hidden>校园活动</button>
+    </aside>
+    <div id="walk-bar" class="walk-bar hud-surface" hidden>
+      <span id="walk-destination"></span>
+      <button id="walk-fast" class="compact-button" type="button" hidden>快进</button>
+      <button id="walk-stop" class="compact-button" type="button">停止</button>
+    </div>
+
+    <div class="bottom-bar">
+      <p class="help hud-surface"><kbd>WASD</kbd> 移动 <span class="divider" aria-hidden="true"></span> <kbd>Shift</kbd> 加速 <span class="only-3d"> · 拖动转向 · 滚轮缩放</span></p>
+      <div id="joystick" class="joystick" aria-label="漫游方向摇杆" role="group">
+        <span id="joystick-thumb" class="joystick-thumb" aria-hidden="true"></span>
+      </div>
+      <p id="status" class="status hud-surface" role="status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+    <button id="interact-button" type="button"><span id="interact-label">互动</span><kbd aria-hidden="true">E</kbd></button>
+    <a class="map-credit hud-surface" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a>
+    <a class="model-credit" href="https://www.720yun.com/vr/f83jzgyOea6" target="_blank" rel="noopener">全景石大 · 720云</a>
+  </main>
+  <dialog class="activity-dialog" id="view-options" aria-labelledby="view-title">
+    <header class="dialog-header"><h2 id="view-title">三维漫游设置</h2><button type="button" id="options-close">继续漫游</button></header>
+    <label>画质<select id="quality"><option value="auto">自适应</option><option value="low">流畅</option><option value="medium">均衡</option><option value="high">高清 · 动态阴影</option></select></label>
+    <label>移动速度<select id="pace3d"><option value="slow">散步</option><option value="normal" selected>快走 · 默认</option><option value="fast">赶课</option></select></label>
+    <label>天气<select id="weather3d"><option value="clear">晴天</option><option value="rain">雨天</option><option value="snow">飘雪</option><option value="fog">薄雾</option><option value="wind">大风</option></select></label>
+    <label>显示地点和同学姓名<input id="markers3d" type="checkbox" checked></label>
+    <label>环境音和脚步声<input id="audio3d" type="checkbox"></label>
+    <p class="help-note">拖动旋转镜头，滚轮或双指缩放。按 V 切换第一、第三人称，按 C 将镜头转回身后。自动前往时可以快进，路上经过的时间会计入课表。</p>
+  </dialog>
+
+  <dialog id="map-dialog" class="map-dialog" aria-labelledby="map-heading">
+    <header class="dialog-header">
+      <div class="map-title">
+        <h2 id="map-heading"><span class="visually-hidden">唐岛湾</span>校区地图</h2>
+        <p class="map-orientation">校区主轴朝上</p>
+      </div>
+      <div class="map-controls" role="group" aria-label="地图查看工具">
+        <button id="zoom-out" class="map-zoom" type="button" aria-label="缩小地图" title="缩小地图">−</button>
+        <button id="zoom-in" class="map-zoom" type="button" aria-label="放大地图" title="放大地图">+</button>
+        <button id="zoom-reset" type="button" aria-label="地图复位至适应窗口" title="适应窗口">适应<span class="fit-tail">窗口</span></button>
+        <button id="map-close" type="button" autofocus>关闭 <kbd aria-hidden="true">Esc</kbd></button>
+      </div>
+    </header>
+    <div id="map-viewport">
+      <canvas id="full-map" width="640" height="520" tabindex="0" aria-label="校区主轴朝上的唐岛湾校区全览地图" aria-describedby="map-hint">请使用支持 Canvas 的浏览器查看地图。</canvas>
+    </div>
+    <footer class="map-footer">
+      <div class="map-navigation">
+        <label for="landmark-select">地标</label>
+        <select id="landmark-select">
+          <option value="">选择地标</option>
+        </select>
+        <button id="walk-start" type="button" disabled>沿路前往</button>
+        <button id="map-teleport" type="button" disabled>传送至此</button>
+        <p id="map-route-message" role="status"></p>
+      </div>
+      <div class="map-meta">
+        <p id="map-hint" class="map-hint"><span class="wheel-hint">滚轮缩放 · </span>拖动平移 · 点选位置</p>
+        <div id="sources" class="sources" aria-label="地图来源">
+          <a href="https://csun.upc.edu.cn/2026/0825/c4439a498586/page.htm" target="_blank" rel="noopener noreferrer">校方地图来源 ↗</a>
+        </div>
+      </div>
+    </footer>
+  </dialog>
+
+  <dialog id="student-dialog" class="activity-dialog student-dialog" aria-labelledby="student-title">
+    <header class="dialog-header">
+      <h2 id="student-title">学生手册</h2>
+      <button id="student-close" type="button">关闭 <kbd aria-hidden="true">Esc</kbd></button>
+    </header>
+    <div id="save-warning" hidden>
+      <span id="save-message" role="alert"></span>
+      <button id="save-retry" type="button">重试保存</button>
+    </div>
+    <nav id="student-tabs" class="student-tabs" aria-label="学生手册栏目" hidden></nav>
+    <div id="student-content" class="student-content"></div>
+    <p id="student-feedback" class="student-feedback" role="status" aria-live="polite"></p>
+  </dialog>
+
+  <dialog id="chat-dialog" class="activity-dialog" aria-labelledby="chat-title">
+    <header class="dialog-header">
+      <h2 id="chat-title"></h2>
+      <button id="chat-close" type="button" autofocus>关闭 <kbd aria-hidden="true">Esc</kbd></button>
+    </header>
+    <p id="chat-text" class="chat-text" aria-live="polite"></p>
+    <div id="chat-options" class="chat-options" aria-label="聊天话题"></div>
+  </dialog>
+
+  <dialog id="photo-dialog" class="activity-dialog postcard-dialog" aria-labelledby="photo-title">
+    <header class="dialog-header">
+      <h2 id="photo-title">唐岛湾明信片</h2>
+      <button id="photo-close" type="button" autofocus>关闭 <kbd aria-hidden="true">Esc</kbd></button>
+    </header>
+    <img id="photo-preview" class="photo-preview" alt="当前校园画面的明信片预览">
+    <footer class="postcard-actions">
+      <a id="photo-save" class="photo-save" download>保存 PNG</a>
+    </footer>
+  </dialog>
+
+  <dialog id="help-dialog" class="activity-dialog" aria-labelledby="help-title">
+    <header class="dialog-header">
+      <h2 id="help-title">漫游指南</h2>
+      <button id="help-close" type="button" autofocus>关闭 <kbd aria-hidden="true">Esc</kbd></button>
+    </header>
+    <dl class="help-keys">
+      <div><dt><kbd>WASD</kbd> <kbd>↑↓←→</kbd></dt><dd>移动。手机上拖动左下角摇杆。</dd></div>
+      <div><dt><kbd>Shift</kbd></dt><dd>加速。手机上把摇杆推向边缘。</dd></div>
+      <div><dt><kbd>V</kbd> <kbd>C</kbd></dt><dd>3D 下切换视角、回正镜头。按住鼠标或单指拖动环视，滚轮或双指缩放。</dd></div>
+      <div><dt><kbd>G</kbd></dt><dd>切换 14 个视频机位。按 Shift + G 反向切换，从地面可直达全校俯瞰，再看西区球场和东馆露台。按 C 回正，按 B 落地。</dd></div>
+      <div><dt><kbd>B</kbd></dt><dd>切换航拍视角。拖动环绕校园，滚轮调整距离，按 V 转向海湾。再按 B 返回地面。</dd></div>
+      <div><dt><kbd>H</kbd></dt><dd>隐藏或恢复漫游界面。按 Esc 也可恢复。</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>停止导航、收起面板，或在 3D 下打开设置暂停漫游。</dd></div>
+      <div><dt><kbd>E</kbd></dt><dd>走近地标后打开右侧介绍。也可在南门报到、找猫或和同学聊天。</dd></div>
+      <div><dt><kbd>Q</kbd></dt><dd>开始学生生活后，沿路前往当前任务地点。到达后按 Q 或 E 进入场景。</dd></div>
+      <div><dt><kbd>P</kbd></dt><dd>用眼前的校园画面制作明信片。</dd></div>
+      <div><dt><kbd>M</kbd></dt><dd>在地图上选点，沿路走过去或直接传送。</dd></div>
+      <div><dt><kbd>R</kbd></dt><dd>回到南门。</dd></div>
+      <div><dt><kbd>F</kbd></dt><dd>进入或退出全屏。</dd></div>
+    </dl>
+    <p class="help-note">可从「学生手册」开始学生生活，查看课表、课程和生活状态。课间走动的同学会更多。</p>
+  </dialog>
+
+  <noscript><p class="script-message hud-surface">请启用 JavaScript 以在校园里自由漫游。</p></noscript>
+</body>
+</html>

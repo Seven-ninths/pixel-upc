@@ -1,0 +1,96 @@
+/* A compact objective stays on screen while moving. The handbook shows the day's full itinerary. */
+#quest-hud:not([hidden]) {
+  display:flex; align-items:center; gap:10px; position:absolute; left:50%; transform:translateX(-50%);
+  top:78px; max-width:min(390px,calc(100vw - 422px)); width:max-content; padding:5px 7px 5px 10px;
+  border:1px solid #ffe6ad70; border-left:3px solid #ffcf73; border-radius:11px;
+  color:#fff8e8; background:#102c33f2; box-shadow:0 6px 20px #0b232332;
+}
+#quest-hud #quest-book {display:grid;gap:4px;text-align:left;min-width:0;color:inherit;background:none;padding:4px;box-shadow:none;border:none}
+#quest-book small,#quest-book strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#quest-book small {font-size:11px;color:#ffda93}
+#quest-book strong {font-size:14px}
+#quest-hud #quest-go {box-shadow:none;background:#ffdc97;color:#16372c;padding-inline:11px;font-size:12px;border:0;min-block-size:36px}
+#quest-hud #quest-go:disabled {background:#345957;color:#d8e9e0;cursor:default}
+#quest-hud #quest-go:not(:disabled):hover {background:#fff1be}
+#quest-hud #quest-book:hover strong {color:#ffdda0}
+.student-dialog.story-open {background:#112f2c;inline-size:min(760px,calc(100% - 24px))}
+.story-open .student-content {gap:12px}
+.story-open .student-tabs button {min-block-size:33px;font-size:13px;padding:4px 11px}
+.story-open .student-card {padding:18px;gap:13px}
+.story-open .student-card p {font-size:14px;line-height:1.7}
+.quest-cover {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 120'%3E%3Cdefs%3E%3Cpattern id='w' width='12' height='11' patternUnits='userSpaceOnUse'%3E%3Cpath fill='%23548089' d='M1 0h8v7H1z'/%3E%3C/pattern%3E%3C/defs%3E%3Ccircle fill='%23ffeead' cx='264' cy='52' r='36'/%3E%3Cpath fill='%23ffebc4' d='M64 48h80l-5-4h-18l-5-6H99l-5 4H75zM317 28h64l-8-4h-10l-4-5h-14l-8 6z'/%3E%3Cpath stroke='%23235557' fill='none' stroke-width='1.6' d='M166 26l6 3 6-4m3-9 6 3 5-4m119 29 5 2 5-4'/%3E%3Cpath fill='%235c9292' d='M0 97L113 61l36 12 88-21 105 10 48-28v86H0z'/%3E%3Cg fill='%23e8c798'%3E%3Cpath d='M88 79h93v35H88zM174 60h133v52H174zM313 72h74v36h-74z'/%3E%3Cpath d='M196 15h28v69h-28z'/%3E%3C/g%3E%3Cpath fill='url(%23w)' d='M95 82h73v20H95zM180 65h122v37H180zM321 76h66v31h-66z'/%3E%3Cpath fill='%23b47a55' d='M172 57h137v4H172zM194 13h32v4h-32zM313 69h77v4h-77z'/%3E%3Cpath fill='%232a5560' d='M200 19h20v19h-20zM205 41h10v15h-10z'/%3E%3Ccircle cx='210' cy='28' r='7' fill='%23ffedba'/%3E%3Cpath d='M210 22v6l4 3' stroke='%23385d61' stroke-width='1.5' fill='none'/%3E%3Cpath stroke='%23173939' stroke-width='3' d='M115 80v30m37-43v50m126-27v20m62-48v45'/%3E%3Cg fill='%232e665a'%3E%3Ccircle cx='110' cy='81' r='13'/%3E%3Ccircle cx='152' cy='70' r='20'/%3E%3Ccircle cx='278' cy='86' r='11'/%3E%3Ccircle cx='339' cy='68' r='19'/%3E%3Ccircle cx='372' cy='85' r='13'/%3E%3C/g%3E%3Cpath fill='%231d4844' d='M0 76l84 5 24 18 55-3 45 12 93-9 89-4v25H0z'/%3E%3C/svg%3E") right bottom / auto 100% no-repeat,
+    linear-gradient(105deg,#144744 24%,#68abaf 64%,#f1c991);
+  position:relative;isolation:isolate;overflow:hidden;border-radius:10px;display:grid;gap:7px;
+  align-content:center;min-height:112px;padding:17px 22px;color:#fff4d5;
+}
+.quest-cover::before {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#154b46 0%,#154b46 49%,transparent 78%);z-index:-1}
+.quest-cover h3 {margin:0;font-size:clamp(21px,3.2vw,28px);letter-spacing:.04em}
+.quest-cover small,.quest-next small,.quest-transition small {font-weight:600;font-size:12px;color:#ffda98;white-space:pre-wrap}
+.quest-next {border-left:3px solid #f5cb7a;background:#244943;padding:15px 17px;border-radius:8px;display:grid;gap:8px}
+.quest-receipt {display:flex;align-items:center;gap:20px;padding:16px;background:#fff0cd;color:#253e36;border-radius:10px}
+.quest-receipt h3 {font-size:18px;margin:0 0 5px}
+.quest-receipt p {font-size:13px;line-height:1.75;margin:0}
+.quest-seal {width:88px;height:88px;display:grid;align-content:center;text-align:center;flex:none;border:4px double;border-radius:50%;transform:rotate(-10deg);color:#ac4c30}
+.quest-seal small {font-size:11px;letter-spacing:.1em}
+.quest-seal b {font-size:22px;letter-spacing:.06em}
+.quest-next h3 {margin:0;font-size:19px;color:#f8f5dd}
+.quest-next p,.quest-moment p {font-size:14px;line-height:1.55;margin:0;color:#e2eddd}
+.quest-next #story-start,.quest-transition button,.story-open .student-primary {background:#ffda93;color:#233a30;font-weight:bold;border:none}
+.quest-next #story-start:hover,.quest-transition button:hover {background:#ffedb9}
+.quest-list {padding:0 5px;font-size:13px}
+.quest-list header {display:flex;justify-content:space-between;align-items:center;padding:4px 0 7px;gap:10px}
+.quest-list header strong {font-size:15px}
+.quest-list header span {color:#c5d6c8;font-size:12px;white-space:pre-wrap}
+.quest-row {display:grid;grid-template-columns:16px 52px minmax(0,1.45fr) 1fr 68px;align-items:center;gap:8px;border-top:1px solid #ffffff15;min-height:34px;padding-block:6px;color:#d0e0d8}
+.quest-row i {text-align:center;font-style:normal}
+.quest-row b {font-weight:500}
+.quest-row time {font-variant-numeric:tabular-nums}
+.quest-row small {font-size:12px;text-align:right}
+.quest-row.now {color:#ffdb98}
+.quest-row.now b {font-weight:bold}
+.quest-row.done {color:#96c5a3}
+.quest-row.skipped {color:#e5ae91}
+.quest-stage,.quest-transition,.quest-moment {padding:10px 12px;border-radius:8px;background:#25473b;display:grid;gap:7px;font-size:13px}
+.quest-stage {display:flex;align-items:center;color:#fff2ce}
+.quest-stage b,.quest-moment strong {color:#ffda93}
+.quest-stage b {border-right:1px solid #efdfaf66;padding-inline-end:9px}
+.quest-moment p {font-size:13px}
+.quest-moment .student-actions button {font-size:12px;min-block-size:31px}
+.quest-transition {margin-top:6px;background:#25504a}
+.quest-transition button {justify-self:start;font-size:13px;min-block-size:34px}
+.with-room3d .student-card:has(.quest-transition),.with-room3d .student-card:has(.quest-stage) {align-content:start}
+@media (max-width:790px) {
+  #quest-hud:not([hidden]) {max-width:calc(100vw - 310px);gap:5px;padding-inline:6px;top:73px}
+  #quest-hud #quest-go {font-size:11px;padding-inline:7px}
+  .quest-cover {min-height:98px;padding:15px}
+  .quest-cover::before {background:linear-gradient(90deg,#154b46 0%,#154b46ca 38%,transparent 90%)}
+  .quest-cover small {font-size:11px}
+  .quest-row {column-gap:5px;grid-template-columns:14px 40px minmax(0,1fr) 54px;font-size:12px}
+  .quest-row span {display:none}
+  .story-open .student-tabs button {min-block-size:32px;padding-inline:9px}
+}
+@media (max-width:670px) {
+  .has-quest:not(.is-3d) .location {display:none}
+  .has-quest:not(.is-3d) .actions {width:100%;flex-wrap:nowrap;overflow-x:auto;justify-content:space-between;scrollbar-width:none}
+  .has-quest:not(.is-3d) .actions button {padding-inline:6px;font-size:11px;min-block-size:37px}
+  .has-quest .actions kbd {display:none}
+  .quest-receipt {gap:12px;padding:12px}
+  .quest-seal {width:68px;height:68px}
+  .quest-seal b {font-size:16px}
+  #quest-hud:not([hidden]) {width:calc(100vw - 20px);max-width:none;top:59px;justify-content:space-between}
+  #quest-book strong {font-size:13px}
+  .has-quest .campus-dock,.has-quest .campus-state {top:121px}
+  .is-3d.has-quest .campus-dock,.is-3d.has-quest .campus-state {top:121px}
+  .is-3d.has-quest .landmark-card {--landmark-ceiling:299px}
+  .quest-next {padding:12px}
+  .quest-next p {font-size:13px}
+  .quest-cover {background-size:252px auto,cover}
+  .quest-cover small {max-width:60%}
+}
+@media (max-height:510px) {
+  #quest-hud:not([hidden]) {top:auto;bottom:65px;max-width:min(330px,calc(100vw - 260px))}
+  .has-quest:has(.walk-bar:not([hidden])) #quest-hud {display:none}
+  .has-quest .campus-dock,.has-quest .campus-state {top:62px}
+}

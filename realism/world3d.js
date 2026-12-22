@@ -1,0 +1,278 @@
+(() => {
+  'use strict';
+
+  // The GLB is in metres, X east and Z south, before the rotation in campus-view.js.
+  const modelOrigin = [120.1708, 35.94275];
+  // GLB metres per degree at the campus origin. The 2D export used a
+  // spherical projection. They must agree in lon/lat, not in planar metres.
+  // Recovered from OSM way vertices and their corresponding GLB roof edges.
+  const modelDegrees = [90228.8108, 110957.9395];
+  const cellSize = 10;
+  const tile = value => Math.floor(value / cellSize);
+  const key = (i, j) => i * 65536 + j;
+  const clearance = 0.32;
+
+  function create(THREE, root, world) {
+    const { originLonLat, unitsPerDegree, unitsPerMeter: scale } = world.geo;
+    const c = Math.cos(world.northAngle), s = Math.sin(world.northAngle);
+    const raw = window.PixelCampus.spawn;
+    const dx = (modelOrigin[0] - originLonLat[0]) * unitsPerDegree[0] - raw.x;
+    const dy = (originLonLat[1] - modelOrigin[1]) * unitsPerDegree[1] - raw.y;
+    const tx = world.spawn.x + dx * c - dy * s;
+    const ty = world.spawn.y + dx * s + dy * c;
+
+    const scaleX = unitsPerDegree[0] / modelDegrees[0];
+    const scaleZ = unitsPerDegree[1] / modelDegrees[1];
+
+    function fromLonLat(lon, lat) {
+      return new THREE.Vector3((lon-modelOrigin[0])*modelDegrees[0], 0,
+        (modelOrigin[1]-lat)*modelDegrees[1]);
+    }
+
+    function toMap(x, z) {
+      return { x: tx + x * scaleX * c - z * scaleZ * s,
+        y: ty + x * scaleX * s + z * scaleZ * c };
+    }
+
+    function to3D(point, previousY) {
+      const u = point.x - tx, v = point.y - ty;
+      const x = (u*c + v*s) / scaleX, z = (v*c - u*s) / scaleZ;
+      return new THREE.Vector3(x, height(x, z, previousY), z);
+    }
+
+    // The original junctions were recorded on the spherical road map.
+    const junction = (x,z) => toMap(x*scale/scaleX,z*scale/scaleZ);
+
+    // Local detours for discrepancies between the flat road graph and this
+    // model. The first segment clips the tall wing of the main library;
+    // the other two approach the raised deck at the east library from
+    // different directions. Follow its west end to stay on the ground.
+    const detours = [
+      // Avoid the Yifu tree pit, the east library rail and the gate plinth.
+      { from: toMap(171.177,367.928), to: toMap(166.627,371.521), via: [[169.832,370.902]] },
+      { from: toMap(238.33,-174.313), to: toMap(243.341,-174.912), via: [[240.729,-175.506]] },
+      { from: toMap(226.022,437.54), to: toMap(229.149,441.292), via: [[226.433,440.376]] },
+      { from: junction(-73.21, -57.89), to: junction(-90.30, -80.98),
+        via: [[-72.60, -65.40], [-83.95, -79.70]] },
+      { from: junction(197.54, -161.10), to: junction(200.99, -183.69),
+        via: [[193, -171], [192.5, -180], [194, -184]] },
+      { from: junction(190.59, -176.09), to: junction(200.99, -183.69),
+        via: [[192.5, -179], [194, -184]] },
+    ];
+
+    // Three nodes of the 2D approach to the administration centre are
+    // inside the tower's lower wing. Keep both arrivals and departures
+    // on the exterior side, including a direct map jump to the door.
+    const apron = [
+      [toMap(-76.804,-62.370),toMap(-72.60,-65.40)],
+      [toMap(-80.230,-66.979),toMap(-76.1,-70.1)],
+      [toMap(-83.656,-71.587),toMap(-79.5,-74.9)],
+    ];
+    function landing(point) {
+      const match=apron.find(([p])=>Math.hypot(p.x-point.x,p.y-point.y)<scale*.1);
+      return match ? match[1] : point;
+    }
+
+    function correctRoute(route) {
+      if (!route) return route;
+      const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const find = target => route.findIndex(point => distance(point, target) < scale * 0.1);
+      for (const { from, to, via } of detours) {
+        const start = find(from), end = find(to);
+        if (start < 0 || end < 0) continue;
+        const lo = Math.min(start, end), hi = Math.max(start, end);
+        // Only substitute the original straight segment, never a different
+        // path that happens to share the same two junctions.
+        const span = distance(from, to);
+        if (route.slice(lo + 1, hi).some(p => distance(from, p) + distance(p, to) > span + scale * 0.1)) continue;
+        const bends = via.map(([x, z]) => toMap(x, z));
+        if (start > end) bends.reverse();
+        route = [...route.slice(0, lo + 1), ...bends, ...route.slice(hi)];
+      }
+      return route.map(landing);
+    }
+
+    // Static grid shared by terrain queries, the player and the orbit camera.
+    // Cells store only numeric offsets into a shared triangle buffer. Large
+    // triangles span many cells, so keep floor metadata once per triangle.
+    const cells = new Map();
+    function cell(i, j) {
+      const id = key(i, j);
+      let entry = cells.get(id);
+      if (!entry) {
+        entry = { faces: [], floors: null, trunks: null };
+        cells.set(id, entry);
+      }
+      return entry;
+    }
+    const triangle = new THREE.Triangle();
+    const { a, b, c: d } = triangle;
+
+    function indexTrunks(position, matrix) {
+      // This asset exports one pentagonal trunk as five quads of four vertices.
+      for (let start = 0; start + 19 < position.count; start += 20) {
+        let x = 0, z = 0;
+        for (let k = 0; k < 20; k += 4) {
+          a.fromBufferAttribute(position, start + k).applyMatrix4(matrix);
+          x += a.x / 5;
+          z += a.z / 5;
+        }
+        const low = a.y;
+        const radius = Math.hypot(x - a.x, z - a.z) + clearance;
+        if (radius > 1.5) continue;
+        a.fromBufferAttribute(position, start + 2).applyMatrix4(matrix);
+        const trunk = { x, z, low, high: a.y, radiusSq: radius * radius };
+        for (let i = tile(x - radius); i <= tile(x + radius); i++) {
+          for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
+        }
+      }
+    }
+
+    const jobs = [];
+    const stride = 12; // three XYZ points, lowest Y, highest Y, railing flag
+    let sizeNeeded = 0;
+    function collectMesh(mesh) {
+      if (!mesh.isMesh) return;
+      const { index, attributes: { position } } = mesh.geometry;
+      const material = mesh.material.name || '';
+      if (/树干/.test(material)) return indexTrunks(position, mesh.matrixWorld);
+      const bridge = mesh.parent?.name.includes('弧形步行桥') || mesh.name.includes('弧形步行桥');
+      const railing = material.includes('细银灰玻璃框');
+      // Foliage, tiny trims and netting must not pull the camera forward.
+      if (railing && !bridge) return;
+      if (/枝叶|阔叶混交林|土层剖面|网绳|篮球板|篮圈/.test(material)) return;
+      const terrain = material.includes('校内道路');
+      const floor = terrain || /浅色桥面铺装|广场花岗岩阶|铺装平台|混凝土阶梯/.test(material);
+      const size = index ? index.count : position.count;
+      jobs.push({ mesh, bridge, railing, terrain, floor, size, start: sizeNeeded });
+      sizeNeeded += size / 3 * stride;
+    }
+
+    root.updateMatrixWorld(true);
+    root.traverse(collectMesh);
+    const data = new Float32Array(sizeNeeded);
+    for (const { mesh, bridge, railing, terrain, floor, size, start } of jobs) {
+      const { index, attributes: { position } } = mesh.geometry;
+      const vertex = (point, i) => point.fromBufferAttribute(position, index ? index.getX(i) : i)
+        .applyMatrix4(mesh.matrixWorld);
+      for (let n = 0, k = start; n < size; n += 3, k += stride) {
+        vertex(a, n);
+        vertex(b, n + 1);
+        vertex(d, n + 2);
+        const low = Math.min(a.y, b.y, d.y), high = Math.max(a.y, b.y, d.y);
+        // The mapped path crosses the low western apron. Keep the elevated
+        // guardrail, but allow stepping onto the deck at this crossing.
+        if (bridge && !floor && high < (railing ? 1.8 : 0.72)) continue;
+        a.toArray(data, k);
+        b.toArray(data, k + 3);
+        d.toArray(data, k + 6);
+        data[k + 9] = low;
+        data[k + 10] = high;
+        data[k + 11] = railing ? 1 : 0;
+        // Only upward-facing, nonvertical triangles can support feet.
+        const det = (b.x - a.x) * (d.z - a.z) - (d.x - a.x) * (b.z - a.z);
+        const walkable = floor && (terrain ? Math.abs(det) > 1e-8 : det < -1e-8);
+        const surface = walkable ? { k, inv: 1 / det, terrain } : null;
+        const x0 = tile(Math.min(a.x, b.x, d.x) - clearance);
+        const z0 = tile(Math.min(a.z, b.z, d.z) - clearance);
+        const x1 = tile(Math.max(a.x, b.x, d.x) + clearance);
+        const z1 = tile(Math.max(a.z, b.z, d.z) + clearance);
+        for (let i = x0; i <= x1; i++) {
+          for (let j = z0; j <= z1; j++) {
+            const entry = cell(i, j);
+            entry.faces.push(k);
+            if (surface) (entry.floors ??= []).push(surface);
+          }
+        }
+      }
+    }
+    function readTriangle(k) {
+      a.fromArray(data, k);
+      b.fromArray(data, k + 3);
+      d.fromArray(data, k + 6);
+    }
+
+    function height(x, z, previousY) {
+      const floors = cells.get(key(tile(x), tile(z)))?.floors;
+      if (!floors) return 0;
+      // At an overpass, stay on the current level. A fresh spawn defaults to
+      // ground level unless the overhead deck is too low to stand beneath it.
+      const ceiling = Number.isFinite(previousY) ? previousY + 0.62 : 2.2;
+      let elevation = -Infinity;
+      for (const { k, inv, terrain } of floors) {
+        if (data[k + 10] <= elevation) continue;
+        readTriangle(k);
+        const u = ((x - a.x) * (d.z - a.z) - (z - a.z) * (d.x - a.x)) * inv;
+        if (u < -1e-6 || u > 1.000001) continue;
+        const v = ((z - a.z) * (b.x - a.x) - (x - a.x) * (b.z - a.z)) * inv;
+        if (v < -1e-6 || u + v > 1.000001) continue;
+        const y = a.y + u * (b.y - a.y) + v * (d.y - a.y);
+        if (terrain || y <= ceiling) elevation = Math.max(elevation, y);
+      }
+      return Number.isFinite(elevation) ? elevation : 0;
+    }
+
+    const sample = new THREE.Vector3(), closest = new THREE.Vector3();
+    function blocked(x, z, y = height(x, z)) {
+      const entry = cells.get(key(tile(x), tile(z)));
+      if (!entry) return false;
+      if (entry.trunks) for (const trunk of entry.trunks) {
+        if (y > trunk.high || y + 1.7 < trunk.low) continue;
+        if ((x - trunk.x) ** 2 + (z - trunk.z) ** 2 < trunk.radiusSq) return true;
+      }
+      // Retain the game's polygon collision. Test additional mesh obstacles
+      // at torso and head height (e.g. gate stone, lamp posts and overhangs).
+      for (const k of entry.faces) {
+        if (data[k + 10] < y + 0.53 || data[k + 9] > y + 1.76) continue;
+        readTriangle(k);
+        sample.set(x, y + 0.86, z);
+        if (triangle.closestPointToPoint(sample, closest).distanceToSquared(sample) < clearance ** 2) return true;
+        sample.y = y + 1.45;
+        if (triangle.closestPointToPoint(sample, closest).distanceToSquared(sample) < clearance ** 2) return true;
+      }
+      return false;
+    }
+
+    const ray = new THREE.Ray();
+    const right = new THREE.Vector3(), up = new THREE.Vector3();
+    const corners = Array.from({ length: 5 }, () => new THREE.Vector3());
+    const hit = new THREE.Vector3();
+    function cameraDistance(origin, direction, desired) {
+      if (desired <= 0) return 0;
+      ray.direction.copy(direction);
+      right.set(direction.z, 0, -direction.x).normalize().multiplyScalar(0.15);
+      up.crossVectors(direction, right).normalize().multiplyScalar(0.11);
+      corners[0].copy(origin);
+      for (let i = 0; i < 4; i++) {
+        corners[i + 1].copy(origin).addScaledVector(right, i & 1 ? 1 : -1)
+          .addScaledVector(up, i & 2 ? 1 : -1);
+      }
+      const ex = origin.x + desired * direction.x, ez = origin.z + desired * direction.z;
+      const ey = origin.y + desired * direction.y;
+      const low = Math.min(origin.y, ey) - 0.2, high = Math.max(origin.y, ey) + 0.2;
+      let distance = desired;
+      for (let ix = tile(Math.min(origin.x, ex)); ix <= tile(Math.max(origin.x, ex)); ix++) {
+        for (let iz = tile(Math.min(origin.z, ez)); iz <= tile(Math.max(origin.z, ez)); iz++) {
+          const faces = cells.get(key(ix, iz))?.faces;
+          if (!faces) continue;
+          for (const k of faces) {
+            if (data[k + 11]) continue; // thin bridge rails only block walking
+            if (data[k + 10] < low || data[k + 9] > high) continue;
+            readTriangle(k);
+            for (const point of corners) {
+              ray.origin.copy(point);
+              if (ray.intersectTriangle(a, b, d, false, hit)) {
+                distance = Math.min(distance, hit.distanceTo(point) - 0.22);
+              }
+            }
+          }
+        }
+      }
+      return Math.max(0, distance);
+    }
+
+    return { to3D, toMap, fromLonLat, height, blocked, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
+  }
+
+  window.PixelWorld3D = { create };
+})();
