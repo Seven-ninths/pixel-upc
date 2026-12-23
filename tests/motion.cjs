@@ -1,0 +1,94 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+global.window={};
+for (const file of ['assets3d/engine','motion3d','sleeves3d']) require('../'+file+'.js');
+const T=window.PixelEngine.THREE;
+const {create,foot}=window.PixelMotion;
+const free=()=>false;
+
+test('落脚期间鞋底与路面同速反向移动，步态每周期两次着地',()=>{
+  const dt=1/120;
+  for(const v of [1.12,1.55,2.12,3.1,4.35,6.2]) {
+    const motor=create();
+    let planted=0,steps=0;
+    for(let i=0;i<720;i++) {
+      const s=motor.advance(dt,v,false,0,free);
+      if (s.step) steps++;
+      const phase=s.phase/(2*Math.PI);
+      if (i<120 || phase<.09 || phase>.13) continue;
+      const here=foot(s,1);
+      const prev=foot({...s,phase:s.phase-2*Math.PI*dt*window.PixelMotion.cadence(v,false)},1);
+      assert.ok(Math.abs(here.z-prev.z+dt*v)<.00015,'speed '+v);
+      assert.ok(Math.abs(here.y-.093)<.002);
+      planted++;
+    }
+    assert.ok(planted>=18);
+    assert.ok(Math.abs(steps-window.PixelMotion.cadence(v,false)*12)<1.01);
+  }
+});
+
+test('空格起跳受重力影响，空中不连跳，不产生脚步，落地后恢复',()=>{
+  for(const dt of [1/120,1/30,.12]) {
+    const m=create();
+    m.advance(dt,1.55,false,2,free);
+    assert.equal(m.jump(),true);
+    let peak=0,touch=0;
+    for(let i=0;i<1.2/dt;i++) {
+      const s=m.advance(dt,1.55,false,2,free);
+      if(s.airborne) {
+        assert.equal(m.jump(),false);
+        assert.equal(s.step,false);
+      }
+      if(s.landed)touch++;
+      assert.ok(s.offset>=0);
+      peak=Math.max(peak,s.offset);
+    }
+    assert.ok(peak>.56 && peak<.58);
+    assert.equal(touch,1);
+    assert.ok(m.jump());
+    m.reset();
+    assert.equal(m.state.offset,0);
+    assert.equal(m.state.airborne,false);
+  }
+});
+
+test('跳上台阶、跳下台阶、低顶净空、切换骑车',()=>{
+  for(const step of [.141,-.282,0]) {
+    const m=create();
+    m.advance(.01,0,false,0,free);
+    m.jump();
+    let peak=0;
+    for(let i=0;i<100;i++) {
+      const y=i>=22?step:0;
+      const s=m.advance(.01,0,false,y,h=>step===0 && h>.19);
+      peak=Math.max(peak,s.offset+y);
+      if(i===26 && step) assert.ok(Math.abs(s.offset+y-(3.52*.27-5.4*.27**2))<.001);
+    }
+    assert.equal(m.state.offset,0);
+    if(!step) assert.ok(peak<=.19 && peak>.18);
+    m.jump();
+    m.advance(.1,5,true,0,free);
+    assert.equal(m.state.airborne,false);
+  }
+});
+
+test('第一人称双臂交替前摆，竖屏可见，渲染后恢复主场景设置',()=>{
+  const arms=window.PixelSleeves.create(T),pose=create().state;
+  const renderer={autoClear:true,clearDepth(){},render(scene,camera){
+    assert.equal(this.autoClear,false);
+    const left=scene.getObjectByName('左臂与手表'),right=scene.getObjectByName('右臂');
+    assert.equal(left.position.y>right.position.y,pose.phase>0);
+    for(const arm of [left,right]){
+      assert.ok(arm.geometry.attributes.position.array.every(Number.isFinite));
+      assert.ok(Math.abs(arm.position.clone().project(camera).x)<1);
+    }
+  }};
+  for(const aspect of [.5,1.78]) for(const phase of [0,Math.PI]){
+    Object.assign(pose,{weight:1,phase});
+    arms.update(aspect,pose,{},0,780);
+    arms.draw(renderer);
+    assert.ok(renderer.autoClear);
+  }
+  arms.dispose();
+});

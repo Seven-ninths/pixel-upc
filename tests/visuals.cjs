@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','motion3d','sleeves3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -32,26 +32,32 @@ test('走跑和骑车姿态的关节坐标有效，脚和轮胎贴近地面',()=
   const scene=new T.Scene();
   const cast=window.PixelActors3D.create(T,scene);
   const actor={kind:'player',id:'player',x:0,y:0,z:0,yaw:0};
-  for (const speed of [0,5,9,12]) {
+  for (const speed of [0,1.12,1.55,2.12,4.35,5,6.2,9,12]) {
     Object.assign(actor,{moving:speed>0,speed,cycling:speed===12});
-    for(let i=0;i<60;i++) {
+    const feet=scene.getObjectByName(actor.cycling?'自行车胎':'运动鞋');
+    const matrix=new T.Matrix4(),point=new T.Vector3(),positions=feet.geometry.attributes.position;
+    let contacts=0,flight=0;
+    for(let i=0;i<90;i++) {
       cast.update({actors:[actor],dt:1/30,time:i/30});
       scene.traverse(m=>{
         if (m.isInstancedMesh && m.count) assert.ok(m.instanceMatrix.array.subarray(0,m.count*16).every(Number.isFinite));
       });
-    }
-    const feet=scene.getObjectByName(actor.cycling?'自行车胎':'运动鞋');
-    assert.equal(feet.count,actor.cycling ? 2 : 4); // 两个轮胎或两只鞋各自的鞋面与鞋底
-    // Rotating an axis-aligned bounding box overestimates a rolling tyre.
-    const matrix=new T.Matrix4(),point=new T.Vector3(),positions=feet.geometry.attributes.position;
-    let low=Infinity;
-    for(let j=0;j<feet.count;j++) {
-      feet.getMatrixAt(j,matrix);
-      for (let k=0;k<positions.count;k++) {
-        low=Math.min(low,point.fromBufferAttribute(positions,k).applyMatrix4(matrix).y);
+      assert.equal(feet.count,actor.cycling ? 2 : 4);
+      if(i<30) continue;
+      // Sample two seconds of actual sole vertices. A running stride
+      // includes a flight interval when neither foot touches the ground.
+      let low=Infinity;
+      for(let j=0;j<feet.count;j++) {
+        feet.getMatrixAt(j,matrix);
+        for (let k=0;k<positions.count;k++)
+          low=Math.min(low,point.fromBufferAttribute(positions,k).applyMatrix4(matrix).y);
       }
+      assert.ok(low>-.02 && low<.26,'speed='+speed+' minY='+low);
+      if(Math.abs(low)<.055) contacts++;
+      else flight++;
     }
-    assert.ok(Math.abs(low)<.055, 'speed='+speed+' minY='+low);
+    if(speed<=2.12 || actor.cycling) assert.equal(contacts,60);
+    else assert.ok(contacts>=28 && flight>0,'speed='+speed+' contacts='+contacts);
   }
   cast.dispose();
   assert.equal(scene.children.length,0);

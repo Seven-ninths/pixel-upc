@@ -924,7 +924,7 @@
         content.append(building);
       } else if (shops.has(place)) {
         const {kind,address}=shops.get(place);
-        const building=card(place, address+'。价格与消费计入游戏内的生活费。');
+        const building=card(place, address+'。以下为模拟消费，价格仅用于游戏。');
         const actions=[];
         if(kind==='meal') actions.push(button('点一份套餐 · ¥'+store.foods.meal.price,
           ()=>stamp(student.eat('meal')),{primary:true}));

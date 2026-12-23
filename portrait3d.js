@@ -29,8 +29,8 @@
   // the cranium. A flatter anterior arc gives the nose and eyes room.
   function sculpt(T) {
     const profile=[
-      [-109,3,63,60],[-105,23,82,27],[-97,36,89,0],[-87,49,92,-24],
-      [-73,59,92,-45],[-57,65,94,-62],[-41,70,94,-79],[-25,76,93,-93],
+      [-109,3,63,60],[-105,19,84,27],[-97,33,92,0],[-87,46,93,-24],
+      [-73,57,92,-45],[-57,64,94,-62],[-41,70,94,-79],[-25,76,93,-93],
       [-10,78,92,-99],[2,77,93,-103],[13,77,96,-105],[33,79,95,-104],
       [51,78,90,-100],[74,70,77,-87],[96,53,55,-65],[112,27,29,-39],[117,2,-3,-5],
     ];
@@ -91,25 +91,25 @@
           tone*=1.-.14*oval(vec2(x,y+48.),vec2(4.,6.),.85);
           float u=(x-31.)/15.1;
           float arc=max(0.,1.-u*u);
-          float brow=17.6+2.8*arc-1.9*u;
-          float browLine=1.-smoothstep(2.15-aa,2.9+aa,abs(y-brow)+max(u,0.)*1.32);
+          float brow=15.3+2.7*arc+2.35*u-3.6*max(0.,u-.55);
+          float browLine=1.-smoothstep(2.45-aa,3.1+aa,abs(y-brow)+max(u,0.)*1.32);
           browLine*=1.-smoothstep(.98,1.32,abs(u));
           tone=mix(tone,vec3(.026,.017,.016),browLine*.92);
           float blink=smoothstep(.0,.091,abs(mod(faceTime+delay,4.18)-.14));
           float h=blink*pow(arc,.71);
-          float v=y-.4-u*1.45;
-          float lid=5.1*h;
+          float v=y-.4-u*1.85;
+          float lid=5.65*h;
           float eye=(1.-smoothstep(lid-aa,lid+aa,abs(v-.64*h)))*step(abs(u),1.);
           float pupil=length(vec2((x-30.)*.95,v-.44));
           vec3 iris=mix(vec3(.028,.016,.011),vec3(.48,.445,.413),smoothstep(5.1-aa,5.8+aa,pupil));
           iris*=.5+.5*smoothstep(0.,3.6,pupil);
-          iris+=vec3(.58)*oval(vec2(x-28.,v-1.8),vec2(1.2),.76);
+          iris+=vec3(.85)*oval(vec2(x-28.,v-1.8),vec2(1.38),.76);
           tone=mix(tone,iris,eye);
           float lidLine=1.-smoothstep(.72-aa,1.03+aa,abs(v-lid-.56*h));
           tone=mix(tone,vec3(.052,.026,.022),lidLine*(1.-smoothstep(.82,1.12,abs(u))));
           tone*=1.-.17*(1.-smoothstep(.0,1.+aa,abs(v-lid-3.7)))*arc;
           tone*=1.-.72*oval(vec2(x-8.,y+37.),vec2(3.3,1.6),.56);
-          float lip=y+60.-.0042*x*x;
+          float lip=y+58.-.0068*x*x;
           float lips=oval(vec2(x,lip),vec2(21.,5.1),.32);
           tone=mix(tone,tone*vec3(.84,.48,.56),lips);
           tone*=1.-.58*(1.-smoothstep(.35,1.4+aa,abs(lip)))*(1.-smoothstep(17.,23.,x));
@@ -143,6 +143,77 @@
       const light=(1.09+.38*wave+.27*Math.sin(phase*39))*(.72+.62*v);
       return [x,y,z,[light,light*.985,light*.96]];
     });
+  }
+
+  // A short taper under a side part. Each forelock has a rounded cross
+  // section, a lifted root and a thin tip, including in profile.
+  function swept(T) {
+    const cap=rings(T,28,96,(t,a)=>{
+      const n=Math.cos(a),front=Math.max(0,n),back=Math.max(0,-n);
+      const edge=.003+.041*front-.068*back+.003*Math.sin(9*a);
+      const theta=Math.asin(edge/.129)*(1-t)+1.568*t;
+      const ripple=Math.cos(27*a+6*t)+.45*Math.sin(53*a-5*t);
+      const r=Math.cos(theta)*(1+.01*ripple);
+      const shade=(.70+.45*t)*(1+.14*ripple);
+      return [.091*r*Math.sin(a),.129*Math.sin(theta),.119*r*n-.006,[shade,shade,shade]];
+    });
+    const verts=Array.from(cap.attributes.position.array);
+    const colors=Array.from(cap.attributes.color.array);
+    const faces=Array.from(cap.index.array);
+    cap.dispose();
+    const axis=new T.Vector3(),across=new T.Vector3(),normal=new T.Vector3();
+    function lock(controls,width,thick,variation) {
+      const path=new T.CatmullRomCurve3(controls.map(p=>new T.Vector3(...p).multiplyScalar(.001)));
+      const start=verts.length/3;
+      for(let i=0;i<=14;i++) {
+        const t=i/14,p=path.getPoint(t);
+        path.getTangent(t,axis);
+        normal.copy(p).normalize();
+        across.crossVectors(axis,normal).normalize();
+        normal.crossVectors(across,axis).normalize();
+        const taper=.00003+.001*Math.pow(Math.sin(Math.PI*(t*.86+.14)),.76);
+        for(let j=0;j<12;j++) {
+          const a=j*circle/12;
+          const ridge=1+.093*Math.cos(a*5+t*1.8);
+          const point=p.clone().addScaledVector(across,width*taper*Math.sin(a))
+            .addScaledVector(normal,thick*taper*ridge*Math.cos(a));
+          // Follow the curve of the skull toward the temples.
+          const dome=Math.max(0,point.y-.061)*Math.min(1,(point.x/.083)**2)*.49;
+          verts.push(point.x,point.y-dome,point.z);
+          const c=variation*(.76+.32*Math.cos(a)+.19*Math.cos(5*a+1.8*t))*(1.32-.63*t);
+          colors.push(c,c*.97,c*.94);
+          if(i) {
+            const k=start+(i-1)*12+j,l=start+(i-1)*12+(j+1)%12;
+            faces.push(k,l,k+12,l,l+12,k+12);
+          }
+        }
+      }
+    }
+    for(const s of [-1,1]) {
+      for(let i=0;i<5;i++) {
+        const d=47-21*i;
+        lock([[s*38,102,d-25],[s*69,76,d-8],[s*84,41,d],[s*81,1-i*3,d+7]],16,6,.91);
+      }
+    }
+    for(let i=0;i<7;i++) {
+      const x=10-i*10;
+      lock([[x-17,97,-52],[x-10,122-i*1.9,2],[x+8,123-i*3.2,48],
+        [x+12,92-i*4,88-i*3],[x-7,49-i*3,102-i*5]],17,11,1.3+.19*Math.sin(i*4));
+    }
+    for(let i=0;i<5;i++) {
+      lock([[24+i*5,99,-43],[22+i*8,118-i*5,17],[29+i*10,93-i*6,67-i*5],
+        [56+i*6,51-i*4,80-i*9],[64+i*4,22-i*5,70-i*10]],16,11,1.22+.16*Math.sin(i));
+    }
+    lock([[-15,80,56],[-49,75,88],[-62,56,79],[-78,12,55]],15,10,1.13);
+    lock([[20,98,49],[8,98,89],[-17,68,107],[-44,31,90],[-43,21,87]],13,9,1.68);
+    lock([[21,101,43],[29,97,85],[50,62,96],[69,25,71]],10,8,1.53);
+    lock([[4,103,73],[-19,87,101],[-52,58,89],[-72,19,58]],12,8,1.37);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    g.setIndex(faces);
+    g.computeVertexNormals();
+    return g;
   }
 
   // Shoulder webbing follows the chest, turns over the collar and ends in
@@ -198,7 +269,7 @@
   ];
   const arm=[
     [-.187,.24,.24],[-.145,.68,.68],[-.07,.95,.94],[.08,1,.99],[.32,.96,.96],
-    [.59,.91,.91],[.77,.87,.87],[.84,.91,.9],[.91,.83,.84],[1,.86,.84],
+    [.335,.96,.96],[.46,.94,.94],[.475,.94,.94],[.84,.91,.9],[1,.86,.84],
     [1.09,.8,.79],[1.15,.87,.85],[1.25,.81,.83],[1.51,.75,.78],
     [1.62,.78,.76],[1.68,.73,.74],[1.74,.79,.78],[1.78,.63,.61],[1.84,.62,.61],[1.844,.39,.36]
   ];
@@ -228,7 +299,7 @@
     let used=0;
     const point=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3(),w=new T.Vector3();
     const tint=new T.Color();
-    function limb(matrix,isArm,side,paint,x,y,z,my,mz,ey,ez) {
+    function limb(matrix,isArm,side,paint,x,y,z,my,mz,ey,ez,trim) {
       if(used>=capacity) return false;
       const profile=isArm?arm:leg;
       const start=used++*count*rows;
@@ -238,6 +309,7 @@
       tint.set(paint);
       for(let r=0;r<rows;r++) {
         const [t,wide,deep]=profile[r];
+        if(trim) tint.set((r===5 || r===6 || r>=17)?trim:paint);
         const roll=a+bend*Math.max(0,Math.min(1,(t-.79)/.42));
         const c=Math.cos(roll),s=Math.sin(roll);
         const cy=t<=1?y+t*(my-y):my+(t-1)*(ey-my);
@@ -279,5 +351,5 @@
     }
     return {limb,finish,dispose(){g.dispose();}};
   }
-  window.PixelPortrait={sculpt,skinMaterial,hair,clothing,textile,strap};
+  window.PixelPortrait={sculpt,skinMaterial,hair,swept,clothing,textile,strap};
 })();

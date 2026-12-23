@@ -105,11 +105,11 @@ window.PixelEngine = { THREE, GLTFLoader };
 
 ## 玉兰苑与生活区店铺
 
-按 M 打开地图，在「校园店铺与服务」中选一个地点。游戏提供九个入口，涵盖玉兰苑沿街的肯德基、超级奶爸和优同便利，11 号公寓的维客校园超市与沪上阿姨，15、17 和研 2 的三家超市或便利店，以及 3 号公寓的快递服务中心。
+按 M 打开「校园店铺与服务」可选择玉兰苑附近的肯德基和四个公寓超市。按 E 查看校方资料与地图点位。校方资料用于确认设施与所在片区，地图用于定位。入口、外观和橱窗是美术近似，消费项目和价格只用于游戏。
 
-- [学校就餐说明](https://cie.upc.edu.cn/admission_cn/xysh1/xyss.htm)、[高德的肯德基石油大学店](https://www.amap.com/place/B0FFJFZ646)和[玉兰苑](https://ditu.amap.com/place/B021407844)用来核对餐厅与店名。[肯德基地图点位](https://www.openstreetmap.org/node/8579025243)投影到玉兰苑靠荟萃路的西立面，招牌朝向街道。
-- [学校后勤服务指南](https://hqc.upc.edu.cn/2026/0904/c22148a499027/page.htm)列出了生活区超市和快递服务点所在的楼栋。具体店名与经纬度来自 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，采用 ODbL 许可。可在 `campus-view.js` 的 `outlets` 中查看对应节点编号。店名可能随商户更替变化。
-- 地图标记保留原始经纬度。游戏根据建筑外墙放置门面，再向路边平移 2.65 米作为导航落点。店宽、橱窗陈设和灯光是美术估计，未用高德三维模型测量。
+- [学校就餐说明](https://cie.upc.edu.cn/admission_cn/xysh1/xyss.htm)确认校内有肯德基。[高德店铺页](https://www.amap.com/place/B0FFJFZ646)和[地图点位](https://www.openstreetmap.org/node/8579025243)用于定位。游戏将入口投影到玉兰苑靠荟萃路的立面，不认定实际店铺的楼层和门宽。
+- [学校后勤服务指南](https://hqc.upc.edu.cn/2026/0904/c22148a499027/page.htm)列出的生活区超市位于 11、15、17 号和研 2 公寓。只展示超市类别，未确认现运营商。© [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)提供的点位采用 ODbL 许可，节点编号见 `campus-view.js` 中的 `outlets`。导航落点向路边偏移 2.65 米，便于游戏中通行。
+- 不采用单一旧地图记录推断饮品店和便利店的营业状态。[快递网点招租公告](https://gzc.upc.edu.cn/2026/0204/c22664a483601/page.htm)提到新旧址过渡，[离校服务指南](https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm)列的是毕业季服务地点，尚不足以确认常设门店的精确入口，因此不在游戏中标记。
 
 ## 逸夫楼与南门中轴
 

@@ -65,7 +65,7 @@ test('地图经纬度落在真实 GLB 屋顶顶点，校准钟塔后四角贴合
   });
 });
 
-test('从出生点沿 83 条道路导航，每 30 厘米检查三维、二维碰撞和传送落点',()=>{
+test('从出生点沿 79 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
   let count=0;
   for(const dest of world.labels) {
     const line=geo.correctRoute(nav.route(world.spawn,dest));
@@ -85,7 +85,7 @@ test('从出生点沿 83 条道路导航，每 30 厘米检查三维、二维碰
       }
     }
   }
-  assert.equal(count,83);
+  assert.equal(count,79);
 });
 
 test('校外建筑保留地图编号和已知层数，场地与外部道路分层',()=>{
@@ -319,11 +319,14 @@ test('逸夫楼两级屋面、钟塔、采光院和外阶与碰撞表一致',()=
   }
 });
 
-test('九个店铺落点贴合对应墙面，相邻招牌留出间隙',()=>{
-  assert.equal(world.shops.length,9);
+test('五个店铺落点可达且均附有校方资料和地图来源',()=>{
+  assert.deepEqual(world.shops.map(s=>s.name),['肯德基（石油大学店）','超市（11 号公寓）','超市（15 号公寓）',
+    '超市（17 号公寓）','超市（研 2 公寓）']);
   const ids=new Set();
   for(const shop of world.shops){
     const {id,east,north,u,v,width}=shop.shop;
+    assert.ok(shop.sources.some(link=>new URL(link.url).hostname.endsWith('.upc.edu.cn')));
+    assert.ok(shop.sources.some(link=>link.url==='https://www.openstreetmap.org/node/'+id));
     assert.ok(!ids.has(id));
     ids.add(id);
     const point=window.PixelAvenue.point(T,world,east,1.3,north);
