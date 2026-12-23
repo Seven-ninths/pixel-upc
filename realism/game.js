@@ -394,9 +394,9 @@
 
   // Keep navigation, its time estimate and fast-forward on the same metres/second scale.
   const paces = {
-    slow:   { walk: 2.4, run: 5, auto: 4, bike: 7, sprint: 10 },
-    normal: { walk: 5, run: 9, auto: 8, bike: 12, sprint: 16 },
-    fast:   { walk: 8, run: 14, auto: 13, bike: 18, sprint: 23 },
+    slow:   { walk: 1.12, run: 3.1, auto: 4, bike: 7, sprint: 10 },
+    normal: { walk: 1.55, run: 4.35, auto: 8, bike: 12, sprint: 16 },
+    fast:   { walk: 2.12, run: 6.2, auto: 13, bike: 18, sprint: 23 },
   };
   const paceSelect = byId('pace3d');
   const savedPace = readPref('pace3d');
@@ -627,7 +627,7 @@
     walkStart.disabled = !name;
     mapTeleport.disabled = !name;
     const destination = selectedDestination();
-    byId('map-route-message').textContent = destination?.shop ? destination.shop.address+' · 浅色方框为店门外落点。' : destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
+    byId('map-route-message').textContent = destination?.shop ? destination.shop.address+' · 方框为游戏落点，入口位置为示意。' : destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
     redrawMap();
   }
 
@@ -988,7 +988,10 @@
   });
   modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
   byId('load-cancel').addEventListener('click', () => switchView(false));
-  byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
+  byId('camera-toggle').addEventListener('click', event => {
+    spatial?.toggleCamera();
+    if (event.detail) event.currentTarget.blur();
+  });
   byId('film-view').addEventListener('click', event => spatial?.nextComposition(event.shiftKey));
   byId('aerial-toggle').addEventListener('click', () => spatial?.toggleAerial());
   function openSettings() {
@@ -1067,6 +1070,14 @@
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches?.('input, textarea, select') || (modalOpen() && !mapDialog.open)) return;
     const key = event.key.toLowerCase();
+    if (three && !mapDialog.open && (event.code === 'Space' || key === ' ')) {
+      // Keep keyboard activation for focused controls. A mouse click on the
+      // camera toggle should return control to the game.
+      if (event.target.closest?.('button:focus-visible,summary,a,[contenteditable]')) return;
+      event.preventDefault();
+      if (!event.repeat && !bikeActive && !conversation) spatial.jump();
+      return;
+    }
     if (three && !mapDialog.open && (key === 'h' || (key === 'escape' && document.body.classList.contains('clean-view')))) {
       event.preventDefault();
       if (!event.repeat) document.body.classList.toggle('clean-view');

@@ -55,12 +55,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js?v=a15cc89', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=a15cc89', window.PixelGrounds],
+      ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js?v=12b29a7', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=12b29a7', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js', window.PixelPortrait], ['actors3d.js', window.PixelActors3D],
-      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=a15cc89', window.PixelPaving3D],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=12b29a7', window.PixelPortrait], ['actors3d.js?v=12b29a7', window.PixelActors3D],
+      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=12b29a7', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -394,6 +394,15 @@
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
     window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees);
     const cast = window.PixelActors3D.create(T,scene);
+    const motion=window.PixelMotion.create();
+    let sleeves=null,showArms=false;
+    function jump() {
+      return active && !aerial && motion.jump();
+    }
+    function renderFrame() {
+      renderer.render(scene,camera);
+      if(showArms) sleeves.draw(renderer);
+    }
     const walkers=window.PixelAvenue.pedestrians(T,world);
     const audio = window.PixelAudio3D?.create();
     const drawRoute = routeDisplay(T,scene,geo);
@@ -487,6 +496,8 @@
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
       if (target) face(target,player);
       last = null;
+      motion.reset();
+      showArms=false;
       speed = 0;
       lastDrag = -10;
       actual = distance;
@@ -499,7 +510,9 @@
     function clear(point) {
       const pos = geo.to3D(point,last?.y);
       if (Math.hypot(pos.x-env.pole.x,pos.z-env.pole.z)<1.85) return false;
-      return !geo.blocked(pos.x,pos.z,pos.y) && (!last || Math.abs(last.y-pos.y) < 1.05);
+      if (geo.blocked(pos.x,pos.z,pos.y) || (last && Math.abs(last.y-pos.y)>=1.05)) return false;
+      // An airborne player still collides with the ground-level footprint.
+      return !motion.state.airborne || !geo.blocked(pos.x,pos.z,last.y+motion.state.offset);
     }
     function leaveBay() {
       seaView = false;
@@ -613,7 +626,18 @@
         if (zoom!==camera.zoom) {camera.zoom=zoom;camera.updateProjectionMatrix();}
       }
       pivot.copy(composition?.focus ?? (seaView ? env.bayFocus : pos));
-      pivot.y += composition ? 0 : seaView ? -5 : aerial ? 26 : firstPerson ? 1.58 : 1.48;
+      pivot.y += composition ? 0 : seaView ? -5 : aerial ? 26 : firstPerson ? 1.61 : 1.48;
+      if (!aerial) {
+        const {offset,phase,weight,sprint,air,compress}=motion.state;
+        pivot.y+=(firstPerson ? offset : .43*offset)-(firstPerson ? .078 : .04)*compress;
+        if(firstPerson) {
+          const bob=weight*(1-air);
+          const sway=.013*bob*Math.sin(phase-.16);
+          pivot.x+=sway*Math.cos(a);
+          pivot.z+=sway*Math.sin(a);
+          pivot.y-=bob*(.011+.009*sprint)*Math.cos(2*phase-.42);
+        }
+      }
       const allowed = composition ? shotDistance()
         : seaView ? Math.max(65,flightDistance*1.36)
         : aerial ? geo.cameraDistance(pivot,back,flightDistance)
@@ -706,6 +730,13 @@
       player.bearing = (composition || seaView) ? heading : bearing;
       if (travel && autonomous !== travel) lastDrag = -10;
       autonomous = travel;
+      const stride=motion.advance(dt,speed,player.cycling,pos.y,
+        h=>geo.blocked(pos.x,pos.z,pos.y+h));
+      showArms=firstPerson && !aerial && !player.cycling && !conversation;
+      if(showArms) {
+        sleeves??=window.PixelSleeves.create(T);
+        sleeves.update(camera.aspect,stride,player,elapsed,details.minutes);
+      }
       setCamera(pos,dt,travel);
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
       env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
@@ -723,7 +754,7 @@
         ring.scale.setScalar(1 + .05 * Math.sin(elapsed * 3));
       }
       const actors = [];
-      if (actual>(distance<1.95 ? .94 : 1.9)) actors.push({id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04,z:pos.z,
+      if (actual>(distance<1.95 ? .94 : 1.9)) actors.push({id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04+stride.offset,z:pos.z,gait:stride,
         yaw:Math.PI+north-heading,moving:speed>.05,speed,cycling:player.cycling,highlight:false});
       const reach = preset==='low'?95:180;
       const used = new Set();
@@ -780,12 +811,12 @@
       for (const id of actorState.keys()) if (!used.has(id)) actorState.delete(id);
       walkers(actors,focus,elapsed,details.minutes);
       cast.update({actors,dt,time:elapsed,camera,frustum:preset === 'low' ? env.frustum : null});
-      audio?.update({dt,speed,cycling:player.cycling,minutes:details.minutes,weather:details.weather,nearby:$('location-name').textContent,paused:!!conversation});
+      audio?.update({dt,speed,cycling:player.cycling,gait:stride,minutes:details.minutes,weather:details.weather,nearby:$('location-name').textContent,paused:!!conversation});
       labels.hidden = aerial;
       if (aerial) clickable = [];
       else placeLabels(actors,pos,travel,$('markers3d').checked && details.goal ? details.goalName : null);
       last = pos.clone();
-      renderer.render(scene,camera);
+      renderFrame();
       if (selectedQuality === 'auto' && dt>0 && dt<.119) {
         frameCount++;
         frameTime+=dt;
@@ -800,11 +831,11 @@
 
     progress(95,'正在准备人物和镜头…');
     return {
-      draw, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
+      draw, jump, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
       correctRoute: geo.correctRoute, landing: geo.landing,
       sound(value) { audio?.sound(value); },
       mute() { audio?.update({dt:0,paused:true}); },
-      capture() { renderer.render(scene,camera); return canvas; },
+      capture() { renderFrame(); return canvas; },
       suspend() { active=false; audio?.sound(false); touch.clear(); },
       dispose() {
         if (aerial) toggleAerial();
@@ -813,6 +844,7 @@
         audio?.dispose();
         labels.replaceChildren();
         cast.dispose();
+        sleeves?.dispose();
         shade?.dispose();
         geo.dispose();
         const resources=new Set(Object.values(textures));

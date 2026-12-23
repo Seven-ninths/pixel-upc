@@ -83,7 +83,7 @@
       }
     }
 
-    function update({ speed = 0, cycling, weather, minutes = 720, dt, nearby, paused }) {
+    function update({ speed = 0, cycling, gait, weather, minutes = 720, dt, nearby, paused }) {
       if (!enabled || !ctx || disposed) return;
       if (paused || document.hidden || !(dt > 0)) { mute(); return; }
       const now = ctx.currentTime;
@@ -102,21 +102,23 @@
         lastMix = now;
         audible = true;
       }
-      if (speed < 0.1 || rolling !== !!cycling) {
+      if (gait?.airborne) return;
+      if ((!gait?.landed && speed < 0.1) || rolling !== !!cycling) {
         rolling = !!cycling;
         stride = 0;
         return;
       }
-      const sprint = Math.min(1, Math.max(0, (speed - 5) / 4));
-      const cadence = window.PixelActors3D?.playerCadence?.(speed, cycling) ?? 0;
-      stride += Math.min(0.1, dt) * cadence * (cycling ? 6 : 2);
-      if (stride < 1) return;
-      stride %= 1;
+      const sprint = gait?.sprint || 0;
+      if (cycling) {
+        stride += dt * window.PixelMotion.cadence(speed,true) * 6;
+        if (stride < 1) return;
+        stride %= 1;
+      } else if (!gait?.step && !gait?.landed) return;
       alternate = !alternate;
       const source = ctx.createBufferSource(), gain = ctx.createGain();
       source.buffer = cycling ? chain : step;
       source.playbackRate.value = (alternate ? 0.96 : 1.04) + Math.random() * 0.055;
-      gain.gain.value = cycling ? 0.031 : 0.061 + sprint * 0.018;
+      gain.gain.value = cycling ? 0.031 : gait?.landed ? 0.103 : 0.061 + sprint * 0.018;
       source.connect(gain).connect(master);
       source.start();
     }

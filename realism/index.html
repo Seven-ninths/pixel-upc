@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18332d">
   <title>实景版 · 唐岛湾漫游 | 像素 UPC</title>
-  <meta name="campus-version" content="realism-a15cc89">
+  <meta name="campus-version" content="realism-12b29a7">
   <style>
     #startup-error {
       box-sizing: border-box;
@@ -48,25 +48,27 @@
   <link rel="stylesheet" href="missions.css">
   <script defer src="campus.js"></script>
   <script defer src="campus-details.js"></script>
-  <script defer src="campus-view.js?v=a15cc89"></script>
+  <script defer src="campus-view.js?v=12b29a7"></script>
   <script defer src="landmarks.js"></script>
   <script defer src="collision.js"></script>
   <script defer src="navigation.js"></script>
   <script defer src="activities.js"></script>
   <script defer src="life.js"></script>
   <script defer src="lecture-content.js"></script>
-  <script defer src="student.js?v=a15cc89"></script>
+  <script defer src="student.js?v=12b29a7"></script>
   <script defer src="missions.js"></script>
   <script defer src="social.js"></script>
   <script defer src="rooms3d.js" data-optional="3d"></script>
-  <script defer src="student-ui.js?v=a15cc89"></script>
+  <script defer src="student-ui.js?v=12b29a7"></script>
   <script defer src="render.js"></script>
-  <script defer src="audio3d.js" data-optional="3d"></script>
+  <script defer src="audio3d.js?v=12b29a7" data-optional="3d"></script>
   <script defer src="traffic3d.js" data-optional="3d"></script>
-  <script defer src="shade3d.js?v=a15cc89" data-optional="3d"></script>
-  <script defer src="frontages3d.js?v=a15cc89" data-optional="3d"></script>
-  <script defer src="campus3d.js?v=a15cc89" data-optional="3d"></script>
-  <script defer src="game.js?v=a15cc89"></script>
+  <script defer src="shade3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="motion3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="sleeves3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="frontages3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="campus3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="game.js?v=12b29a7"></script>
   <link rel="icon" href="data:,">
   <meta name="campus-glb" content="assets3d/campus.glb">
 </head>
@@ -96,7 +98,7 @@
 
     <header class="top-bar">
       <div class="location hud-surface">
-        <h1 title="像素 UPC · 实景版 a15cc89">唐岛湾 <span aria-hidden="true">·</span> 实景版</h1>
+        <h1 title="像素 UPC · 实景版 12b29a7">唐岛湾 <span aria-hidden="true">·</span> 实景版</h1>
         <p><span class="location-pin" aria-hidden="true"></span><span class="visually-hidden">附近地标：</span><span id="location-name">南门</span></p>
       </div>
       <nav class="actions" aria-label="漫游工具">
@@ -198,7 +200,7 @@
     </div>
 
     <div class="bottom-bar">
-      <p class="help hud-surface"><kbd>WASD</kbd> 移动 <span class="divider" aria-hidden="true"></span> <kbd>Shift</kbd> 加速 <span class="only-3d"> · 拖动转向 · 滚轮缩放</span></p>
+      <p class="help hud-surface"><kbd>WASD</kbd> 移动 <span class="divider" aria-hidden="true"></span> <kbd>Shift</kbd> 加速 <span class="only-3d"> · <kbd>空格</kbd> 跳跃 · 拖动转向 · 滚轮缩放</span></p>
       <div id="joystick" class="joystick" aria-label="漫游方向摇杆" role="group">
         <span id="joystick-thumb" class="joystick-thumb" aria-hidden="true"></span>
       </div>
@@ -211,7 +213,7 @@
   <dialog class="activity-dialog" id="view-options" aria-labelledby="view-title">
     <header class="dialog-header"><h2 id="view-title">三维漫游设置</h2><button type="button" id="options-close">继续漫游</button></header>
     <label>画质<select id="quality"><option value="auto">自适应</option><option value="low">流畅</option><option value="medium">均衡</option><option value="high">高清 · 动态阴影</option></select></label>
-    <label>移动速度<select id="pace3d"><option value="slow">散步</option><option value="normal" selected>快走 · 默认</option><option value="fast">赶课</option></select></label>
+    <label>移动速度<select id="pace3d"><option value="slow">散步</option><option value="normal" selected>步行 · 默认</option><option value="fast">赶课</option></select></label>
     <label>天气<select id="weather3d"><option value="clear">晴天</option><option value="rain">雨天</option><option value="snow">飘雪</option><option value="fog">薄雾</option><option value="wind">大风</option></select></label>
     <label>显示地点和同学姓名<input id="markers3d" type="checkbox" checked></label>
     <label>环境音和脚步声<input id="audio3d" type="checkbox"></label>
@@ -293,10 +295,12 @@
       <button id="help-close" type="button" autofocus>关闭 <kbd aria-hidden="true">Esc</kbd></button>
     </header>
     <dl class="help-keys">
+      <div><dt>场景说明</dt><dd>建筑外观、店铺入口与绿化为近似模型。人物、课程、消费及室内场景为游戏模拟。按 E 查看地标来源。</dd></div>
       <div><dt><kbd>WASD</kbd> <kbd>↑↓←→</kbd></dt><dd>移动。手机上拖动左下角摇杆。</dd></div>
+      <div><dt><kbd>空格</kbd></dt><dd>在 3D 地面步行或跑步时跳跃，也可以原地跳。落地后可再次起跳。</dd></div>
       <div><dt><kbd>Shift</kbd></dt><dd>加速。手机上把摇杆推向边缘。</dd></div>
       <div><dt><kbd>V</kbd> <kbd>C</kbd></dt><dd>3D 下切换视角、回正镜头。按住鼠标或单指拖动环视，滚轮或双指缩放。</dd></div>
-      <div><dt><kbd>G</kbd></dt><dd>切换 14 个视频机位。按 Shift + G 反向切换，从地面可直达全校俯瞰，再看西区球场和东馆露台。按 C 回正，按 B 落地。</dd></div>
+      <div><dt><kbd>G</kbd></dt><dd>切换 34 个视频机位。按 Shift + G 反向切换，从地面可直达全校俯瞰，再看西区球场和东馆露台。按 C 回正，按 B 落地。</dd></div>
       <div><dt><kbd>B</kbd></dt><dd>切换航拍视角。拖动环绕校园，滚轮调整距离，按 V 转向海湾。再按 B 返回地面。</dd></div>
       <div><dt><kbd>H</kbd></dt><dd>隐藏或恢复漫游界面。按 Esc 也可恢复。</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>停止导航、收起面板，或在 3D 下打开设置暂停漫游。</dd></div>

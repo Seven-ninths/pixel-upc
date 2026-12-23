@@ -13,7 +13,7 @@
   const REPORT_LIMIT = EXAM_DAY + DAYS_PER_WEEK;
   const calendar = Object.freeze({ teachingWeeks: TEACHING_WEEKS, examWeek: TEACHING_WEEKS + 1, examDayIndex: EXAM_DAY,
     daysPerWeek: DAYS_PER_WEEK, teachingDays: 4, dayMinutes: DAY });
-  const DEFAULT_PROFILE = { name: '石大同学', shirt: '#50859a', hair: '#241e20', skin: '#e7ad7e' };
+  const DEFAULT_PROFILE = { name: '石大同学', shirt: '#21456b', hair: '#241e20', skin: '#e7ad7e' };
   const lifeDefaults = { energy: 92, hunger: 15, health: 90, allowance: WEEKLY_ALLOWANCE, mood: 76, stress: 20 };
   const foods = Object.freeze({
     meal: Object.freeze({ name: '正餐', price: 12, minutes: 20, hunger: -58, energy: 10, health: 3, mood: 4 }),

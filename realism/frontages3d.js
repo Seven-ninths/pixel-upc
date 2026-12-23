@@ -179,7 +179,7 @@
         rect(x,532,130,213,'#fff0cf');
         rect(x+6,538,118,122,i?'#a91e25':'#db5925');
         ink.fillStyle='#fff9f1';ink.font='bold 17px "Microsoft YaHei",sans-serif';
-        ink.fillText(i?'香脆薯条':'招牌汉堡',x+65,556);
+        rect(x+31,554,68,4,'#fff9f1');
         if(i) {
           for(let j=0;j<9;j++)rect(x+32+j*7,575+9*Math.sin(j*13),6,48,j%2?'#ffd261':'#ffb53f');
           rect(x+31,606,69,43,'#ffefe0');
@@ -254,7 +254,7 @@
         for(let j=0;j<count;j++) {
           const x=side*(1.04+(j+.5)*bay);
           box(x,mid,.637,bay-.074,head-.21,.042,j%2?0x43636a:0x365860);
-          if(kind==='market' || kind==='parcel') {
+          if(kind==='market') {
             panel(x,mid+.635,.663,bay-.077,head-1.485,757,1172,1010,1277);
           } else {
             const start=(side<0?j%2:1-j%2)?884:757;

@@ -11,14 +11,6 @@
   const bagTones = [0x2b4357, 0xd19b55, 0x4b695d, 0x885166, 0x535778, 0x723f37];
   const ink = 0x202839, cream = 0xfff5df, gold = 0xffc445;
 
-  // Travel is accelerated for campus-scale distances. Share a bounded visual
-  // cadence with the audio layer, in full strides or pedal rotations per second.
-  function playerCadence(speed, cycling) {
-    if (cycling) return Math.min(1.55, speed * 0.095);
-    if (speed <= 5) return Math.min(speed / 1.16, 1.25 * Math.sqrt(speed / 5));
-    return Math.min(1.65, 1.25 + (speed - 5) * 0.1);
-  }
-
   function seedFor(id) {
     const text = String(id);
     let hash = 2166136261;
@@ -215,6 +207,7 @@
     const straps=sides.map(side=>batch('背包肩带',portraits.strap(T,side),16,weave));
     const portrait=batch('面部轮廓',portraits.sculpt(T),12,skinMat);
     const hairstyle=batch('发丝与鬓角',portraits.hair(T),12,hairMat);
+    const swept=batch('侧分短发',portraits.swept(T),1,hairMat);
     const satchel=profile('书包与前袋',[
       [-.5,.03,.04],[-.486,.78,.76],[-.435,.97,.96],[-.24,1,1],[.18,.96,.92],
       [.36,.91,.84],[.46,.73,.64],[.5,.32,.45],[.51,.01,.02]
@@ -232,9 +225,9 @@
       shape(detailed?tapered:far,p,c,x,(y+endY)*.5,(z+endZ)*.5,w,length+w*.57,d,
         Math.atan2(z-endZ,y-endY));
     }
-    function backpack(anchor, cloth, bob, sway, bottle) {
+    function backpack(anchor, cloth, bob, sway, bottle, player) {
       const parent=bone(anchor,0,bob,0,0,0,sway);
-      const webbing=0x222c37, leather=0xa96639;
+      const webbing=0x15202c, leather=player?0xdc7b34:0xa96639;
       shape(satchel,parent,webbing,0,.275,-.14,.315,.435,.12);
       shape(satchel,parent,cloth,0,.271,-.201,.30,.428,.159);
       if (!detailed) return;
@@ -266,14 +259,19 @@
       }
       shape(block,parent,leather,0,.352,-.272,.067,.049,.009);
       shape(box,parent,0x57341f,0,.352,-.278,.034,.009,.004);
+      if(player) {
+        for(const s of sides) shape(block,parent,0x819096,s*.101,.145,-.313,.009,.069,.008,0,0,-s*.28);
+        shape(block,parent,0xbec8c9,0,.151,-.317,.083,.01,.005);
+      }
       round(parent,cloth,0,.083,-.22,.293,.066,.147,0,0,0,.65);
     }
 
-    function face(head,skin,hair,style,glasses) {
+    function face(head,skin,hair,style,glasses,player) {
       if (close) {
         shape(portrait,head,skin,0,0,0,1,1,1);
         round(head,hair,0,.047,-.018,.173,.158,.199);
-        shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
+        if(player) shape(swept,head,hair,0,0,0,1,1,1,0,0,0,1.54);
+        else shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
       } else {
         shape(detailed?skull:far,head,skin,0,0,0,.164,.224,.198);
         round(head,hair,0,.061,-.017,.189,.146,.219);
@@ -304,28 +302,38 @@
       const {seed,phase,weight,sprint}=pose;
       const skin=entity.skin || (player ? 0xe5b492 : skinTones[seed%skinTones.length]);
       const hair=entity.hair || (player ? 0x241e20 : hairTones[(seed>>>3)%hairTones.length]);
-      const shirt=entity.color || entity.shirt || 0x50859a;
-      const pants=player ? 0x304059 : pantsTones[(seed>>>6)%pantsTones.length];
-      const bag=player ? 0x854931 : bagTones[(seed>>>11)%bagTones.length];
+      const shirt=entity.color || entity.shirt || (player?0x21456b:0x50859a);
+      const pants=player ? 0x243049 : pantsTones[(seed>>>6)%pantsTones.length];
+      const bag=player ? 0x202f40 : bagTones[(seed>>>11)%bagTones.length];
       const clock=time+seed%31;
-      const lean=bike? .32:weight*(.07+.19*sprint);
-      const swing=bike?0:weight*Math.cos(phase-.14);
-      const hipY=bike? .906:.909-weight*(.011+.025*Math.cos(phase*2-.26))+.013*weight*sprint;
-      const hipZ=bike?-.149:0;
+      const {air=0,compress=0,offset=0,lead=1}=pose;
+      const lean=bike ? .32 : weight*(.055+.17*sprint)+.12*air+.205*compress;
+      const swing=bike?0:weight*Math.cos(phase-.18)*(1-air)+lead*air;
+      const hipY=bike ? .906 : .913-weight*(.022+.028*Math.cos(phase*2-.48))-.125*compress-.055*air;
+      const hipZ=bike?-.149:-.037*compress;
       const breath=Math.sin(clock*2.64)*.003*(1-weight);
-      // Shift weight slowly while resting without sliding the planted feet.
-      const rest=bike?0:1-weight;
+      const rest=bike?0:(1-weight)*(1-air);
       const shift=rest*Math.sin(clock*.87);
-      const transfer=weight*Math.sin(phase-.18);
-      const torso=bone(base,.017*shift+.017*transfer,hipY,hipZ,lean+.018*rest,
-        .126*swing+.045*shift,.034*transfer-.033*shift);
-      shadow(base,bike?1.05:.78,bike?2.36:.77);
+      const transfer=bike?0:weight*Math.sin(phase-.18)*(1-air);
+      const torso=bone(base,.015*shift+.023*transfer,hipY,hipZ,lean+.01*rest,
+        (.112+.063*sprint)*swing+.034*shift,.042*transfer-.027*shift);
+      shadow(bone(base,0,-offset,0),bike?1.05:.78-.18*air,bike?2.36:.77-.16*air);
       if (bike) bicycle(base,pose);
       round(torso,pants,0,.007,0,.347,.199,.243);
       shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
       round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
       if (detailed) {
-        if (player || seed%3===1) {
+        if (player) {
+          // Raised varsity collar, fine piping and ribbed waistband.
+          shape(hood,torso,shirt,0,.513,-.024,.245,.109,.218,.19,0,0,.61);
+          shape(wheel,torso,ink,0,.518,.015,.164,.055,.158);
+          shape(wheel,torso,cream,0,.533,.015,.168,.006,.162);
+          shape(wheel,torso,ink,0,-.013,0,.394,.061,.267);
+          for(const s of sides) {
+            bar(torso,cream,s*.018,.48,.107,.425,.138,.004,.006,wheel);
+            shape(block,torso,cream,s*.097,.39,.13,.074,.006,.005,0,s*.19,.12*s);
+          }
+        } else if (seed%3===1) {
           shape(hood,torso,shirt,0,.491,-.083,.30,.165,.212,.37,0,0,.88);
           shape(hood,torso,shirt,0,.459,-.101,.306,.128,.215,.32,0,0,.66);
           for (const side of sides) {
@@ -348,25 +356,19 @@
       }
       if (player || seed%4!==0) {
         const bob=(bike ? .003 : .011+.007*sprint)*weight*Math.cos(phase*2-.92);
-        backpack(torso,bag,bob,-.043*swing,player || seed%3===0);
+        backpack(torso,bag,bob,-.043*swing,player || seed%3===0,player);
       }
       const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
       const head=bone(torso,0,.682+breath,.042,-lean*.88-.009+.041*glance*rest,
         -.108*swing+glance*rest*.235,-.028*transfer+.031*shift);
-      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1);
+      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player);
       for (const s of sides) {
-        // Match the stance and swing phases to the same cadence as footsteps.
-        const u=(phase/TAU+(s<0? .5:0))%1;
-        const contact=.56-.16*sprint;
-        const flight=Math.max(0,(u-contact)/(1-contact));
-        const lift=Math.sin(flight*Math.PI);
-        const reach=contact*pose.stride*.5*weight;
-        const footZ=bike?s*.128*Math.cos(phase)-.035:
-          s*.048*rest+reach*(u<contact?1-2*u/contact:2*flight*flight*(3-2*flight)-1);
-        const ankleY=bike? .411+s*.128*Math.sin(phase):.093+(.135+sprint*.16)*lift*weight;
-        const x=s*(bike? .127:.089+.013*rest);
+        const foot=window.PixelMotion.foot(pose,s);
+        const footZ=bike?s*.128*Math.cos(phase)-.035:foot.z;
+        const ankleY=bike? .411+s*.128*Math.sin(phase):foot.y;
+        const x=s*(bike? .127:.081+.02*rest);
         const dy=hipY-ankleY,dz=footZ-hipZ;
-        const bend=Math.sqrt(Math.max(0,(.409+weight*.01)**2/(dy*dy+dz*dz)-.25));
+        const bend=Math.sqrt(Math.max(0,.431**2/(dy*dy+dz*dz)-.25));
         const ky=(hipY+ankleY)/2+dz*bend,kz=(hipZ+footZ)/2+dy*bend;
         if (!close || !cloth.limb(base,false,s,pants,x,hipY,hipZ,ky,kz,ankleY,footZ)) {
           section(base,pants,x,hipY,hipZ,ky,kz,.168,.19);
@@ -375,15 +377,21 @@
         } else {
           shape(wheel,base,pants,x,ankleY+.017,footZ,.119,.034,.119,Math.atan2(kz-footZ,ky-ankleY),0,0,.76);
         }
-        const shoe=bone(base,x,ankleY,footZ,bike?0:Math.cos(flight*Math.PI)*lift*.54*weight,s*rest*.115);
+        const shoe=bone(base,x,ankleY,footZ,bike?0:foot.angle,s*rest*.115);
         shape(detailed?trainer:far,shoe,player?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
         if (detailed) {
           shape(trainer,shoe,cream,0,-.069,.054,.12,.048,.274);
+          if(player) {
+            for (const side of sides) {
+              round(shoe,ink,side*.054,-.019,.033,.009,.024,.104,-.27);
+              round(shoe,0xda7737,side*.055,-.02,-.014,.011,.034,.028);
+            }
+          }
           round(shoe,0x475460,0,-.026,-.068,.092,.04,.041);
           for (let i=0;i<3;i++) round(shoe,cream,0,.022-i*.007,.075+.021*i,.085,.009,.011);
-          if (!bike) shadow(bone(base,x,0,footZ),.235,.45,.05);
+          if (!bike && !pose.airborne) shadow(bone(base,x,0,footZ),.235,.45,.05);
         }
-        const ax=s*.209;
+        const ax=s*(player ? .219 : .209);
         let ay=.436,az=.006,ey,ez,hy,hz;
         if (bike) {
           ay=hipY+Math.cos(lean)*.436;
@@ -393,8 +401,11 @@
           ey=(ay+hy)/2-(hz-az)*elbow;
           ez=(az+hz)/2+(hy-ay)*elbow;
         } else {
-          const upper=-swing*s*(.43+.35*sprint)-.095-.38*sprint+rest*(s*.045+.022*Math.sin(clock*1.7+s));
-          const lower=upper+.24+sprint*.98;
+          const drive=-swing*s;
+          const upper=drive*(.378+.32*sprint+.32*air)-.105-.41*sprint+.19*air
+            +rest*(s*.045+.022*Math.sin(clock*1.7+s))+.18*compress;
+          const lower=upper+.26+.89*sprint+.39*air+
+            weight*(.13*drive-.082*s*Math.sin(phase-.22));
           ey=ay-.295*Math.cos(upper);
           ez=az+.295*Math.sin(upper);
           hy=ey-.302*Math.cos(lower);
@@ -403,7 +414,7 @@
         // A small natural angle at each shoulder keeps the wrists clear of the hips.
         const arm=bike?base:bone(torso,s*.436*.046,.0005,0,0,0,s*.046);
         const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
-        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz);
+        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz,player?shirt:null);
         if (!seamless) {
           section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
           section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
@@ -423,9 +434,9 @@
             round(palm,skin,-s*.005,-.044+.004*Math.abs(j-2),.026-j*.017,
               .031,.069-.006*Math.abs(j-2),.023,-.15,0,-s*.27);
           }
-          if (player && s===-1) {
+          if (player && s===1) {
             shape(wheel,palm,ink,0,.031,0,.075,.021,.084);
-            shape(block,palm,0x596a74,-.033,.031,0,.012,.035,.035);
+            shape(block,palm,0x596a74,.033,.031,0,.012,.035,.035);
           }
         }
       }
@@ -517,7 +528,7 @@
         if (!pose) {
           const seed = seedFor(key);
           pose = { seed, phase: a.kind === 'player' ? 0 : (seed % 97) * TAU / 97,
-            weight: 0, speed: 0, roll: 0, detailed: true };
+            weight: 0, speed: 0, stride: 1.4, roll: 0, detailed: true };
           poses.set(key, pose);
         }
         const isCar = a.kind === 'car', isCat = a.kind === 'cat', player = a.kind === 'player';
@@ -526,15 +537,18 @@
         detailed = pose.detailed = player || a.highlight || rangeSq <= limit * limit;
         close=player || rangeSq<10*10;
         const speed = a.moving ? Math.abs(a.speed ?? (isCar ? 8 : 1.4)) : 0;
-        pose.speed += (speed - pose.speed) * blend;
-        pose.weight += ((speed > 0.025 ? 1 : 0) - pose.weight) * blend;
-        pose.sprint = player ? clamp((pose.speed - 5) / 4) : clamp((pose.speed - 1.6) / 1.45);
-        pose.stride = a.cycling ? 3.7 : isCat ? 0.32 : 1.16 + 0.61 * pose.sprint;
-        const cadence = player ? playerCadence(speed, a.cycling)
-          : Math.min(isCat ? 3.6 : 2.3, pose.speed / pose.stride);
-        pose.phase = (pose.phase + TAU * delta * cadence) % TAU;
-        if (player && !a.cycling && pose.weight < 0.04 && !a.moving) pose.phase = 0;
-        const rollingSpeed = a.cycling ? cadence * pose.stride : speed;
+        if (isCar || isCat) {
+          pose.speed += (speed - pose.speed) * blend;
+          pose.weight += ((speed > .025 ? 1 : 0) - pose.weight) * blend;
+          pose.phase=(pose.phase+TAU*delta*Math.min(3.6,pose.speed/.32))%TAU;
+        } else if (a.gait) {
+          // The first-person camera and audio advance the very same stride
+          // even while the player's third-person body is outside the view.
+          Object.assign(pose,a.gait);
+        } else {
+          window.PixelMotion.gait(pose,delta,speed,a.cycling);
+        }
+        const rollingSpeed = a.cycling ? window.PixelMotion.cadence(speed,true)*3.7 : speed;
         pose.roll = (pose.roll + delta * rollingSpeed / 0.321) % TAU;
         // Advance poses even when the actor is offscreen, without building its parts.
         if (frustum && !player) {
@@ -580,5 +594,5 @@
     return { update, dispose };
   }
 
-  window.PixelActors3D = { create, playerCadence };
+  window.PixelActors3D = { create };
 })();
