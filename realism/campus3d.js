@@ -55,12 +55,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=8284667', window.PixelArchitecture], ['avenue3d.js?v=8284667', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=8284667', window.PixelGrounds],
+      ['architecture3d.js?v=45b5230', window.PixelArchitecture], ['avenue3d.js?v=45b5230', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=45b5230', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=8284667', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=8284667', window.PixelPortrait], ['actors3d.js?v=8284667', window.PixelActors3D],
-      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=8284667', window.PixelPaving3D],
+      ['landscape3d.js?v=45b5230', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=45b5230', window.PixelPortrait], ['actors3d.js?v=45b5230', window.PixelActors3D],
+      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=45b5230', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -84,7 +84,7 @@
     const skyColors = {
       crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[])},
       clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0}, wet:{value:0},
-      horizon: { value: fog.color },
+      horizon: { value: fog.color }, rainTime: { value: -1 },
       sunDir: { value: new T.Vector3() }, dusk: { value: 0 }, day: { value: 1 }
     };
     const sky = new T.Mesh(new T.SphereGeometry(850, 32, 18), new T.ShaderMaterial({
@@ -208,16 +208,56 @@
       surface.computeVertexNormals();
       scene.add(new T.Mesh(surface, new T.MeshLambertMaterial({color,side:T.DoubleSide})));
     }
-    const drops = new Float32Array(1000*3);
+    const drops = new Float32Array(1920*3);
     for (let i=0; i<drops.length; i+=3) {
       drops[i] = Math.random()*40-20;
       drops[i+1] = Math.random()*20-4;
       drops[i+2] = Math.random()*40-20;
     }
+    // Project each drop's trajectory, so its streak tilts with the
+    // camera. A soft disc uses the same buffer when the weather is snowy.
     const rainGeometry = new T.BufferGeometry();
-    rainGeometry.setAttribute('position', new T.BufferAttribute(drops,3));
-    const particles = new T.Points(rainGeometry, new T.PointsMaterial({color:0xeaf9ff,size:0.06,transparent:true,opacity:.82,depthWrite:false}));
-    particles.frustumCulled = false;
+    rainGeometry.setAttribute('position',new T.BufferAttribute(drops,3).setUsage(T.DynamicDrawUsage));
+    const precipitation=new T.ShaderMaterial({
+      transparent:true,depthWrite:false,
+      uniforms:{snow:{value:0},day:skyColors.day,heightPx:{value:720}},
+      vertexShader:`
+        uniform float snow,heightPx;
+        varying vec2 falling;
+        varying float fade,width;
+        void main(){
+          vec4 p=modelViewMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*p;
+          vec3 v=mat3(modelViewMatrix)*vec3(1.6,-16.,0.);
+          float distanceZ=max(.35,-p.z);
+          vec2 motion=v.xy+v.z*p.xy/distanceZ;
+          float velocity=max(.01,length(motion));
+          falling=motion/velocity;
+          float pixels=.5*heightPx*projectionMatrix[1][1]/distanceZ;
+          float diameter=mix(clamp(.012*velocity*pixels,4.,36.),clamp(.056*pixels,1.6,12.),snow);
+          gl_PointSize=diameter;
+          width=clamp(1.22/diameter,.036,.24);
+          fade=smoothstep(.6,2.1,distanceZ)*(1.-smoothstep(10.,22.,distanceZ));
+        }`,
+      fragmentShader:`
+        uniform float day,snow;
+        varying vec2 falling;
+        varying float fade,width;
+        void main(){
+          vec2 q=(gl_PointCoord-.5)*vec2(1.,-1.);
+          float along=dot(q,falling);
+          float across=dot(q,vec2(falling.y,-falling.x));
+          float streak=(1.-smoothstep(0.,width,abs(across)))*
+            (1.-smoothstep(.13,.49,abs(along)))*(.84+.72*along);
+          float flake=1.-smoothstep(.09,.5,length(q));
+          float alpha=fade*mix(.42*streak,.78*flake,snow);
+          gl_FragColor=vec4(mix(vec3(.22,.27,.36),vec3(.81,.90,.98),day),alpha);
+          #include <colorspace_fragment>
+        }`
+    });
+    const particles=new T.Points(rainGeometry,precipitation);
+    particles.frustumCulled=false;
+    particles.visible=false;
     scene.add(particles);
     const summer = new T.Color(0xffffff), spring = new T.Color(1.14,1.16,.76);
     const autumn = new T.Color(2.2,.78,.34), snow = new T.Color(0xd3e3e8);
@@ -301,18 +341,34 @@
         block.near = distance < limit + (block.near ? 15 : 0);
         node.visible = block.near && ((!low && distance < (aerial ? 280 : 145)) || frustum.intersectsBox(box));
       }
-      particles.visible = weather === 'snow' || weather === 'rain';
-      if (particles.visible) {
-        const snowing = weather === 'snow';
-        particles.material.size = snowing ? .085 : .045;
+      // Use elapsed seconds rather than the accelerated semester clock.
+      const raining = weather === 'rain';
+      skyColors.rainTime.value = raining && !aerial && !low ? Math.max(0,skyColors.rainTime.value)+dt : -1;
+      const wetWeather = weather === 'snow' || raining;
+      if(wetWeather) {
+        const snowing=weather==='snow';
+        precipitation.uniforms.snow.value=snowing?1:0;
+        precipitation.uniforms.heightPx.value=renderer.domElement.height;
+        // Keep the precipitation in world space when walking or jumping.
+        const dx=particles.visible?particles.position.x-anchor.x:0;
+        const dy=particles.visible?particles.position.y-anchor.y:0;
+        const dz=particles.visible?particles.position.z-anchor.z:0;
         particles.position.copy(anchor);
         for(let i=0;i<drops.length;i+=3) {
-          drops[i+1] -= dt*(snowing ? 1.45 : 16);
-          drops[i] += dt*(snowing ? Math.sin(i+minutes) : 1.6);
-          if (drops[i+1]<-4) { drops[i+1]+=20; drops[i]=Math.random()*40-20; }
+          const flutter=wind.value+i*.57;
+          drops[i] += dx + dt * (snowing ? .48+.69*Math.sin(flutter) : 1.6);
+          drops[i+1] += dy - dt * (snowing ? 1.43+.25*Math.cos(flutter) : 16);
+          drops[i+2] += dz + dt * (snowing ? .33*Math.cos(flutter) : 0);
+          if (drops[i+1]<-4 || drops[i+1]>=16) {
+            drops[i+1]-=20*Math.floor((drops[i+1]+4)/20);
+            drops[i]=Math.random()*40-20;
+          }
+          if(Math.abs(drops[i])>20) drops[i]-=40*Math.round(drops[i]/40);
+          if(Math.abs(drops[i+2])>20) drops[i+2]-=40*Math.round(drops[i+2]/40);
         }
-        rainGeometry.attributes.position.needsUpdate = true;
+        rainGeometry.attributes.position.needsUpdate=true;
       }
+      particles.visible=wetWeather;
     }
     return { update, frustum, skyColors, light, sun, shotLimit, bayFocus:bay.focus, pole:plaza.anchor };
   }
