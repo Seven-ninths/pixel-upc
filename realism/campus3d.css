@@ -116,3 +116,22 @@
   .is-3d .camera-actions {padding-top:4px}
   .is-3d .help {display:none}
 }
+
+#jump-button {display:none}
+@media (pointer:coarse), (max-width:600px) {
+  .is-3d .explorer:not(:has(#aerial-toggle[aria-pressed="true"])) #jump-button:not([hidden]) {
+    display:flex;flex-direction:column;gap:1px;
+    position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(46px,env(safe-area-inset-bottom));
+    width:62px;height:62px;padding:0;border-radius:50%;touch-action:none;
+    background:#193943e8;color:#fff9da;border:1px solid #f9f5dc8c;
+    box-shadow:0 3px 12px #08212b47,inset 0 0 0 3px #ffffff0d;
+    font-size:12px;line-height:1.1;user-select:none;
+  }
+  .is-3d .explorer:not(:has(#aerial-toggle[aria-pressed="true"])) #jump-button:active:not([hidden]) {
+    transform:scale(.94);background:#295559;
+  }
+  .is-3d .explorer:not(:has(#aerial-toggle[aria-pressed="true"])) #jump-button:not([hidden]) + #interact-button {
+    inset-inline:auto calc(max(12px,env(safe-area-inset-right)) + 70px);translate:none;
+    bottom:max(55px,env(safe-area-inset-bottom));max-inline-size:min(36vw,146px);
+  }
+}

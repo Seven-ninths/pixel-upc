@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18332d">
   <title>实景版 · 唐岛湾漫游 | 像素 UPC</title>
-  <meta name="campus-version" content="realism-12b29a7">
+  <meta name="campus-version" content="realism-fd3278d">
   <style>
     #startup-error {
       box-sizing: border-box;
@@ -43,32 +43,32 @@
     })();
   </script>
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="campus3d.css">
+  <link rel="stylesheet" href="campus3d.css?v=fd3278d">
   <link rel="stylesheet" href="rooms3d.css">
   <link rel="stylesheet" href="missions.css">
   <script defer src="campus.js"></script>
   <script defer src="campus-details.js"></script>
-  <script defer src="campus-view.js?v=12b29a7"></script>
+  <script defer src="campus-view.js?v=fd3278d"></script>
   <script defer src="landmarks.js"></script>
   <script defer src="collision.js"></script>
   <script defer src="navigation.js"></script>
   <script defer src="activities.js"></script>
   <script defer src="life.js"></script>
   <script defer src="lecture-content.js"></script>
-  <script defer src="student.js?v=12b29a7"></script>
+  <script defer src="student.js?v=fd3278d"></script>
   <script defer src="missions.js"></script>
   <script defer src="social.js"></script>
   <script defer src="rooms3d.js" data-optional="3d"></script>
-  <script defer src="student-ui.js?v=12b29a7"></script>
+  <script defer src="student-ui.js?v=fd3278d"></script>
   <script defer src="render.js"></script>
-  <script defer src="audio3d.js?v=12b29a7" data-optional="3d"></script>
+  <script defer src="audio3d.js?v=fd3278d" data-optional="3d"></script>
   <script defer src="traffic3d.js" data-optional="3d"></script>
-  <script defer src="shade3d.js?v=12b29a7" data-optional="3d"></script>
-  <script defer src="motion3d.js?v=12b29a7" data-optional="3d"></script>
-  <script defer src="sleeves3d.js?v=12b29a7" data-optional="3d"></script>
-  <script defer src="frontages3d.js?v=12b29a7" data-optional="3d"></script>
-  <script defer src="campus3d.js?v=12b29a7" data-optional="3d"></script>
-  <script defer src="game.js?v=12b29a7"></script>
+  <script defer src="shade3d.js?v=fd3278d" data-optional="3d"></script>
+  <script defer src="motion3d.js?v=fd3278d" data-optional="3d"></script>
+  <script defer src="sleeves3d.js?v=fd3278d" data-optional="3d"></script>
+  <script defer src="frontages3d.js?v=fd3278d" data-optional="3d"></script>
+  <script defer src="campus3d.js?v=fd3278d" data-optional="3d"></script>
+  <script defer src="game.js?v=fd3278d"></script>
   <link rel="icon" href="data:,">
   <meta name="campus-glb" content="assets3d/campus.glb">
 </head>
@@ -98,7 +98,7 @@
 
     <header class="top-bar">
       <div class="location hud-surface">
-        <h1 title="像素 UPC · 实景版 12b29a7">唐岛湾 <span aria-hidden="true">·</span> 实景版</h1>
+        <h1 title="像素 UPC · 实景版 fd3278d">唐岛湾 <span aria-hidden="true">·</span> 实景版</h1>
         <p><span class="location-pin" aria-hidden="true"></span><span class="visually-hidden">附近地标：</span><span id="location-name">南门</span></p>
       </div>
       <nav class="actions" aria-label="漫游工具">
@@ -206,6 +206,12 @@
       </div>
       <p id="status" class="status hud-surface" role="status" aria-live="polite" aria-atomic="true"></p>
     </div>
+    <button id="jump-button" type="button" aria-label="跳跃" aria-keyshortcuts="Space">
+      <svg width="23" height="22" viewBox="0 0 24 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 10 12 3l7 7M12 4v12M5 20h14"/>
+      </svg>
+      跳跃
+    </button>
     <button id="interact-button" type="button"><span id="interact-label">互动</span><kbd aria-hidden="true">E</kbd></button>
     <a class="map-credit hud-surface" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 贡献者</a>
     <a class="model-credit" href="https://www.720yun.com/vr/f83jzgyOea6" target="_blank" rel="noopener">全景石大 · 720云</a>
@@ -297,7 +303,7 @@
     <dl class="help-keys">
       <div><dt>场景说明</dt><dd>建筑外观、店铺入口与绿化为近似模型。人物、课程、消费及室内场景为游戏模拟。按 E 查看地标来源。</dd></div>
       <div><dt><kbd>WASD</kbd> <kbd>↑↓←→</kbd></dt><dd>移动。手机上拖动左下角摇杆。</dd></div>
-      <div><dt><kbd>空格</kbd></dt><dd>在 3D 地面步行或跑步时跳跃，也可以原地跳。落地后可再次起跳。</dd></div>
+      <div><dt><kbd>空格</kbd></dt><dd>在 3D 地面步行或跑步时跳跃，也可以原地跳。落地后可再次起跳。手机上用右下角的跳跃键。</dd></div>
       <div><dt><kbd>Shift</kbd></dt><dd>加速。手机上把摇杆推向边缘。</dd></div>
       <div><dt><kbd>V</kbd> <kbd>C</kbd></dt><dd>3D 下切换视角、回正镜头。按住鼠标或单指拖动环视，滚轮或双指缩放。</dd></div>
       <div><dt><kbd>G</kbd></dt><dd>切换 34 个视频机位。按 Shift + G 反向切换，从地面可直达全校俯瞰，再看西区球场和东馆露台。按 C 回正，按 B 落地。</dd></div>

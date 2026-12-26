@@ -30,7 +30,6 @@
     function band(paint,z,length,r1,r2) {
       add(new T.CylinderGeometry(r2,r1,length,24).scale(1,1,.84),paint,0,0,z,Math.PI/2);
     }
-    // Curved fist with staggered knuckles and separate proximal and distal joints.
     // One continuous skin surface from cuff to knuckles. Sections narrow
     // around the wrist and flatten across the back of the hand.
     const sections=[
@@ -56,13 +55,52 @@
     hand.setIndex(triangles);
     add(hand,'skin',0,0,0);
     oval('skin',-.025,-.004,-.078,.021,.022,.039,-.09,.28);
+    // Sample the knuckles in hand space. Build both extremes once and
+    // interpolate position and normals on the GPU as the hand closes.
+    const digits=[];
+    function finger(i,curl) {
+      const point=[],tri=[],n=12;
+      const x=(i-1.5)*.0204;
+      const length=[.076,.083,.077,.060][i];
+      const radius=[.0107,.011,.0102,.0091][i];
+      const spread=(i-1.25)*(.138-.127*curl);
+      // Bending is distributed about the three finger joints. The last
+      // two rings turn into the fingertip rather than ending in a flat cap.
+      const rings=[[0,1.04],[.09,1.11],[.24,1.01],[.41,.93],[.46,1.01],
+        [.54,.95],[.67,.9],[.73,.94],[.8,.87],[.91,.81],[.96,.67],[.992,.42],[1,.045]];
+      let cy=.004-i*.001,cz=-.099+.003*(i-1)**2;
+      let last=0;
+      for(let r=0;r<rings.length;r++) {
+        const [t,width]=rings[r];
+        const joint=(p,w)=>Math.min(1,Math.max(0,(t-p)/w));
+        const angle=.085+.046*i+curl*.96+
+          (.315+curl*1.03)*joint(.34,.21)+(.22+curl*.65)*joint(.65,.16);
+        const c=Math.cos(angle),s=Math.sin(angle);
+        cy-=(t-last)*length*s;
+        cz-=(t-last)*length*c;
+        last=t;
+        for(let j=0;j<n;j++){
+          const a=j*Math.PI*2/n,dy=Math.sin(a)*radius*width;
+          point.push(x+t*length*spread+Math.cos(a)*radius*width,
+            cy+dy*c,cz-dy*s);
+          if(!r) continue;
+          const k=(r-1)*n+j,l=(r-1)*n+(j+1)%n;
+          tri.push(k,k+n,l,l,k+n,l+n);
+        }
+      }
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(point,3));
+      g.setIndex(tri);
+      return g;
+    }
     for(let i=0;i<4;i++) {
-      const x=(i-1.5)*.0205,y=.012-i*.0013,z=-.119+.004*(i-1)**2;
-      const radius=.0127-i*.00056;
-      oval('skin',x,y,z+.011,radius,.015,.024,.14);
-      oval('skin',x,y-.013,z-.013,radius,.013,.024,-.72,-.05);
-      oval('skin',x-.002,y-.035,z-.023,radius*.93,.021,.011,.24);
-      oval('skin',x-.003,y-.047,z-.006,radius*.88,.011,.02,.26,.09);
+      const start=xyz.length;
+      add(finger(i,0),'skin',0,0,0);
+      const closed=finger(i,1);
+      const data=closed.attributes.position.array;
+      for(let j=0;j<data.length;j+=3) data[j]*=side;
+      digits.push({start,data});
+      closed.dispose();
     }
     oval('skin',-.042,-.008,-.103,.015,.014,.03,-.41,-.05);
     oval('skin',-.036,-.023,-.128,.014,.013,.023,-.43,.6);
@@ -78,6 +116,12 @@
       const r=.052+.003*j;
       oval(ivory,0,0,.105+j*.025,r,.84*r,.019,(j%2?-.19:.18),.18*Math.sin(4*j));
     }
+    const pointers=[];
+    function pointer(length,width,y,paint,period) {
+      const start=xyz.length/3;
+      add(new T.BoxGeometry(width,.001,length),paint,0,y,.018-length/2);
+      pointers.push({start,end:xyz.length/3,period});
+    }
     if(side<0) {
       band(ink,.018,.027,.035,.036);
       add(new T.CylinderGeometry(.023,.023,.009,32),0x647489,0,.030,.018);
@@ -86,8 +130,8 @@
         const angle=k*Math.PI/6;
         add(new T.BoxGeometry(.0014,.001,.003),ivory,.017*Math.sin(angle),.0378,.018+.017*Math.cos(angle),0,angle);
       }
-      add(new T.BoxGeometry(.002,.001,.012),ivory,-.004,.038,.014,0,.79);
-      add(new T.BoxGeometry(.002,.001,.017),0xfaba69,.007,.0385,.014,0,-1.05);
+      pointer(.012,.0027,.038,ivory,720);
+      pointer(.017,.0016,.039,0xfaba69,60);
     }
     const geometry=new T.BufferGeometry();
     geometry.setIndex(indices);
@@ -95,6 +139,34 @@
     const rgb=new T.Float32BufferAttribute(colors,3);
     geometry.setAttribute('color',rgb);
     geometry.computeVertexNormals();
+    const closed=geometry.clone();
+    for(const {start,data} of digits) closed.attributes.position.array.set(data,start);
+    closed.computeVertexNormals();
+    geometry.morphAttributes.position=[closed.attributes.position];
+    geometry.morphAttributes.normal=[closed.attributes.normal];
+    // Only the fingers morph. Use relative deltas so the analogue watch
+    // can be updated at minute intervals without resetting its hands.
+    for(const name of ['position','normal']) {
+      const base=geometry.attributes[name].array,delta=geometry.morphAttributes[name][0].array;
+      for(let i=0;i<delta.length;i++) delta[i]-=base[i];
+    }
+    geometry.morphTargetsRelative=true;
+    let lastMinute=-1;
+    function clock(minutes) {
+      const minute=Math.floor(minutes);
+      if(!pointers.length || minute===lastMinute) return;
+      lastMinute=minute;
+      const p=geometry.attributes.position;
+      for(const {start,end,period} of pointers) {
+        const angle=minute*Math.PI*2/period,s=Math.sin(angle),c=Math.cos(angle);
+        for(let i=start;i<end;i++){
+          const x=xyz[3*i],z=xyz[3*i+2]-.018;
+          p.setXYZ(i,x*c-z*s,xyz[3*i+1],.018+x*s+z*c);
+        }
+        p.addUpdateRange(start*3,(end-start)*3);
+      }
+      p.needsUpdate=true;
+    }
     const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({roughness:.71,vertexColors:true}));
     mesh.name=side<0?'左臂与手表':'右臂';
     let previousSkin,previousShirt;
@@ -109,7 +181,7 @@
       }
       rgb.needsUpdate=true;
     }
-    return {mesh,side,color};
+    return {mesh,side,color,clock};
   }
   function create(T) {
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.02,2);
@@ -129,17 +201,20 @@
       const {phase,weight,sprint,air,lead,compress}=pose;
       const sway=Math.cos(phase-.26)*weight*(1-air)+lead*air;
       const scale=Math.min(1,Math.max(.55,aspect/1.25));
-      for(const {mesh,side,color} of arms) {
+      for(const {mesh,side,color,clock} of arms) {
         color(player.skin||0xe7ad7e,player.color||0x21456b);
+        clock(minutes);
         const forward=sway*side;
+        const follow=side*Math.sin(phase-.55)*weight*(1-air);
+        mesh.morphTargetInfluences[0]=Math.min(1,(.14+.065*forward+.78*sprint+.12*compress)*(1-air));
         const lift=weight*(.089+.019*sprint)+forward*(.037+.013*sprint)+air*(.102-.062*weight);
         const z=.515+forward*.041;
         const x=Math.min(.337,.205*aspect)*z/.515-forward*.043*scale;
-        const y=-.36+lift+.005*Math.sin(time*2.57)-compress*.043;
+        const y=-.36+lift+.005*Math.sin(time*2.57)-compress*.043-.068*(1-weight)*(1-air)+.009*follow;
         mesh.position.set(side*x,y,-z);
         mesh.scale.setScalar(scale);
-        mesh.rotation.set(.28+.11*sprint+.05*forward+.18*air,side*(.49+.12*forward),
-          side*(.105-.105*forward),'YXZ');
+        mesh.rotation.set(.25+.14*sprint+.08*forward+.32*air-.069*follow,side*(.49+.12*forward),
+          side*(.17-.14*forward+.13*follow),'YXZ');
       }
     }
     function draw(renderer) {
