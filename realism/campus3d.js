@@ -55,12 +55,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js?v=fd3278d', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=fd3278d', window.PixelGrounds],
+      ['architecture3d.js', window.PixelArchitecture], ['avenue3d.js?v=a7dc05c', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=a7dc05c', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
       ['landscape3d.js', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=fd3278d', window.PixelPortrait], ['actors3d.js?v=fd3278d', window.PixelActors3D],
-      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=fd3278d', window.PixelPaving3D],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=a7dc05c', window.PixelPortrait], ['actors3d.js?v=a7dc05c', window.PixelActors3D],
+      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=a7dc05c', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -628,14 +628,14 @@
       pivot.copy(composition?.focus ?? (seaView ? env.bayFocus : pos));
       pivot.y += composition ? 0 : seaView ? -5 : aerial ? 26 : firstPerson ? 1.61 : 1.48;
       if (!aerial) {
-        const {offset,phase,weight,sprint,air,compress}=motion.state;
+        const {offset,compress}=motion.state;
         pivot.y+=motion.state.bodyLift+(firstPerson ? offset : .43*offset)-(firstPerson ? .078 : .04)*compress;
         if(firstPerson) {
-          const bob=weight*(1-air);
-          const sway=.013*bob*Math.sin(phase-.16);
+          const beat=window.PixelMotion.rhythm(motion.state);
+          const sway=.013*beat.transfer;
           pivot.x+=sway*Math.cos(a);
           pivot.z+=sway*Math.sin(a);
-          pivot.y-=bob*(.011+.009*sprint)*Math.cos(2*phase-.42);
+          pivot.y+=.44*beat.bounce;
         }
       }
       const allowed = composition ? shotDistance()
