@@ -300,14 +300,14 @@
         surface.material.customProgramCacheKey=()=>isPaint?'road-paint':'asphalt';
         surface.material.onBeforeCompile=shader=>{
           Object.assign(shader.uniforms,{gravel:{value:asphalt},mineral:{value:textures.stone},contact:{value:ao},
-            mapUV:{value:mapUV},wet:sky.wet,skyTone:sky.horizon,sunDir:sky.sunDir,day:sky.day});
+            mapUV:{value:mapUV},wet:sky.wet,rainTime:sky.rainTime,skyTone:sky.horizon,sunDir:sky.sunDir,day:sky.day});
           shader.vertexShader='uniform mat3 mapUV; varying vec3 streetPos; varying vec2 roadUV,contactUV;\n'+
             shader.vertexShader.replace('#include <begin_vertex>',`
               #include <begin_vertex>
               streetPos=position; roadUV=uv*7.142857;
               contactUV=(mapUV*vec3(position.xz,1.)).xy;
             `);
-          shader.fragmentShader='varying vec3 streetPos; varying vec2 roadUV,contactUV; uniform sampler2D gravel,mineral,contact; uniform vec3 skyTone,sunDir; uniform float wet,day;\n'+shader.fragmentShader.replace(
+          shader.fragmentShader='varying vec3 streetPos; varying vec2 roadUV,contactUV; uniform sampler2D gravel,mineral,contact; uniform vec3 skyTone,sunDir; uniform float wet,day,rainTime;\n'+shader.fragmentShader.replace(
             '#include <map_fragment>',`
               vec2 st=roadUV;
               vec2 grainUV=mat2(.88,-.475,.475,.88)*st;
@@ -336,6 +336,25 @@
               float edge=pow(1.-clamp(eye.y,0.,1.),5.);
               float film=wet*smoothstep(.32,.59,aggregate*.61+wide*.39);
               float sheen=edge*(.028*day+film*.39)*contactAO;
+              // Let small ripples catch the sky only on nearby patches of water.
+              // Road paint and asphalt use the same metre coordinates and time.
+              float reach=length(cameraPosition-streetPos);
+              float footprint=length(fwidth(st));
+              if (rainTime>=0. && reach<13. && film>.01) {
+                vec2 cells=grainUV*1.8;
+                vec2 cell=floor(cells);
+                float seed=fract(52.982*fract(dot(cell,vec2(.06711,.00584))));
+                float t=rainTime*(1.16+.59*seed)+seed*81.;
+                vec3 hash=fract(vec3(cell,floor(t))*vec3(.1031,.11369,.13787));
+                hash+=dot(hash,hash.yzx+19.19);
+                vec2 centre=.26+.48*fract((hash.xx+hash.yz)*hash.zy);
+                float age=fract(t);
+                float radius=length(fract(cells)-centre);
+                float band=.012+min(.048,footprint*.49);
+                float wave=1.-smoothstep(0.,band,abs(radius-.014-.29*age));
+                float pulse=(1.-smoothstep(.05,.63,age))*(1.-smoothstep(7.,13.,reach));
+                sheen+=film*contactAO*pulse*wave*(.16+.25*edge);
+              }
               vec3 reflected=reflect(-eye,vec3(0.,1.,0.));
               float glint=pow(max(0.,dot(reflected,sunDir)),32.);
               outgoingLight=mix(outgoingLight,skyTone,sheen);
