@@ -7,16 +7,23 @@
   function cadence(speed,cycling) {
     if(cycling) return Math.min(1.55,speed*.095);
     // Full left/right cycles per second. Only accelerated travel caps out.
-    return Math.min(speed/1.17,.71+speed*.21,1.17+speed*.083,1.85);
+    return Math.min(speed/.48,.48+speed*.405,.71+speed*.21,1.17+speed*.083,1.85);
   }
   function gait(pose,dt,speed,cycling) {
     const blend=1-Math.exp(-dt*16);
     pose.speed+=(speed-pose.speed)*blend;
     pose.weight+=((speed>.025?1:0)-pose.weight)*blend;
-    pose.sprint=clamp((pose.speed-1.95)/1.47);
+    pose.sprint=smooth(clamp((pose.speed-1.95)/1.47));
     const baseRate=cadence(speed,cycling);
-    const rate=baseRate+(Math.min(1.76,speed/.84)-baseRate)*(cycling?0:pose.stairs||0);
-    if(speed>.025) pose.stride=cycling?3.7:Math.min(3.8,speed/rate);
+    let rate=baseRate+(Math.min(1.76,speed/.84)-baseRate)*(cycling?0:pose.stairs||0);
+    if(cycling) pose.stride=3.7;
+    else if(speed>.025) {
+      // Ease into longer steps when Shift is held. Integrate the phase
+      // from distance, even during the transition and on the analogue stick.
+      const length=Math.min(3.8,speed/rate);
+      pose.stride+=(length-pose.stride)*(pose.weight<.15?1:blend);
+      rate=Math.min(1.85,speed/pose.stride);
+    }
     const prior=pose.phase;
     if(!pose.airborne) pose.phase=(prior+TAU*dt*rate)%TAU;
     pose.step=!pose.airborne && (pose.phase<prior || (prior<Math.PI && pose.phase>=Math.PI));
@@ -136,21 +143,49 @@
     return {state,reset,jump,advance,drive,brake};
   }
 
-  // Stance travels backwards at ground speed. During recovery the toe
-  // lifts first, clears the floor and leads into the next heel strike.
+  const smooth=t=>t*t*(3-2*t);
+  function ease(t,a,b) {return smooth(clamp((t-a)/(b-a)));}
+
+  // The pelvis is lowest between heel strikes during a run, but near
+  // double support during a walk. Both cameras follow the same rhythm.
+  function rhythm({phase,weight,sprint,speed=1.5,air=0,lead=1}) {
+    const travel=weight*(1-air);
+    const passing=phase-.12+.19*sprint;
+    const amplitude=travel*(.38+.62*clamp(speed/1.35));
+    const swing=amplitude*(.96*Math.cos(passing)+.04*Math.cos(3*passing))+lead*air;
+    const follow=amplitude*Math.sin(passing-.19);
+    const transfer=travel*Math.sin(phase-.15+.62*sprint);
+    const bounce=-travel*(.024+.019*sprint)*Math.cos(phase*2-.1-1.49*sprint);
+    return {swing,follow,transfer,bounce};
+  }
+
+  // Roll about the heel, plant the sole and push off the ball of the foot.
+  // The pivot's ground speed stays zero through the contact interval.
   function foot(pose,side) {
     const {phase,sprint,weight,stride,air=0,lead=1}=pose;
     const u=(phase/TAU+(side<0 ? .5 : 0))%1;
-    // Accelerate toe-off for a longer stride without stretching the leg.
-    const contact=Math.min(.575-.292*sprint,.87/stride);
+    const contact=Math.min(.58-.302*sprint,.87/stride);
     const t=clamp((u-contact)/(1-contact));
-    const lift=Math.sin(t*Math.PI);
     const reach=contact*stride*.5;
-    const z=reach*(u<contact?1-2*u/contact:2*t*t*(3-2*t)-1);
-    const angle=(u<contact ? -.16*clamp(1-u/.085)+.36*clamp((u-contact+.09)/.09) :
-      .36-.52*t+(.42+.58*sprint)*Math.sin(TAU*t)*lift)*weight;
-    const roll=Math.sin(angle)*(angle>0 ? .185 : -.076)+.093*(Math.cos(angle)-1);
-    const height=.093+roll+lift*(.082+.196*sprint+.108*(pose.stairs||0))*weight;
+    const heel=-(.18-.086*sprint)*weight;
+    const toe=(.49+.36*sprint)*weight;
+    const pivotZ=(angle,pivot)=>.093*Math.sin(angle)+pivot*(1-Math.cos(angle));
+    let z=reach-.096*sprint,angle;
+    if(u<=contact) {
+      angle=heel*(1-ease(u,0,.08)) + toe*ease(u/contact,.64,1);
+      z+=pivotZ(angle,angle<0?-.083:.191)-u*stride;
+    } else {
+      // Hermite endpoints match the backwards ankle velocity on both
+      // sides of contact. The heel comes up before the knee drives through.
+      const back=-2*reach+pivotZ(toe,.191),front=pivotZ(heel,-.083);
+      z+=back+(front-back)*smooth(t)-stride*(1-contact)*t*(1-t)*(1-2*t);
+      const peak=(.66+.57*sprint)*weight;
+      angle=toe+(peak-toe)*ease(t,0,.23)
+        -peak*ease(t,.23,.73)+heel*ease(t,.7,.92);
+    }
+    const roll=Math.sin(angle)*(angle>0 ? .191 : -.083)+.093*(Math.cos(angle)-1);
+    const lift=16*t*t*(1-t)*(1-t)*(1+.7*(.5-t));
+    const height=.093+roll+lift*(.073+.166*sprint+.119*(pose.stairs||0))*weight;
     const ground=(side<0?pose.minusFoot:pose.plusFoot)||0;
     const forward=side===lead;
     return {
@@ -159,5 +194,5 @@
       angle:angle*(1-air)+air*(forward ? .06 : .74)
     };
   }
-  window.PixelMotion={create,cadence,gait,foot,fitGround};
+  window.PixelMotion={create,cadence,gait,foot,fitGround,rhythm};
 })();

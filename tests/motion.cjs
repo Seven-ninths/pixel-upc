@@ -126,3 +126,76 @@ test('跑步握拳、起跳舒指，腕表按游戏分钟更新',()=>{
   assert.ok(arm.geometry.morphAttributes.position[0].array.every(Number.isFinite));
   rig.dispose();
 });
+
+test('从后跟到前掌的接地点不滑，脚离地和落地时前后速度连续',()=>{
+  for(const [speed,sprint] of [[1.55,0],[4.35,1]]) {
+    const stride=speed/window.PixelMotion.cadence(speed,false);
+    const pose={...create().state,stride,weight:1,sprint,speed};
+    const at=u=>foot({...pose,phase:u*Math.PI*2},1);
+    const contact=Math.min(.58-.302*sprint,.87/stride);
+    for(const u of [.03,contact*.82]) {
+      const pivot=u<.08?-.083:.191;
+      const worldZ=t=>{
+        const f=at(t);
+        return t*stride+f.z+pivot*Math.cos(f.angle)-.093*Math.sin(f.angle);
+      };
+      assert.ok(Math.abs(worldZ(u+.001)-worldZ(u))<1e-7);
+    }
+    for(const u of [contact,1]) {
+      const h=.00001;
+      const left=(at(u).z-at(u-h).z)/h;
+      const right=(at(u+h).z-at(u).z)/h;
+      assert.ok(Math.abs(left-right)<.004,'ankle speed at '+u);
+    }
+  }
+});
+
+test('轻推摇杆缩短步幅，加速时抬腿和摆臂逐渐过渡',()=>{
+  const m=create();
+  const move=speed=>m.advance(1/60,speed,false,0,free);
+  for(let i=0;i<100;i++) move(.24);
+  const slow=m.state.stride;
+  for(let i=0;i<100;i++) move(1.55);
+  const walk=m.state.stride;
+  const first=move(4.35).stride;
+  assert.ok(slow<walk*.6 && first>walk && first<walk+.36);
+  for(let i=0;i<100;i++) move(4.35);
+  assert.ok(m.state.stride>first+.5);
+  const beat=phase=>window.PixelMotion.rhythm({...m.state,phase});
+  assert.ok(beat(0).swing>.9 && beat(Math.PI).swing<-.9);
+  assert.ok(beat(Math.PI*.25).bounce<beat(Math.PI*.75).bounce);
+});
+
+test('手腕独立于表带转动，手指在走跑和起跳之间连续弯曲',()=>{
+  const rig=window.PixelSleeves.create(T),pose={...create().state,weight:1,speed:1.55};
+  const turns=[],grips=[];
+  let wrist;
+  const renderer={autoClear:true,clearDepth(){},render(scene){
+    const arm=scene.getObjectByName('左臂与手表');
+    assert.ok(arm.isSkinnedMesh);
+    const [forearm,hand]=arm.skeleton.bones;
+    assert.equal(forearm.rotation.x,0);
+    turns.push(hand.rotation.x);
+    const values=arm.morphTargetInfluences;
+    assert.ok(values.every(v=>v>=0 && v<=1));
+    grips.push(values.reduce((sum,v)=>sum+v,0)/values.length);
+    wrist=arm;
+  }};
+  for(const [phase,sprint,air] of [[0,0,0],[1.6,0,0],[3,1,0],[3,1,1]]) {
+    rig.update(1.7,{...pose,phase,sprint,air},{},0,555);
+    rig.draw(renderer);
+  }
+  assert.ok(Math.abs(turns[1]-turns[0])>.06);
+  assert.ok(grips[2]>.7 && grips[0]<.25 && grips[3]===0);
+  const g=wrist.geometry;
+  for(const attr of [...g.morphAttributes.position,...g.morphAttributes.normal]) {
+    assert.equal(attr.count,g.attributes.position.count);
+    assert.ok(attr.array.every(Number.isFinite));
+  }
+  for(let i=0;i<g.attributes.position.count;i++){
+    const weights=g.attributes.skinWeight;
+    assert.ok(Math.abs(weights.getX(i)+weights.getY(i)-1)<1e-6);
+    if(g.attributes.position.getZ(i)>.005) assert.equal(weights.getY(i),0);
+  }
+  rig.dispose();
+});
