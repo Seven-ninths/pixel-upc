@@ -812,6 +812,24 @@
     vec3 silhouette=vec3(.015,.029,.054)*(.68+.55*roomHash(floor(vec2(az*660.,ray.y*66.))));
     vec3 reflected=mix(silhouette,reflection,smoothstep(skyline-.025,skyline+.038,ray.y));
     reflected+=vec3(.021,.045,.085)*skyHeight;
+    // Trace the actual near canopy height field along the reflected ray.
+    // A coarse ground bounce takes over below the foliage and at a distance.
+    float leaves=0.;
+    if(pane>.01 && site.y<26. && day>.025 && ray.y<.78 && highDetail>.05) {
+      for(int k=0;k<5;k++) {
+        float t=3.5+float(k)*(2.9+float(k)*.72);
+        vec3 hit=site+t*ray;
+        float top=texture2D(crownsXZ,hit.xz/2048.+.5).r*25.5;
+        float inside=smoothstep(1.4,3.1,top)*smoothstep(-.68,.55,top-hit.y);
+        leaves=max(leaves,inside*smoothstep(.26,.55,hit.y/max(1.,top)));
+      }
+      leaves*=highDetail*(.84+.16*grain);
+    }
+    vec3 leafReflection=mix(vec3(.023,.048,.032),vec3(.091,.131,.065),skyHeight);
+    reflected=mix(reflected,leafReflection,leaves*.84);
+    reflected=mix(reflected,vec3(dot(reflected,vec3(.25,.61,.14)))*vec3(.87,.96,1.08),cloudCover*.63);
+    float spec=pow(max(0.,dot(ray,solar)),185.);
+    reflected+=vec3(1.,.81,.59)*spec*(1.-cloudCover)*(1.-leaves)*.59;
     float topShade=1.-.5*smoothstep(.61,.97,f.y);
     float sideShade=smoothstep(.0,.142,min(f.x,1.-f.x));
     float surround=topShade*(.55+.45*sideShade);
@@ -866,6 +884,7 @@
         ribbon:{value:Number(/wenli|yifu$|gatehouse/.test(name))},booth:{value:Number(/gatehouse/.test(name))},
         housing:{value:Number(housing)},stair:{value:Number(stair)},
         bayPanel:{value:profile?[profile.glass/2,profile.height/2,1,/lab$/.test(name) ? .3:.081]:[0,0,0,0]},
+        solar:sky.sunDir,cloudCover:sky.cloudCover,crownsXZ:sky.crownsXZ,
         bayTone:{value:profile ? [16,8,0].map(shift=>((profile.tint>>shift)&255)**2/65025):[0,0,0]},
         stoneMap:{value:textures.stone},curtain:{value:Number(curtain)},brick:{value:Number(brick)}});
       shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell;')+'\n'+
@@ -877,7 +896,8 @@
         uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing;
         uniform vec4 bayPanel;
         uniform vec3 bayTone;
-        uniform sampler2D dayMap,eveMap;
+        uniform sampler2D dayMap,eveMap,crownsXZ;
+        uniform vec3 solar; uniform float cloudCover;
         float roomHash(vec2 p) {
           vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
           a+=dot(a,a.yzx+33.33);

@@ -199,3 +199,58 @@ test('手腕独立于表带转动，手指在走跑和起跳之间连续弯曲',
   }
   rig.dispose();
 });
+
+test('胸廓与髋部反向转动，换步时上臂先于手腕换向，停步后恢复',()=>{
+  const m=create();
+  for(let i=0;i<120;i++) m.advance(1/60,4.35,false,0,free);
+  let upperPeak=-Infinity,handPeak=-Infinity,upperFrame,handFrame;
+  for(let i=-30;i<=30;i++){
+    const pose={...m.state,phase:i*Math.PI/90};
+    const beat=window.PixelMotion.rhythm(pose);
+    const right=window.PixelMotion.armSwing(pose,beat,1,0);
+    if(i===0){
+      assert.ok(beat.hipYaw*beat.chestYaw<0);
+      assert.ok(right.forward>.8);
+      assert.ok(window.PixelMotion.armSwing(pose,beat,-1,0).forward<-.8);
+    }
+    if(right.upper>upperPeak) {upperPeak=right.upper;upperFrame=i;}
+    if(right.forward>handPeak) {handPeak=right.forward;handFrame=i;}
+  }
+  assert.ok(handFrame>upperFrame+3);
+  for(let i=0;i<120;i++) m.advance(1/60,0,false,0,free);
+  assert.ok(m.state.armEffort<.001);
+  assert.ok(Math.abs(window.PixelMotion.rhythm(m.state).swing)<.001);
+});
+
+test('五指分别屈伸，三种帧率下腕部转向一致，手指各节长度固定',()=>{
+  const rig=window.PixelSleeves.create(T);
+  const sample=fps=>{
+    let hand;
+    const renderer={autoClear:true,clearDepth(){},render(scene){
+      scene.updateMatrixWorld(true);
+      hand=scene.getObjectByName('右臂');
+    }};
+    const p={...create().state,weight:1,speed:1.55};
+    let delta=0,prev,firstLength;
+    for(let i=0;i<=fps;i++){
+      const time=i/fps;
+      Object.assign(p,{phase:time*Math.PI*2,sprint:time});
+      rig.update(1.76,p,{},time,780);
+      rig.draw(renderer);
+      const bone=name=>hand.skeleton.getBoneByName(name);
+      assert.ok(bone('thumb-ip').rotation.y!==bone('middle-dip').rotation.x);
+      const diff=bone('little-pip').rotation.x-bone('index-pip').rotation.x;
+      if(prev!==undefined) delta+=Math.abs(diff-prev);
+      prev=diff;
+      const length=bone('index-pip').getWorldPosition(new T.Vector3()).distanceTo(bone('index-dip').getWorldPosition(new T.Vector3()));
+      firstLength??=length;
+      assert.ok(Math.abs(length-firstLength)<1e-6);
+      assert.ok(hand.morphTargetInfluences.every(v=>v>=0 && v<=1));
+    }
+    assert.ok(delta>.04);
+    return hand.skeleton.getBoneByName('wrist').rotation.x;
+  };
+  const reference=sample(120);
+  for(const fps of [30,60]) assert.ok(Math.abs(sample(fps)-reference)<.005);
+  rig.dispose();
+});

@@ -82,7 +82,8 @@
     const light = new T.HemisphereLight(0xe9f6ff, 0xf5daba, 1.9);
     const sun = new T.DirectionalLight(0xfff6dd, 2);
     const skyColors = {
-      clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0},
+      crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[])},
+      clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0}, wet:{value:0},
       horizon: { value: fog.color },
       sunDir: { value: new T.Vector3() }, dusk: { value: 0 }, day: { value: 1 }
     };
@@ -107,6 +108,7 @@
     }));
     const frustum = new T.Frustum(), clip = new T.Matrix4();
     const wind = { value: 0 }, strength = { value: 0 };
+    if(shade?.stems) window.PixelLandscape.bark(shade.stems.material,textures);
     const trees = shade?.trees?.length
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -219,7 +221,7 @@
     scene.add(particles);
     const summer = new T.Color(0xffffff), spring = new T.Color(1.14,1.16,.76);
     const autumn = new T.Color(2.2,.78,.34), snow = new T.Color(0xd3e3e8);
-    const evening = new T.Color(0xffa962), pale = new T.Color(0xb8d0ea);
+    const evening = new T.Color(0xffa962), pale = new T.Color(0xc6d8e5);
     const night = new T.Color(0x493d62);
     const gray = new T.Color(0x97aabb);
     let lastSeason, lastLight, lastSetting, lastAerial;
@@ -236,8 +238,8 @@
       // entrance axis, including when the camera is near street level.
       const reach=Math.max(baseReach,sight);
       fog.far = weather === 'fog' ? 105 : reach;
-      fog.near = weather === 'fog' ? 8 : Math.min(reach*.74,reach*.21+altitudeGain*.92);
-      trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season);
+      fog.near = weather === 'fog' ? 8 : Math.min(reach*.74,reach*.071+altitudeGain*.92);
+      trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial);
       if (aerial !== lastAerial) {
         lastAerial = aerial;
         const size = aerial ? 170 : 45;
@@ -266,16 +268,17 @@
         const day = clamp((altitude+.20)*2.86, 0, 1);
         const dusk = clamp(1.4-Math.abs(altitude)*3.35,0,1);
         const overcast = weather === 'rain' || weather === 'fog' || weather === 'snow';
+        skyColors.wet.value=weather==='rain'?1:0;
         skyColors.day.value = day;
         frontages.setDaylight(day);
         skyColors.dusk.value = dusk;
         skyColors.sunDir.value.set(Math.cos(angle),Math.max(.075,altitude),.47).normalize();
         skyColors.cloudCover.value=overcast ? .85 : 0;
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
-        light.intensity = .72+day*(.99-.58*dusk);
-        light.color.set(0x849eda).lerp(new T.Color(0xd9e9ff),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
+        light.intensity = .72+day*(.81-.46*dusk+.29*Number(overcast));
+        light.color.set(0x849eda).lerp(new T.Color(0xcbdffa),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
         sun.intensity = (.30+day*(2.48+.98*dusk))*(overcast ? .46 : 1);
-        sun.color.set(0xfff3d6).lerp(evening,dusk);
+        sun.color.set(0xffefd1).lerp(evening,dusk);
         if (day < .05) sun.color.set(0x9bcaff);
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
@@ -311,7 +314,7 @@
         rainGeometry.attributes.position.needsUpdate = true;
       }
     }
-    return { update, frustum, shotLimit, bayFocus:bay.focus, pole:plaza.anchor };
+    return { update, frustum, skyColors, light, sun, shotLimit, bayFocus:bay.focus, pole:plaza.anchor };
   }
   // A short ribbon on the current section avoids drawing a line through
   // walls or across the whole campus when only the next turn is visible.
@@ -392,7 +395,7 @@
       return geo.blocked(p.x,p.z,p.y);
     });
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
-    window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees);
+    window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors);
     const cast = window.PixelActors3D.create(T,scene);
     const motion=window.PixelMotion.create();
     let sleeves=null,showArms=false;
@@ -632,10 +635,10 @@
         pivot.y+=motion.state.bodyLift+(firstPerson ? offset : .43*offset)-(firstPerson ? .078 : .04)*compress;
         if(firstPerson) {
           const beat=window.PixelMotion.rhythm(motion.state);
-          const sway=.013*beat.transfer;
+          const sway=-.013*beat.transfer+.03*beat.bank;
           pivot.x+=sway*Math.cos(a);
           pivot.z+=sway*Math.sin(a);
-          pivot.y+=.44*beat.bounce;
+          pivot.y+=.37*beat.bounce-.002*beat.recoil;
         }
       }
       const allowed = composition ? shotDistance()
@@ -724,6 +727,7 @@
       const pos = geo.to3D(player,last?.y);
       const delta = last ? Math.hypot(pos.x-last.x,pos.z-last.z) : 0;
       speed = player.moving && dt>0 ? Math.min(24,delta/dt) : 0;
+      const previousHeading=heading;
       if (delta>.0001) heading = turn(heading, Math.atan2(pos.x-last.x,last.z-pos.z)+north,16,dt);
       if (conversation) heading = turnTo(player,conversation);
       else if (firstPerson && !aerial && !travel) heading = bearing;
@@ -732,15 +736,19 @@
       autonomous = travel;
       const stride=motion.advance(dt,speed,player.cycling,pos.y,
         h=>geo.blocked(pos.x,pos.z,pos.y+h));
+      // Shortest arc across north. Bank into a turn without tilting the horizon.
+      const gap=heading-previousHeading;
+      const yawRate=dt>0 && last && !player.cycling ? Math.atan2(Math.sin(gap),Math.cos(gap))/dt : 0;
+      stride.turn+=(Math.max(-1,Math.min(1,yawRate/3.8))-stride.turn)*(1-Math.exp(-dt*9));
       window.PixelMotion.fitGround(stride,geo,pos,Math.PI+north-heading,dt,player.cycling);
       showArms=firstPerson && !aerial && !player.cycling && !conversation;
-      if(showArms) {
-        sleeves??=window.PixelSleeves.create(T);
-        sleeves.update(camera.aspect,stride,player,elapsed,details.minutes);
-      }
       setCamera(pos,dt,travel);
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
       env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
+      if(showArms) {
+        sleeves??=window.PixelSleeves.create(T);
+        sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);
+      }
       shade?.update(focus,details.minutes,details.weather,preset);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);

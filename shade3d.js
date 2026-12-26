@@ -84,12 +84,14 @@
       if (kind==='hedge' || kind==='flowers') continue;
       stems.setMatrixAt(stems.count++,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
     }
+    stems.material.name='树干';
     scene.add(stems);
     const canopy = mask(T, (x, y, r) => {
       const angle = Math.atan2(y, x);
       const edge = 0.86 + 0.055 * Math.sin(5 * angle) + 0.043 * Math.sin(9 * angle + 1);
-      const dapple = Math.sin(21 * x + 7 * y) * Math.sin(16 * y - 11 * x) + Math.cos(37 * x - 12 * y);
-      return clamp((edge - r + 0.03 * dapple) / 0.32) * (0.83 + 0.13 * dapple);
+      const dapple = Math.sin(21*x+7*y)*Math.sin(16*y-11*x)+Math.cos(37*x-12*y)
+        +.8*Math.sin(73*x+62*y)*Math.cos(56*y-89*x);
+      return clamp((edge - r + 0.03 * dapple) / 0.32) * (0.79 + 0.22 * dapple);
     });
     const pool = mask(T, (_x, _y, r) => clamp(1 - r * r) ** 3);
     const glow = mask(T, (_x, _y, r) => Math.exp(-7 * r) + Math.exp(-150 * r * r) + 0.75 * Math.exp(-900 * r * r));
@@ -105,6 +107,11 @@
       scene.add(mesh);
       return mesh;
     };
+    const soil=mask(T,(_x,_y,r)=>Math.max(0,1-r)**2);
+    const contacts=projected(0x10171a,soil,Math.max(1,trees.length),T.NormalBlending);
+    contacts.name='树下环境阴影';
+    contacts.material.opacity=.76;
+    contacts.instanceMatrix.setUsage(T.DynamicDrawUsage);
     const shadows = projected(0x101a29, canopy, trees.length * 2, T.NormalBlending);
     shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
     const pools = projected(0xffc676, pool, lamps.length, T.AdditiveBlending);
@@ -124,7 +131,7 @@
 
     // Fit each shadow to the local terrain tangent, using the trunk's height
     // as the sampling level so trees underneath the walkway stay underneath.
-    function stamp(x, z, base, ux, uz, width, length) {
+    function stamp(x, z, base, ux, uz, width, length,layer=shadows) {
       const y = geo.height(x, z, base);
       const sx = (geo.height(x + 1, z, y) - geo.height(x - 1, z, y)) / 2;
       const sz = (geo.height(x, z + 1, y) - geo.height(x, z - 1, y)) / 2;
@@ -134,10 +141,11 @@
         ux * width, uz * length, 0, z,
         0, 0, 0, 1,
       );
-      shadows.setMatrixAt(shadows.count++, m);
+      layer.setMatrixAt(layer.count++, m);
     }
 
     const previous = new T.Vector3(Infinity, 0, Infinity);
+    const contactCenter=previous.clone();
     let lastSun = -Infinity, lastQuality;
     function update(anchor, minutes, weather, quality) {
       const angle = (minutes / 60 - 6) * Math.PI / 12;
@@ -146,11 +154,26 @@
       const night = clamp((0.24 - altitude) / 0.21);
       illuminate(night);
       pools.visible = halos.visible = lamps.length > 0 && night > 0;
-      pools.material.opacity = 0.37 * night;
+      pools.material.opacity = 0.43 * night;
       halos.material.opacity = (cloud ? 1 : 0.88) * night;
       const direct = clamp((altitude + 0.04) / 0.19) * (cloud ? 0.42 : 1);
       shadows.visible = direct > 0 && trees.length > 0;
-      shadows.material.opacity = direct * (quality === 'low' ? 0.48 : 0.19);
+      shadows.material.opacity = direct * (quality === 'low' ? 0.47 : 0.25);
+      if (anchor.distanceToSquared(contactCenter)>64) {
+        contactCenter.copy(anchor);
+        contacts.count=0;
+        for(const tree of trees){
+          const d2=(tree.x-anchor.x)**2+(tree.z-anchor.z)**2;
+          if(d2>=76*76) continue;
+          const shrub=tree.kind==='hedge'||tree.kind==='flowers';
+          const radius=(shrub?tree.length*2.47:Math.min(1.36,.53+tree.length*.142))*clamp((1-d2/5776)*3);
+          stamp(tree.x,tree.z,tree.base,0,1,radius,radius,contacts);
+        }
+        contacts.visible=contacts.count>0;
+        contacts.instanceMatrix.clearUpdateRanges();
+        if(contacts.visible) contacts.instanceMatrix.addUpdateRange(0,contacts.count*16);
+        contacts.instanceMatrix.needsUpdate=true;
+      }
       if (!shadows.visible) return;
       if (previous.distanceToSquared(anchor) < 144 && Math.abs(minutes - lastSun) < 3 && quality === lastQuality) return;
       previous.copy(anchor);
@@ -175,14 +198,15 @@
     }
 
     function dispose() {
-      scene.remove(shadows, pools, halos);
+      scene.remove(shadows, pools, halos, contacts);
+      contacts.dispose();
       shadows.dispose();
       pools.dispose();
-      for (const item of [canopy, pool, glow, plane, halos.geometry, shadows.material, pools.material, halos.material]) {
+      for (const item of [soil, contacts.material, canopy, pool, glow, plane, halos.geometry, shadows.material, pools.material, halos.material]) {
         item.dispose();
       }
     }
-    return { update, dispose, trees };
+    return { update, dispose, trees, stems };
   }
 
   window.PixelShade3D = { create };

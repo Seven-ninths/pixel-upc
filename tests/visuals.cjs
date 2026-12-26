@@ -212,3 +212,36 @@ test('宿舍阳台避让只在镜头与墙面相交时生效，远景不绘制�
   assert.ok(!trim.visible);
   assert.equal(g.attributes.position.count,4);
 });
+
+test('树冠高度图沿用现有坐标，合并重叠树冠，忽略低矮花坛和图外树木',()=>{
+  const trees=[{x:1,z:1,base:0,length:3},{x:1,z:1,base:0,length:5},
+    {x:-75,z:107,base:.5,length:3},{x:15,z:-65,base:0,length:.6,kind:'flowers'},
+    {x:1029,z:-99,base:0,length:2}];
+  const map=window.PixelLandscape.canopyMap(T,trees);
+  const at=(x,z)=>map.image.data[Math.floor((x+1024)/2)+1024*Math.floor((z+1024)/2)]/10;
+  assert.ok(at(1,1)>10 && at(1,1)<12);
+  assert.ok(at(-75,107)>6);
+  assert.equal(at(107,-75),0);
+  assert.equal(at(15,-65),0);
+  assert.equal(at(-1019,-97),0);
+  map.dispose();
+});
+
+test('第一人称的阳光随镜头转到另一侧，身体不动时手腕不跟着光源旋转',()=>{
+  const rig=window.PixelSleeves.create(T),pose=window.PixelMotion.create().state;
+  const camera=new T.PerspectiveCamera(),sky={sunDir:{value:new T.Vector3(1,.5,0).normalize()}};
+  const env={sun:new T.DirectionalLight(0xffe9c8,2.5),light:new T.HemisphereLight(),skyColors:sky};
+  const frames=[];
+  for(const yaw of [0,Math.PI]){
+    camera.rotation.y=yaw;
+    camera.updateMatrixWorld(true);
+    rig.update(1.7,pose,{},.3,600,camera,env);
+    rig.draw({autoClear:true,clearDepth(){},render(scene){
+      frames.push([scene.children.find(s=>s.isDirectionalLight).position.x,
+        scene.getObjectByName('右臂').skeleton.getBoneByName('wrist').rotation.x]);
+    }});
+  }
+  assert.ok(frames[0][0]>.8 && frames[1][0]<-.8);
+  assert.equal(frames[0][1],frames[1][1]);
+  rig.dispose();
+});
