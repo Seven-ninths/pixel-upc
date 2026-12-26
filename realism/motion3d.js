@@ -14,6 +14,9 @@
     pose.speed+=(speed-pose.speed)*blend;
     pose.weight+=((speed>.025?1:0)-pose.weight)*blend;
     pose.sprint=smooth(clamp((pose.speed-1.95)/1.47));
+    // The arms settle a little later than the change in foot speed.
+    const effort=pose.armEffort??pose.sprint;
+    pose.armEffort=cycling?0:effort+(pose.sprint-effort)*(1-Math.exp(-dt*(pose.sprint>effort?12:9)));
     const baseRate=cadence(speed,cycling);
     let rate=baseRate+(Math.min(1.76,speed/.84)-baseRate)*(cycling?0:pose.stairs||0);
     if(cycling) pose.stride=3.7;
@@ -91,6 +94,8 @@
       brake();
       Object.assign(state,{phase:0,speed:0,weight:0,sprint:0,stride:1.4,airborne:false,
         air:0,offset:0,compress:0,grade:0,stairs:0,level:null,bodyLift:0,minusFoot:0,plusFoot:0,step:false,landed:false,lead:1});
+      state.armEffort=undefined;
+      state.turn=0;
       velocity=age=0;
       landingTime=1;
       ground=undefined;
@@ -146,17 +151,48 @@
   const smooth=t=>t*t*(3-2*t);
   function ease(t,a,b) {return smooth(clamp((t-a)/(b-a)));}
 
-  // The pelvis is lowest between heel strikes during a run, but near
-  // double support during a walk. Both cameras follow the same rhythm.
-  function rhythm({phase,weight,sprint,speed=1.5,air=0,lead=1}) {
+  // Opposite sides of the pelvis and rib cage lead the stride in turn.
+  // Keep the camera, the player's body and nearby walkers on one clock.
+  function rhythm({phase,weight,sprint,speed=1.5,air=0,lead=1,turn=0}) {
     const travel=weight*(1-air);
-    const passing=phase-.12+.19*sprint;
+    const passing=phase-.09+.19*sprint;
     const amplitude=travel*(.38+.62*clamp(speed/1.35));
-    const swing=amplitude*(.96*Math.cos(passing)+.04*Math.cos(3*passing))+lead*air;
+    const swing=amplitude*(.977*Math.cos(passing)+.023*Math.cos(3*passing))+lead*air;
     const follow=amplitude*Math.sin(passing-.19);
     const transfer=travel*Math.sin(phase-.15+.62*sprint);
-    const bounce=-travel*(.024+.019*sprint)*Math.cos(phase*2-.1-1.49*sprint);
-    return {swing,follow,transfer,bounce};
+    const compression=phase*2-.1-1.49*sprint;
+    const bounce=-travel*(.024+.019*sprint)*Math.cos(compression);
+    const recoil=travel*Math.sin(compression-.45);
+    const hipYaw=-.107*swing-.033*follow;
+    const chestYaw=(.122+.052*sprint)*swing+.032*follow;
+    const bank=turn*travel*(.039+.089*sprint);
+    return {swing,follow,transfer,bounce,recoil,hipYaw,chestYaw,bank};
+  }
+
+  // Positive side is the actor's right. In body space +X is their left.
+  // Upper arm, elbow, wrist and fingertips reach each reversal in sequence.
+  function armSwing(pose,beat,side,seconds) {
+    const {weight,sprint,air=0,compress=0,phase}=pose;
+    const run=pose.armEffort??sprint;
+    const moving=weight*(1-air);
+    const breathing=Math.sin(seconds*2.24+.22*side);
+    const drive=beat.swing*side,lag=beat.follow*side;
+    const sweep=drive-.155*lag;
+    const forward=.955*drive+(.21+.09*run)*lag;
+    const relaxed=1-moving-air;
+    const impact=moving*Math.cos(2*phase-.35-1.33*run);
+    const lift=moving*(.21+.79*(1+drive)*.5);
+    const asymmetry=.018*side*moving+.013*breathing;
+    const upper=-.133-.244*run+(.376+.335*run+.32*air)*sweep
+      +.185*air+.147*compress+.03*impact+asymmetry;
+    const bend=.307+1.034*run+.39*air+(.145+.116*run)*forward+
+      (.13+.124*run)*lag-.036*impact+.02*relaxed*breathing;
+    const lower=upper+bend;
+    const wrist=.121*lag-.074*drive-.031*impact+.035*breathing+.043*run+.103*air-.127*compress;
+    const deviation=.078*drive-.086*lag+.039*run-.054*beat.bank;
+    const grip=clamp((.151+.635*run+.037*forward+.019*lag+.023*impact+
+      .009*breathing+.097*compress)*(1-air));
+    return {run,drive,lag,forward,upper,lower,wrist,deviation,grip,impact,lift,breathing};
   }
 
   // Roll about the heel, plant the sole and push off the ball of the foot.
@@ -194,5 +230,5 @@
       angle:angle*(1-air)+air*(forward ? .06 : .74)
     };
   }
-  window.PixelMotion={create,cadence,gait,foot,fitGround,rhythm};
+  window.PixelMotion={create,cadence,gait,foot,fitGround,rhythm,armSwing};
 })();

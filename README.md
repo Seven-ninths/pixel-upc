@@ -10,4 +10,4 @@
 
 游戏入口在 `realism/`，存档保存在当前浏览器，与原版分别保存。建筑外观、店面与入口为示意。学校资料与地图来源可在地标卡片中查看。人物、课程和消费为游戏模拟。
 
-[实景版源码 a7dc05c](https://github.com/Seven-ninths/pixel-upc/tree/a7dc05c4a57a90c82aba0e4d2dfff8fc20b8df9e) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)
+[实景版源码 8284667](https://github.com/Seven-ninths/pixel-upc/tree/82846677d7751d52360fcbbca8c28514a664b6a1) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)

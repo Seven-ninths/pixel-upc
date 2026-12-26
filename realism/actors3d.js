@@ -308,18 +308,22 @@
       const clock=time+seed%31;
       const {air=0,compress=0,offset=0,bodyLift=0,grade=0}=pose;
       const beat=window.PixelMotion.rhythm(pose);
-      const swing=bike?0:beat.swing,transfer=bike?0:beat.transfer;
+      const transfer=bike?0:beat.transfer;
       const lean=bike ? .32 : weight*(.05+.145*sprint+.31*Math.max(0,grade))+.12*air+.205*compress;
       const hipY=bike ? .906 : .913-weight*(.017+.017*sprint)+beat.bounce-.125*compress-.055*air+bodyLift;
       const hipZ=bike?-.149:-.037*compress;
       const breath=Math.sin(clock*2.64)*.003*(1-weight);
       const rest=bike?0:(1-weight)*(1-air);
       const shift=rest*Math.sin(clock*.87);
-      const torso=bone(base,.015*shift+(.035-.014*sprint)*transfer,hipY,hipZ,lean+.01*rest,
-        (.103+.064*sprint)*swing+.034*shift-(bike?0:.022*beat.follow),.045*transfer-.027*shift);
+      const sway=.015*shift+(.033-.015*sprint)*transfer;
+      const pitch=lean+.01*rest+(bike?0:(.011+.018*sprint)*beat.recoil);
+      const twist=bike?0:beat.chestYaw;
+      const roll=bike?0:.037*transfer-.027*shift+beat.bank;
+      const pelvis=bike?base:bone(base,sway,hipY,hipZ,0,beat.hipYaw,.064*transfer);
+      const torso=bone(base,sway,hipY,hipZ,pitch,twist+.034*shift,roll);
       shadow(bone(base,0,-offset,0),bike?1.05:.78-.18*air,bike?2.36:.77-.16*air);
       if (bike) bicycle(base,pose);
-      round(torso,pants,0,.007,0,.347,.199,.243);
+      round(bike?torso:pelvis,pants,0,.007,0,.347,.199,.243);
       shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
       round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
       if (detailed) {
@@ -355,12 +359,12 @@
         }
       }
       if (player || seed%4!==0) {
-        const bob=(bike ? .003 : .011+.007*sprint)*weight*Math.cos(phase*2-.92);
-        backpack(torso,bag,bob,-.043*swing,player || seed%3===0,player);
+        const bob=bike?.003*weight*Math.cos(phase*2-.92):-.18*beat.bounce-.009*beat.recoil;
+        backpack(torso,bag,bob,bike?0:-.03*transfer+.014*beat.follow,player || seed%3===0,player);
       }
       const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
-      const head=bone(torso,0,.682+breath-(bike?0:.18*beat.bounce),.042,-lean*.88-.009+.041*glance*rest,
-        -(.091+.055*sprint)*swing+glance*rest*.235,-.034*transfer+.031*shift);
+      const head=bone(torso,0,.682+breath-(bike?0:.23*beat.bounce),.042,-pitch*.88-.009+.041*glance*rest,
+        -.84*twist+glance*rest*.235,-.74*roll+.011*shift);
       face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player);
       for (const s of sides) {
         const foot=window.PixelMotion.foot(pose,s);
@@ -369,7 +373,7 @@
         const x=s*(bike? .127:.081+.02*rest);
         // The hip on the advancing side rotates forward as the shoulder
         // rotates back. Keep a little knee flexion at full extension.
-        const socketY=hipY+.008*s*transfer,socketZ=hipZ+s*.026*swing;
+        const socketY=hipY+.006*s*transfer,socketZ=hipZ-(bike?0:s*.144*beat.hipYaw);
         const dy=socketY-ankleY,dz=footZ-socketZ;
         const bend=Math.sqrt(Math.max(.0016,.431**2/(dy*dy+dz*dz)-.25));
         const ky=(socketY+ankleY)/2+dz*bend,kz=(socketZ+footZ)/2+dy*bend;
@@ -394,7 +398,7 @@
           for (let i=0;i<3;i++) round(shoe,cream,0,.022-i*.007,.075+.021*i,.085,.009,.011);
           if (!bike && !pose.airborne) shadow(bone(base,x,foot.ground,footZ),.235,.45,.05);
         }
-        const ax=s*(player ? .219 : .209);
+        let arm=base,gesture,ax=s*(player ? .219 : .209);
         let ay=.436,az=.006,ey,ez,hy,hz;
         if (bike) {
           ay=hipY+Math.cos(lean)*.436;
@@ -404,40 +408,42 @@
           ey=(ay+hy)/2-(hz-az)*elbow;
           ez=(az+hz)/2+(hy-ay)*elbow;
         } else {
-          const drive=-swing*s;
-          const upper=drive*(.34+.31*sprint+.32*air)-.105-.235*sprint+.19*air
-            +rest*(s*.045+.022*Math.sin(clock*1.7+s))+.18*compress;
-          // The elbow opens behind the hip and flexes as the hand comes
-          // forward. The forearm lags the change of direction at each end.
-          const lower=upper+.29+1.08*sprint+.39*air+
-            (.12+.135*sprint)*drive-(.11+.085*sprint)*s*beat.follow;
-          ey=ay-.295*Math.cos(upper);
-          ez=az+.295*Math.sin(upper);
+          gesture=window.PixelMotion.armSwing(pose,beat,-s,clock);
+          const {upper,lower,run,drive,lag,lift}=gesture;
+          // Move the clavicle with the arm. The elbow opens outward behind
+          // the body and the hand comes slightly inward across the chest.
+          const shrug=.008*lift+.009*run*drive-.006*lag+.003*gesture.breathing;
+          const flare=.046+.032*run+.031*Math.max(0,-drive);
+          const inward=.066+.064*run+.035*drive;
+          arm=bone(torso,ax,ay+shrug,az+.017*drive-.008*lag,0,-s*inward,s*flare);
+          ax=ay=az=0;
+          ey=-.295*Math.cos(upper);
+          ez=.295*Math.sin(upper);
           hy=ey-.302*Math.cos(lower);
           hz=ez+.302*Math.sin(lower);
         }
-        // A small natural angle at each shoulder keeps the wrists clear of the hips.
-        const arm=bike?base:bone(torso,s*.436*.046,.0005,0,0,0,s*.046);
         const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
         const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz,player?shirt:null);
         if (!seamless) {
           section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
           section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
         }
-        const angle=Math.atan2(ez-hz,ey-hy)+(bike?0:s*(.065+.06*sprint)*beat.follow);
+        const angle=Math.atan2(ez-hz,ey-hy)-(gesture?.wrist||0);
+        const grip=gesture?.grip??.8;
         round(arm,skin,ax,hy+.009,hz,.069,.11,.083,angle);
         if (detailed) {
           if (seamless && bike) round(arm,sleeve,ax*.936,ay-.018,az,.141,.156,.154);
           if (!seamless) {
-            round(arm,player ? sleeve : shirt,ax*.947,ay-.023,az,.142,.149,.156,0,0,s*.4);
+            round(arm,player ? sleeve : shirt,ax-s*.012,ay-.023,az,.142,.149,.156,0,0,s*.4);
             round(arm,sleeve,ax,ey,ez,.111,.119,.119);
           }
           if (sleeve!==skin) shape(wheel,arm,shirt,ax,hy*.8+ey*.2,hz*.8+ez*.2,.093,.044,.094,angle,0,0,.76);
-          const palm=bone(arm,ax,hy,hz,angle);
+          const palm=bone(arm,ax,hy,hz,angle,s*.22*grip,s*(gesture?.deviation||0));
           round(palm,skin,-s*.026,.012,.025,.036,.075,.034,-.31);
           for (let j=0;j<4;j++) {
-            round(palm,skin,-s*.005,-.044+.004*Math.abs(j-2),.026-j*.017,
-              .031,.069-.006*Math.abs(j-2),.023,-.15,0,-s*.27);
+            const curl=grip*(.83+.056*j);
+            round(palm,skin,-s*(.007+.014*curl),-.044+.004*Math.abs(j-2)+.011*curl,.026-j*.017,
+              .029,.069-.006*Math.abs(j-2),.022,-.09,0,-s*(.18+curl));
           }
           if (player && s===1) {
             shape(wheel,palm,ink,0,.031,0,.075,.021,.084);

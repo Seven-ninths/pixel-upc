@@ -3,7 +3,7 @@
 (() => {
   'use strict';
 
-  function build(T, scene, root, geo, world, textures, trees=[]) {
+  function build(T, scene, root, geo, world, textures, trees=[],sky) {
     const scale = world.geo.unitsPerMeter;
     const c = Math.cos(world.northAngle), s = Math.sin(world.northAngle);
     const cos = (x,z) => x*c-z*s;
@@ -65,7 +65,9 @@
     for (const tree of trees) {
       const pos=geo.toMap(tree.x,tree.z);
       if (pos.x<0 || pos.y<0 || pos.x>world.width || pos.y>world.height) continue;
-      const r=scale*Math.max(1.45,tree.length*1.28);
+      const r=scale*Math.max(1.52,tree.length*1.32);
+      const contact=scale*Math.min(1.42,.48+tree.length*.31);
+      ctx.drawImage(stamp,pos.x-contact,pos.y-contact,contact*2,contact*2);
       ctx.drawImage(stamp,pos.x-r,pos.y-r,r*2,r*2);
     }
     const ao=textures.footprints=new T.CanvasTexture(canvas);
@@ -110,8 +112,11 @@
           float block=fract(sin(dot(floor(uv/vec2(1.25,.78)),vec2(117.03,16.38)))*1741.);
           vec2 joints=abs(fract(uv/vec2(1.25,.78))-.5);
           float grout=smoothstep(.476,.5,max(joints.x,joints.y))*(1.-smoothstep(.016,.14,max(fw.x,fw.y)));
-          vec3 limestone=vec3(.53,.505,.452)*(.84+.126*block+.14*noiseValue-.24*grout);
-          vec3 lawnColor=vec3(.209,.308,.086)*(.62+.46*lawn+.31*noiseValue);
+          float mottling=texture2D(grain,groundUV*.058).r;
+          vec3 limestone=vec3(.457,.445,.406)*(.76+.175*block+.185*noiseValue+.097*mottling-.36*grout);
+          limestone*=.87+.128*stone;
+          vec3 lawnColor=mix(vec3(.084,.192,.041),vec3(.205,.284,.083),smoothstep(.16,.73,mottling));
+          lawnColor*=.42+.53*lawn+.54*noiseValue;
           float green=smoothstep(.014,.082,rgb.g-max(rgb.r,rgb.b));
           vec3 land=mix(limestone,lawnColor,green);
           float square=(1.-smoothstep(48.,49.,abs(uv.x+1.)))*smoothstep(397.,407.,uv.y)*(1.-smoothstep(568.,579.,uv.y));
@@ -290,10 +295,69 @@
       const surface = new T.Mesh(shape,new T.MeshLambertMaterial({
         color:style.tint,map:style.texture,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-.6,
       }));
-      if (style.texture === asphalt) {
-        surface.material.onBeforeCompile = shader => {
-          shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-            'diffuseColor.rgb*=.31+.54*texture2D(map,vMapUv).r+.24*texture2D(map,vMapUv*.32).r;');
+      if(style===styles.street || style===styles.paint) {
+        const isPaint=style===styles.paint;
+        surface.material.customProgramCacheKey=()=>isPaint?'road-paint':'asphalt';
+        surface.material.onBeforeCompile=shader=>{
+          Object.assign(shader.uniforms,{gravel:{value:asphalt},mineral:{value:textures.stone},contact:{value:ao},
+            mapUV:{value:mapUV},wet:sky.wet,skyTone:sky.horizon,sunDir:sky.sunDir,day:sky.day});
+          shader.vertexShader='uniform mat3 mapUV; varying vec3 streetPos; varying vec2 roadUV,contactUV;\n'+
+            shader.vertexShader.replace('#include <begin_vertex>',`
+              #include <begin_vertex>
+              streetPos=position; roadUV=uv*7.142857;
+              contactUV=(mapUV*vec3(position.xz,1.)).xy;
+            `);
+          shader.fragmentShader='varying vec3 streetPos; varying vec2 roadUV,contactUV; uniform sampler2D gravel,mineral,contact; uniform vec3 skyTone,sunDir; uniform float wet,day;\n'+shader.fragmentShader.replace(
+            '#include <map_fragment>',`
+              vec2 st=roadUV;
+              vec2 grainUV=mat2(.88,-.475,.475,.88)*st;
+              float fines=texture2D(mineral,grainUV*.94).r;
+              float chips=texture2D(gravel,st*.51).r;
+              float stone=texture2D(gravel,st*.132+vec2(.11,.29)).r;
+              float wide=texture2D(mineral,grainUV*.047).r;
+              float aggregate=texture2D(gravel,st*.031+wide*.02).r;
+              float pores=smoothstep(.19,.63,fines*.62+chips*.38);
+              float contactAO=texture2D(contact,contactUV).r;
+              ${isPaint?`
+              float loss=smoothstep(.24,.56,.34*wide+.36*chips+.30*fines);
+              diffuseColor.rgb*=.26+.36*pores+.30*loss+.12*stone;
+              diffuseColor.rgb*=mix(vec3(.76,.75,.69),vec3(.99,.99,.97),loss);
+              `:`
+              float lift=.81+.72*(stone-.5)+.25*(aggregate-.5)+.20*(wide-.5)+.21*(chips-.5)+.18*(fines-.5);
+              diffuseColor.rgb*=max(.16,lift)*(.89+.15*pores);
+              diffuseColor.rgb*=mix(vec3(.95,.97,1.016),vec3(1.086,1.03,.93),smoothstep(.27,.69,wide));
+              `}
+              diffuseColor.rgb*=mix(.38,1.,contactAO);
+              diffuseColor.rgb*=1.-.39*wet;
+            `).replace('#include <opaque_fragment>',`
+              // Fine aggregate reflects the sky at shallow angles. Rain
+              // reveals a stronger, broken reflection on the same surface.
+              vec3 eye=normalize(cameraPosition-streetPos);
+              float edge=pow(1.-clamp(eye.y,0.,1.),5.);
+              float film=wet*smoothstep(.32,.59,aggregate*.61+wide*.39);
+              float sheen=edge*(.028*day+film*.39)*contactAO;
+              vec3 reflected=reflect(-eye,vec3(0.,1.,0.));
+              float glint=pow(max(0.,dot(reflected,sunDir)),32.);
+              outgoingLight=mix(outgoingLight,skyTone,sheen);
+              outgoingLight+=vec3(.94,.77,.58)*glint*(.028+.21*film)*day*pores;
+              #include <opaque_fragment>
+            `);
+        };
+      }
+      if (style.texture===brick) {
+        surface.material.customProgramCacheKey=()=>'stoneWalk';
+        surface.material.onBeforeCompile=shader=>{
+          Object.assign(shader.uniforms,{contact:{value:ao},mapUV:{value:mapUV},wet:sky.wet,stone:{value:textures.stone}});
+          shader.vertexShader='uniform mat3 mapUV; varying vec2 contactUV;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>', '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy;');
+          shader.fragmentShader='varying vec2 contactUV; uniform float wet; uniform sampler2D contact,stone;\n'+shader.fragmentShader.replace(
+            '#include <map_fragment>', `
+            #include <map_fragment>
+            float grain=texture2D(stone,vMapUv*1.92).r;
+            float weathering=texture2D(stone,vMapUv*.21).r;
+            float occlusion=texture2D(contact,contactUV).r;
+            diffuseColor.rgb*=occlusion*(.54+.29*grain+.275*weathering)*(1.-.23*wet);
+            `);
         };
       }
       surface.receiveShadow = true;
