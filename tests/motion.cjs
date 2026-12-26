@@ -92,3 +92,37 @@ test('第一人称双臂交替前摆，竖屏可见，渲染后恢复主场景�
   }
   arms.dispose();
 });
+
+test('步行起步和制动渐变，空中松键保留惯性，打开菜单可刹停',()=>{
+  const m=create();
+  m.advance(.016,0,false,0,free);
+  const first=m.drive(4.35,0,.02)[0];
+  assert.ok(first>0 && first<1);
+  for(let i=0;i<20;i++) m.drive(4.35,0,.02);
+  assert.ok(m.jump());
+  const [vx]=m.drive(0,0,.1);
+  assert.ok(vx>4);
+  for(let i=0;i<50;i++) m.advance(.02,4,false,0,free);
+  const slow=m.drive(0,0,.02)[0];
+  assert.ok(slow>0 && slow<vx);
+  m.brake();
+  assert.deepEqual(m.drive(0,0,.02),[0,0]);
+});
+
+test('跑步握拳、起跳舒指，腕表按游戏分钟更新',()=>{
+  const rig=window.PixelSleeves.create(T),state=create().state;
+  let arm;
+  const renderer={autoClear:true,clearDepth(){},render(scene){arm=scene.getObjectByName('左臂与手表')}};
+  function sample(sprint,air,minute) {
+    Object.assign(state,{weight:1,phase:0,sprint,air});
+    rig.update(1.6,state,{},0,minute);
+    rig.draw(renderer);
+    return [arm.morphTargetInfluences[0],arm.geometry.attributes.position.version];
+  }
+  const [walk,v]=sample(0,0,515),[run,r]=sample(1,0,515.5),[jump,j]=sample(1,1,516);
+  assert.ok(run>walk && walk>jump);
+  assert.equal(r,v);
+  assert.ok(j>r);
+  assert.ok(arm.geometry.morphAttributes.position[0].array.every(Number.isFinite));
+  rig.dispose();
+});

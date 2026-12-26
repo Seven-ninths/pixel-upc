@@ -516,6 +516,19 @@
   const touching = new Map();
   const joystick = byId('joystick');
   const joystickThumb = byId('joystick-thumb');
+  const jumpButton = byId('jump-button');
+  function tryJump() {
+    if (three && !modalOpen() && !bikeActive && !conversation) spatial.jump();
+  }
+  // A separate pointer leaves the movement stick captured by the other thumb.
+  jumpButton.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    tryJump();
+  });
+  jumpButton.addEventListener('click', event => {
+    if (event.detail === 0) tryJump();
+  });
   const stick = { pointer: null, x: 0, y: 0 };
   const movement = new Map([
     ['w', 'up'], ['arrowup', 'up'], ['a', 'left'], ['arrowleft', 'left'],
@@ -523,6 +536,7 @@
   ]);
 
   function clearInput() {
+    spatial?.brake();
     pressed.clear();
     touching.clear();
     resetStick();
@@ -1075,7 +1089,7 @@
       // camera toggle should return control to the game.
       if (event.target.closest?.('button:focus-visible,summary,a,[contenteditable]')) return;
       event.preventDefault();
-      if (!event.repeat && !bikeActive && !conversation) spatial.jump();
+      if (!event.repeat) tryJump();
       return;
     }
     if (three && !mapDialog.open && (key === 'h' || (key === 'escape' && document.body.classList.contains('clean-view')))) {
@@ -1200,19 +1214,31 @@
     const keyboard = keyX !== 0 || keyY !== 0;
     let dx = keyboard ? keyX : stick.x;
     let dy = keyboard ? keyY : stick.y;
-    if (!dx && !dy) return;
-    if (three) [dx, dy] = spatial.relative(dx, dy);
-    player.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-    const strength = Math.hypot(dx, dy);
+    let strength = Math.hypot(dx,dy);
     const fast = pressed.has('shift') || (!keyboard && strength > 0.83);
-    const pace = bikeActive ? (fast ? 0.115 : 0.090) : (fast ? 0.070 : 0.035);
-    const speed = three ? world.geo.unitsPerMeter * (bikeActive ? (fast ? speeds.sprint : speeds.bike) : (fast ? speeds.run : speeds.walk)) : world.width * pace;
-    const distance = speed * elapsed * Math.min(1, strength);
+    let distance;
+    if (three) {
+      [dx,dy]=spatial.relative(dx,dy);
+      const speed=bikeActive ? (fast ? speeds.sprint : speeds.bike) : (fast ? speeds.run : speeds.walk);
+      const factor=speed/Math.max(1,strength);
+      dx*=factor;
+      dy*=factor;
+      if (bikeActive) spatial.brake();
+      else [dx,dy]=spatial.drive(dx,dy,elapsed);
+      strength=Math.hypot(dx,dy);
+      distance=world.geo.unitsPerMeter*strength*elapsed;
+    } else {
+      const pace = bikeActive ? (fast ? 0.115 : 0.090) : (fast ? 0.070 : 0.035);
+      distance=world.width*pace*elapsed*Math.min(1,strength);
+    }
+    if (!strength) return;
+    player.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
     const steps = Math.max(1, Math.ceil(distance / (three ? radius * 0.35 : radius)));
     const step = distance / strength / steps;
     for (let i = 0; i < steps; i++) {
       const position = slideStep(dx * step, dy * step);
-      if (!position || step === 0) break;
+      if (!position) { if (three) spatial.brake(); break; }
+      if (step === 0) break;
       Object.assign(player, position, { moving: true });
       walkedPoints.push(position);
     }
@@ -1272,7 +1298,7 @@
     player.moving = false;
     if (!modalOpen()) {
       const walkedPoints = [];
-      if (travel) followRoute(elapsed, walkedPoints);
+      if (travel) { spatial?.brake(); followRoute(elapsed, walkedPoints); }
       else move(elapsed, walkedPoints);
       life.update(elapsed, undefined, three);
       life.setListener?.(player);
@@ -1315,6 +1341,7 @@
     onChange(profile, bike) {
       Object.assign(player, { color: profile.shirt, hair: profile.hair, skin: profile.skin, cycling: bike });
       bikeActive = bike;
+      jumpButton.hidden = bike;
       sceneDirty = true;
     },
     markStatus: announce,

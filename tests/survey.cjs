@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..');
 global.window={};
-for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d','frontages3d'])
+for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d','motion3d','frontages3d'])
   require(path.join(repo,lib+'.js'));
 const T=window.PixelEngine.THREE,world=window.PixelCampusView;
 // Load actual geometry without decoding embedded GLTF images in Node.
@@ -346,4 +346,27 @@ test('五个店铺落点可达且均附有校方资料和地图来源',()=>{
   const marker=geo.fromLonLat(120.1670222,35.9423991);
   assert.ok(geo.to3D(kfc).distanceTo(marker)<.01);
   assert.ok(kfc.shop.v<-.99 && kfc.shop.north>654 && kfc.shop.north<684);
+});
+
+test('上下逸夫楼外阶时左右脚独立落地，镜头平滑过渡',()=>{
+  const motion=window.PixelMotion.create();
+  let y=0,last=0;
+  for(const dir of [-1,1]){
+    let gap=0,jerk=0,incline=0;
+    for(let i=0;i<=360;i++) {
+      const e=-84.8-(dir<0?i:360-i)*.02;
+      const p=window.PixelAvenue.point(T,world,e,0,70);
+      p.y=y=geo.height(p.x,p.z,y);
+      const s=motion.advance(.02,1,false,y,()=>false);
+      window.PixelMotion.fitGround(s,geo,p,world.northAngle+dir*Math.PI/2,.02,false);
+      gap=Math.max(gap,Math.abs(s.plusFoot-s.minusFoot));
+      jerk=Math.max(jerk,Math.abs(y+s.bodyLift-last));
+      incline=Math.max(incline,-dir*s.grade);
+      last=y+s.bodyLift;
+    }
+    assert.ok(gap>.13,'foot separation '+gap);
+    assert.ok(jerk<.1,'height change '+jerk);
+    assert.ok(incline>.2,'slope '+incline);
+  }
+  assert.equal(y,0);
 });

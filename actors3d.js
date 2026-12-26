@@ -306,10 +306,10 @@
       const pants=player ? 0x243049 : pantsTones[(seed>>>6)%pantsTones.length];
       const bag=player ? 0x202f40 : bagTones[(seed>>>11)%bagTones.length];
       const clock=time+seed%31;
-      const {air=0,compress=0,offset=0,lead=1}=pose;
-      const lean=bike ? .32 : weight*(.055+.17*sprint)+.12*air+.205*compress;
+      const {air=0,compress=0,offset=0,lead=1,bodyLift=0,grade=0}=pose;
+      const lean=bike ? .32 : weight*(.055+.17*sprint+.31*Math.max(0,grade))+.12*air+.205*compress;
       const swing=bike?0:weight*Math.cos(phase-.18)*(1-air)+lead*air;
-      const hipY=bike ? .906 : .913-weight*(.022+.028*Math.cos(phase*2-.48))-.125*compress-.055*air;
+      const hipY=bike ? .906 : .913-weight*(.022+.028*Math.cos(phase*2-.48))-.125*compress-.055*air+bodyLift;
       const hipZ=bike?-.149:-.037*compress;
       const breath=Math.sin(clock*2.64)*.003*(1-weight);
       const rest=bike?0:(1-weight)*(1-air);
@@ -389,7 +389,7 @@
           }
           round(shoe,0x475460,0,-.026,-.068,.092,.04,.041);
           for (let i=0;i<3;i++) round(shoe,cream,0,.022-i*.007,.075+.021*i,.085,.009,.011);
-          if (!bike && !pose.airborne) shadow(bone(base,x,0,footZ),.235,.45,.05);
+          if (!bike && !pose.airborne) shadow(bone(base,x,foot.ground,footZ),.235,.45,.05);
         }
         const ax=s*(player ? .219 : .209);
         let ay=.436,az=.006,ey,ez,hy,hz;
