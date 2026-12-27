@@ -173,9 +173,9 @@
     markComponents(nodes);
     const usable = nodes.filter(node => node.component !== -1);
 
-    const spawnNode = findStart(world.spawn);
+    const spawnNode = findStart(world.spawn)?.node;
 
-    function findStart(start) {
+    function findStart(start,connect) {
       const candidates = [];
       const range = units * 45;
       for (const node of usable) {
@@ -184,7 +184,11 @@
         if (gap <= range) candidates.push({ node, gap });
       }
       candidates.sort((a, b) => a.gap - b.gap || a.node.index - b.node.index);
-      return candidates.find(candidate => edgeClear(start, candidate.node))?.node;
+      for(const {node} of candidates) {
+        if(!edgeClear(start,node)) continue;
+        const via=connect ? connect(start,node,blocked) : [];
+        if(via) return {node,via};
+      }
     }
 
     function findDestination(target, component) {
@@ -226,7 +230,7 @@
     }
 
     function preferredEntrance(target, component) {
-      const door = target.entrance;
+      const door = target.entrance ?? (target.parking ? target.approach : null);
       if (!door) return entranceLandings.get(pointKey(target))?.get(component);
       if (![door.x, door.y].every(Number.isFinite) || !inBoundary(door, world.boundary, units)) return null;
       const doorBlocked = blocked(door.x, door.y);
@@ -263,11 +267,12 @@
       return best;
     }
 
-    function route(start, target) {
+    function route(start, target, connect) {
       if (![start?.x, start?.y, target?.x, target?.y].every(Number.isFinite)) return null;
       if (!inBoundary(target, world.boundary, units)) return null;
       const departure = departureFrom(start);
-      const from = departure?.node ?? findStart(start);
+      const link = departure ?? findStart(start,connect);
+      const from = link?.node;
       if (!from) return null;
       const approach = preferredEntrance(target, from.component);
       const to = approach?.node ?? findDestination(target, from.component);
@@ -275,6 +280,7 @@
       if (approach && distance(start, approach.point) <= 0.0001) return [{ ...approach.point }];
       const points = shortestPath(nodes, from.index, to.index);
       if (!points) return null;
+      if (link.via?.length) points.unshift(...link.via);
       if (departure && distance(start, from) > 0.0001) points.unshift({ x: start.x, y: start.y });
       if (approach && distance(approach.point, to) > 0.0001) points.push({ ...approach.point });
       return points;

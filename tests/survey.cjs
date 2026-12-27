@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..');
 global.window={};
-for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d','motion3d','frontages3d'])
+for(const lib of ['assets3d/engine','assets3d/campus-data','assets3d/district','campus','campus-details','campus-view','collision','navigation','world3d','paving3d','avenue3d','grounds3d','elevations3d','terraces3d','architecture3d','motion3d','frontages3d'])
   require(path.join(repo,lib+'.js'));
 const T=window.PixelEngine.THREE,world=window.PixelCampusView;
 // Load actual geometry without decoding embedded GLTF images in Node.
@@ -37,6 +37,8 @@ window.PixelElevations.academic(T,root,world);
 window.PixelFrontages.refit(T,root,world);
 const overlap=window.PixelGrounds.prepareStone(T,root);
 const geo=window.PixelWorld3D.create(T,root,world);
+const courts=window.PixelAvenue.precincts(T,world,geo,[]);
+geo.indexCourts(courts);
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
 
@@ -66,10 +68,10 @@ test('地图经纬度落在真实 GLB 屋顶顶点，校准钟塔后四角贴合
   });
 });
 
-test('从出生点沿 79 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
+test('从出生点沿 83 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
   let count=0;
-  for(const dest of world.labels) {
-    const line=geo.correctRoute(nav.route(world.spawn,dest));
+  for(const dest of [...world.labels,...world.cycleParking]) {
+    const line=geo.correctRoute(nav.route(world.spawn,dest,geo.approach));
     if(!line) continue;
     count++;
     assert.deepEqual(line.at(-1),geo.landing(nav.landing(dest)),dest.name);
@@ -86,7 +88,7 @@ test('从出生点沿 79 条道路导航，每 15 厘米检查三维、二维碰
       }
     }
   }
-  assert.equal(count,79);
+  assert.equal(count,83);
 });
 
 test('校外建筑保留地图编号和已知层数，场地与外部道路分层',()=>{
@@ -395,4 +397,133 @@ test('石阶的分块坐标沿模型原边界，雕塑下的重叠树干和碰�
   const y=geo.height(131.92,278.08,0);
   assert.ok(Math.abs(y-.19)<.01);
   assert.equal(geo.blocked(131.92,278.08,y),false);
+});
+
+test('两片教学区和公寓区按原地图绿地布置，停车点和新增行道树与碰撞一致',()=>{
+  assert.equal(new Set(courts.zones.map(z=>z.id)).size,34);
+  assert.equal(courts.pitch.ring.length,5);
+  const p=geo.fromLonLat(120.1757188,35.9416076);
+  const corner=courts.pitch.ring[0];
+  assert.ok(p.distanceTo(window.PixelAvenue.point(T,world,corner[0],0,corner[1]))<1);
+  assert.deepEqual([...new Set(courts.cycles.map(b=>b.id))],[9122015335,9122015336,9122015337,9122015338]);
+  const trunks=courts.plants.filter(t=>t.kind==='alley');
+  assert.ok(trunks.length>0);
+  for(const t of trunks) assert.ok(geo.blocked(t.x,t.z,0));
+  for(const b of courts.cycles) {
+    const p=window.PixelAvenue.point(T,world,b.x,0,b.n);
+    assert.ok(geo.blocked(p.x,p.z,0));
+    if(!b.slot) {
+      const site=world.cycleParking.find(s=>s.id===b.id);
+      assert.ok(p.distanceTo(geo.to3D(site))<1.21);
+      assert.ok(p.distanceTo(geo.to3D(nav.landing(site)))<8);
+    }
+    assert.ok(trunks.every(t=>Math.hypot(p.x-t.x,p.z-t.z)>1.26));
+  }
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const update=window.PixelAvenue.bicycleSites(T,scene,world,geo,courts);
+  const bikes=scene.children.filter(m=>m.name.startsWith('自行车停放点'));
+  assert.equal(bikes.reduce((n,m)=>n+m.count,0),courts.cycles.length);
+  assert.equal(new Set(bikes.map(m=>m.geometry)).size,2);
+  camera.position.copy(window.PixelAvenue.point(T,world,35,1.6,320));
+  update(camera,false,false);
+  assert.equal(bikes.filter(m=>m.visible).length,2);
+  update(camera,false,true);
+  assert.ok(scene.children.every(m=>!m.visible));
+});
+
+test('从四处停车点两侧出发时，绕开车列再接入原有步行路线',()=>{
+  const destination=world.labels.find(p=>p.name==='南门');
+  assert.ok(destination);
+  let connections=0;
+  for(const park of courts.cycles.filter(b=>b.slot===0)) for(const side of [-1,1]) {
+    const p=window.PixelAvenue.point(T,world,park.x-side*Math.sin(park.row)*1.8,0,park.n+side*Math.cos(park.row)*1.8);
+    const origin=geo.toMap(p.x,p.z);
+    const route=geo.correctRoute(nav.route(origin,destination,geo.approach));
+    assert.ok(route?.length);
+    assert.deepEqual(route.at(-1),geo.landing(nav.landing(destination)));
+    let before=p;
+    for(const node of route) {
+      const next=geo.to3D(node,before.y);
+      const count=Math.ceil(before.distanceTo(next)/.11);
+      for(let j=0;j<count;j++) {
+        const v=before.clone().lerp(next,j/count);
+        const m=geo.toMap(v.x,v.z);
+        assert.ok(!geo.blocked(v.x,v.z,v.y) && !collisionAt(m.x,m.y),park.id+' '+side+' '+v.x+' '+v.z);
+      }
+      before=next;
+    }
+    connections++;
+  }
+  assert.equal(connections,8);
+});
+
+test('楼间草叶只更新相机附近的实例，低画质、航拍和离开绿地时不绘制',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const update=window.PixelPaving3D.avenueDetail(T,scene,world,{}, {},courts);
+  const refresh=(level='high',aerial=false)=>update(camera,level,aerial,.01,'clear','summer');
+  const tile=[...courts.grass.values()].sort((a,b)=>b.xz.length-a.xz.length)[0];
+  camera.position.copy(tile.center);
+  refresh('low');
+  const name='楼间绿地 · 近景草叶';
+  assert.equal(scene.getObjectByName(name),undefined);
+  refresh();
+  const mesh=scene.getObjectByName(name);
+  const count=mesh.count,version=mesh.instanceMatrix.version;
+  assert.ok(mesh.visible && count>0 && count<mesh.instanceMatrix.count);
+  const first=mesh.instanceMatrix.array.slice(0,count*16);
+  for(let i=0;i<count;i++) assert.ok(Math.hypot(first[16*i+12]-tile.center.x,first[16*i+14]-tile.center.z)<=22.01);
+  camera.position.x+=1;
+  refresh();
+  assert.equal(mesh.instanceMatrix.version,version);
+  camera.position.set(-2000,2,-2000);
+  refresh();
+  assert.equal(mesh.visible,false);
+  camera.position.copy(tile.center);
+  refresh();
+  assert.equal(mesh.count,count);
+  assert.deepEqual(mesh.instanceMatrix.array.slice(0,count*16),first);
+  refresh('high',true);
+  assert.equal(mesh.visible,false);
+  refresh('medium');
+  assert.ok(mesh.visible && mesh.count<=count);
+  refresh('low');
+  assert.equal(mesh.visible,false);
+});
+
+test('骑行前轮先于骑手碰到树干和停放车辆，反向可以脱离',()=>{
+  const trunk=courts.plants.find(t=>t.row);
+  const parked=courts.cycles.find(t=>t.id===9122015336 && !t.slot);
+  const bike=window.PixelAvenue.point(T,world,parked.x,0,parked.n);
+  const axis=new T.Vector3(Math.cos(world.northAngle),0,-Math.sin(world.northAngle));
+  for(const [center,gap] of [[new T.Vector3(trunk.x,0,trunk.z),.8],[bike,1.35]]) {
+    const rider=center.clone().addScaledVector(axis,gap);
+    const here=geo.toMap(rider.x,rider.z);
+    const closer=rider.clone().addScaledVector(axis,-.06);
+    assert.equal(geo.blocked(closer.x,closer.z,0),false);
+    assert.equal(geo.wheelClear(here,closer),false);
+    assert.equal(geo.wheelClear(here,rider.clone().addScaledVector(axis,.06)),true);
+  }
+});
+
+test('四个停车点互相通行，最后一段和反向离开时避开车列与树木',()=>{
+  for(const site of world.cycleParking) {
+    const start=nav.landing(site);
+    for(const dest of world.cycleParking) {
+      if(site===dest) continue;
+      const route=geo.correctRoute(nav.route(start,dest,geo.approach));
+      assert.ok(route?.length);
+      assert.deepEqual(route.at(-1),geo.landing(nav.landing(dest)));
+      let p=geo.to3D(start);
+      for(const waypoint of route) {
+        const q=geo.to3D(waypoint,p.y);
+        const steps=Math.ceil(p.distanceTo(q)/.12);
+        for(let j=0;j<steps;j++) {
+          const v=p.clone().lerp(q,j/steps);
+          const m=geo.toMap(v.x,v.z);
+          assert.ok(!geo.blocked(v.x,v.z,v.y) && !collisionAt(m.x,m.y),site.name+' → '+dest.name);
+        }
+        p=q;
+      }
+    }
+  }
 });

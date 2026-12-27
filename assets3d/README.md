@@ -116,3 +116,11 @@ window.PixelEngine = { THREE, GLTFLoader };
 [校方的逸夫实验楼介绍](https://xcb.upc.edu.cn/2022/0712/c19876a380203/page.htm)给出了 40.3 米钟塔、局部五层、架空段、室外大台阶及会议中心的外形。依照[地图轮廓](https://www.openstreetmap.org/way/924350814)和原有航拍屋面图，游戏分开处理实验楼、采光庭院和低层会议中心。19 米与 9.5 米的屋面、31 级台阶和斜玻璃顶的坡度均为估算。台阶与地面使用同一套碰撞检测。
 
 [校园平面图](https://upce.upc.edu.cn/2018/0404/c8300a143081/pagem.htm)和[校方发布的中轴航拍画面](https://news.upc.edu.cn/info/1432/99947.htm)用于核对创造太阳、绿地和道路的相对位置。南教楼和文理楼的竖向楼名、窗框与外廊参考上表所列的校方照片。第 24 至 27 个视频机位依次查看玉兰苑沿街、逸夫会议中心、文理楼与南门中轴。
+
+## 教学楼和公寓周边
+
+地图数据来自 OpenStreetMap 贡献者，适用 [ODbL 1.0](https://www.openstreetmap.org/copyright)。`avenue3d.js` 对照 34 处绿地的图形范围布置近景，保留穿过绿地的步道。1 至 3 号公寓附近的[行道树](https://www.openstreetmap.org/way/981314177)采用地图上的排列方向。[校方公寓介绍](https://xcb.upc.edu.cn/2022/0712/c19876a380199/page.htm)提供公寓分组和布局参考。树木的具体间隔、种类、树池与铺装均为近似表现。
+
+四处自行车停放点分别对应 2021 年 9 月的地图记录 [9122015335](https://www.openstreetmap.org/node/9122015335)、[9122015336](https://www.openstreetmap.org/node/9122015336)、[9122015337](https://www.openstreetmap.org/node/9122015337) 和 [9122015338](https://www.openstreetmap.org/node/9122015338)。蓝点表示原始位置，方框表示可到达的步行落点。车数、朝向、颜色和车位空缺是场景模拟。19 号公寓旁车列为避让绿化边缘向南调整约 1.2 米。另一条记录 [9122015334](https://www.openstreetmap.org/node/9122015334) 与模型中的 18 号公寓轮廓重叠，暂未布置。地图记录不保证当前仍有车辆或设施。
+
+[学校体育部场馆介绍](https://sports.upc.edu.cn/7677/list.htm)列出研究生公寓南侧的球场数和场地材质。[地块 924350847](https://www.openstreetmap.org/way/924350847) 只标明运动场边界，游戏沿用该边界表现塑胶地面。具体项目、器械排布及场线仍待核实。

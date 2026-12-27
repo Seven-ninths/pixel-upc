@@ -47,8 +47,10 @@
   let navigator;
   let nearby = null;
   let arrival = null;
+  let mapStop = null;
   let openedLandmark = null;
   let selectedPoint = null;
+  let previewRoute = null;
   let sceneProjection;
   let studentUi;
   let bikeActive = false;
@@ -75,14 +77,39 @@
     const label = world.labels.find(item => item.name === name);
     return label ? [{ ...label, area }] : [];
   });
-  const shopGroup = document.createElement('optgroup');
-  shopGroup.label = '校园店铺与服务';
-  for (const destination of mapDestinations) {
-    const option = new Option(destination.name, destination.name);
-    if (destination.shop) shopGroup.append(option);
-    else landmarkSelect.add(option);
+  // A building name is enough for directions, but doesn't establish a door
+  // or an interaction. Only draw the extra locations when selected or zoomed in.
+  const selectable = new Map(mapDestinations.map(item => [item.name, item]));
+  const teaching = [], residences = [], shops = [];
+  for (const item of world.labels) {
+    const name = item.name;
+    const group = /^(工科楼[A-E]|南堂|南教楼|文理楼|讲堂群|逸夫实验楼|基础实验楼群(D区)?)$/.test(name)
+      ? teaching : /^(\d+号学生公寓|研究生公寓\d+号楼|留学生与培训生综合楼)$/.test(name) ? residences : null;
+    if (!group) continue;
+    if (!selectable.has(name)) selectable.set(name, item);
+    group.push(selectable.get(name));
   }
-  landmarkSelect.append(shopGroup);
+  const byNumber = new Intl.Collator('zh-CN', { numeric: true });
+  residences.sort((a, b) => byNumber.compare(a.name, b.name));
+  teaching.sort((a, b) => byNumber.compare(a.name, b.name));
+  for (const item of residences) areas.push({ ...item, area: item.name.startsWith('研究生') ? '研究生公寓区' : '生活区' });
+  for (const item of teaching) areas.push({ ...item, area: '教学区' });
+  const buildings = new Set([...teaching, ...residences]);
+  const extraBuildings = [...buildings].filter(item => !mapDestinations.includes(item));
+  const extraStops = new Set([...extraBuildings, ...world.cycleParking]);
+  for (const item of world.cycleParking) selectable.set(item.name, item);
+  const expandedMarkers = [...mapDestinations, ...extraStops];
+  const makeOption = item => new Option(item.name, item.name);
+  for (const item of mapDestinations) {
+    if (item.shop) shops.push(item);
+    else if (!buildings.has(item)) landmarkSelect.add(makeOption(item));
+  }
+  for (const [label, items] of [['教学楼与实验楼', teaching], ['学生公寓', residences], ['校园店铺与服务', shops], ['自行车停放点', world.cycleParking]]) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const item of items) group.append(makeOption(item));
+    landmarkSelect.append(group);
+  }
 
   const { collisionAt, inCampus, obstacles, enclosing, closestEdge } = window.PixelCollision.create(world, radius);
 
@@ -126,9 +153,9 @@
       spatial?.suspend();
     } else {
       spatial.reset(player);
-      if (travel) {
-        travel.route = spatial.correctRoute([{x:player.x,y:player.y}, ...travel.route.slice(travel.next)]);
-        travel.next = 0;
+      if (travel && !travelTo(travel.target)) {
+        stopTravel();
+        announce('切换视角后没有找到可用的步行路线。');
       }
       spatial.sound(byId('audio3d').checked);
     }
@@ -200,7 +227,9 @@
     }
     const nearestLandmark = findLandmark(player);
     const venue = findTarget(player, studentTargets.values());
-    const name = (nearestLandmark?.shop && nearestLandmark.name) || venue?.name || nearestLandmark?.name || closest?.name || '唐岛湾校区';
+    if (mapStop && Math.hypot(player.x - mapStop.x, player.y - mapStop.y) > 4 * world.geo.unitsPerMeter)
+      mapStop = null;
+    const name = mapStop?.name || (nearestLandmark?.shop && nearestLandmark.name) || venue?.name || nearestLandmark?.name || closest?.name || '唐岛湾校区';
     if (name !== locationName.textContent) locationName.textContent = name;
     if (openedLandmark) {
       byId('landmark-student-action').hidden = !studentUi?.availableAt(openedLandmark.name) || !studentIsNear(openedLandmark.name);
@@ -382,10 +411,10 @@
     byId('walk-bar').hidden = true;
   }
 
-  function remainingMeters() {
+  function remainingMeters(route = travel.route, next = travel.next) {
     let distance = 0, last = player;
-    for (let i = travel.next; i < travel.route.length; i++) {
-      const point = travel.route[i];
+    for (let i = next; i < route.length; i++) {
+      const point = route[i];
       distance += Math.hypot(point.x - last.x, point.y - last.y);
       last = point;
     }
@@ -433,7 +462,7 @@
     const target = selectedDestination();
     const message = byId('map-route-message');
     if (!target) return;
-    if (!travelTo(target)) {
+    if (!travelTo(target, previewRoute)) {
       message.textContent = '这里暂时没有查到到达该地标的地面步行路线。';
       return;
     }
@@ -441,11 +470,16 @@
     mapDialog.close();
   }
 
-  function travelTo(target) {
-    const route = roadNavigator().route(player, target);
+  function planRoute(target) {
+    const route = roadNavigator().route(player, target, three ? spatial.approach : undefined);
+    if (!route?.length) return null;
+    return three ? spatial.correctRoute(route) : route;
+  }
+
+  function travelTo(target, route = planRoute(target)) {
     if (!route?.length) return false;
     announce('');
-    travel = { target, route: three ? spatial.correctRoute(route) : route, next: 0 };
+    travel = { target, route, next: 0 };
     arrival = null;
     nearby = null;
     showLandmark(null);
@@ -482,7 +516,7 @@
   }
 
   function selectedDestination() {
-    return mapDestinations.find(destination => destination.name === landmarkSelect.value) || selectedPoint;
+    return selectable.get(landmarkSelect.value) || selectedPoint;
   }
 
   function teleport() {
@@ -502,10 +536,11 @@
     showLandmark(null);
     nearby = null;
     arrival = null;
+    mapStop = extraStops.has(target) ? { name: target.name, x: player.x, y: player.y } : null;
     if (target.summary) arriveAt(target);
     else updateLocation();
     sceneDirty = true;
-    announce('已到达' + (target.summary || target.entrance || venues.has(target.name) ? target.name + '附近。' : '所选地点附近。'));
+    announce('已到达' + (selectable.has(target.name) ? target.name + '附近。' : '所选地点附近。'));
   }
 
   function routeLine() {
@@ -596,14 +631,21 @@
     if (canvas.height !== height) canvas.height = height;
   }
 
+  function mapMarkers(selected) {
+    if (mapCamera.zoom >= 1.65) return expandedMarkers;
+    return extraStops.has(selected) ? [...mapDestinations, selected] : mapDestinations;
+  }
+
   function redrawMap() {
     if (!mapDialog.open) return;
     fitBackingStore(map);
     const selected = selectedDestination();
-    const entrance = selected?.entrance ? studentTargets.get(selected.name)?.approach : null;
+    const approach = selected?.entrance ? studentTargets.get(selected.name)?.approach :
+      extraStops.has(selected) ? roadNavigator().landing(selected) : null;
+    const entrance = three && approach ? spatial.landing(approach) : approach;
     mapProjection = view.drawMap(map, world, player, mapCamera, {
-      landmarks: mapDestinations, selected: landmarkSelect.value, selectedPoint, entrance,
-      route: routeLine(), season: activities.season,
+      landmarks: mapMarkers(selected), selected: landmarkSelect.value, selectedPoint, entrance,
+      route: selected ? (previewRoute ? [player, ...previewRoute] : []) : routeLine(), season: activities.season,
     });
     zoomOut.disabled = mapCamera.zoom <= mapHome.zoom;
     zoomIn.disabled = mapCamera.zoom >= zoomMaximum;
@@ -635,21 +677,44 @@
     redrawMap();
   }
 
+  // While the map is modal the player cannot move. Compute once on
+  // selection, reuse the resulting path for zoom, pan and the actual walk.
+  function previewWalk() {
+    const target = selectedDestination();
+    previewRoute = target ? planRoute(target) : null;
+    walkStart.disabled = !previewRoute;
+    mapTeleport.disabled = !target;
+    let hint = '';
+    if (target?.parking) hint = '蓝点为自行车停放点，方框为步行落点。';
+    else if (extraStops.has(target)) hint = '方框是楼旁步行落点，具体楼门未核实。';
+    else if (target?.shop) hint = target.shop.address + ' · 入口位置为示意。';
+    else if (target?.entrance) hint = '方框是入口附近的可达落点。';
+    else if (selectedPoint) hint = '已选地图落点';
+    const distance = previewRoute ? '沿路约 ' + Math.ceil(remainingMeters(previewRoute, 0)) + ' 米' :
+      target ? '未找到可通行的路线' : '';
+    byId('map-route-message').textContent = [distance, hint].filter(Boolean).join(' · ');
+    redrawMap();
+  }
+
   function selectLandmark(name) {
     selectedPoint = null;
     landmarkSelect.value = name;
-    walkStart.disabled = !name;
-    mapTeleport.disabled = !name;
     const destination = selectedDestination();
-    byId('map-route-message').textContent = destination?.shop ? destination.shop.address+' · 方框为游戏落点，入口位置为示意。' : destination?.entrance ? '浅色方框是入口附近的可达落点。' : '';
-    redrawMap();
+    if (extraStops.has(destination)) {
+      mapCamera.zoom = Math.max(mapCamera.zoom, map.clientWidth < 550 ? 3.4 : 2.35);
+    }
+    if (destination && mapCamera.zoom > 1) {
+      mapCamera.centerX = destination.x;
+      mapCamera.centerY = destination.y;
+    }
+    previewWalk();
   }
 
   function pickLandmark(position) {
     const point = canvasPoint(position);
     let nearest;
     let distance = 28 * map.width / map.clientWidth;
-    for (const landmark of mapDestinations) {
+    for (const landmark of mapMarkers(selectedDestination())) {
       const separation = Math.hypot(
         landmark.x * mapProjection.scale + mapProjection.x - point.x,
         landmark.y * mapProjection.scale + mapProjection.y - point.y,
@@ -668,10 +733,7 @@
     if (!inCampus(x, y)) return;
     selectedPoint = { x, y, name: '地图落点' };
     landmarkSelect.value = '';
-    walkStart.disabled = false;
-    mapTeleport.disabled = false;
-    byId('map-route-message').textContent = '已选地图落点';
-    redrawMap();
+    previewWalk();
   }
 
   landmarkSelect.addEventListener('change', () => selectLandmark(landmarkSelect.value));
@@ -753,7 +815,7 @@
       return;
     }
     mapDialog.showModal();
-    redrawMap();
+    previewWalk();
   }
 
   const interactionButton = byId('interact-button');
@@ -1177,9 +1239,9 @@
     const hit = collisionAt(player.x + dx, player.y + dy);
     if (!hit) {
       const point = { x: player.x + dx, y: player.y + dy };
-      if (!three || spatial.clear(point)) return point;
+      if (!three || spatial.clear(point, player)) return point;
       for (const [x, y] of [[point.x, player.y], [player.x, point.y]]) {
-        if ((x !== player.x || y !== player.y) && !blocked(x, y) && spatial.clear({ x, y })) return { x, y };
+        if ((x !== player.x || y !== player.y) && !blocked(x, y) && spatial.clear({ x, y }, player)) return { x, y };
       }
       return null;
     }
@@ -1198,7 +1260,7 @@
         const score = (mx * dx + my * dy) * fraction;
         if (score <= best) break;
         const x = player.x + mx * fraction, y = player.y + my * fraction;
-        if (blocked(x, y) || (three && !spatial.clear({ x, y }))) continue;
+        if (blocked(x, y) || (three && !spatial.clear({ x, y }, player))) continue;
         result = { x, y };
         best = score;
         break;
@@ -1272,6 +1334,7 @@
       const target = travel.target;
       stopTravel();
       if (three) spatial.face(target, player);
+      mapStop = extraStops.has(target) ? { name: target.name, x: player.x, y: player.y } : null;
       if (target.summary) {
         arriveAt(target);
         announce('已到达' + target.name + '附近。' +
@@ -1283,6 +1346,8 @@
         updateLocation();
         if (target.entrance || (studentUi?.active && studentTargets.has(target.name))) {
           announce('已到达' + target.name + '附近。按 E 互动。');
+        } else if (buildings.has(target) || target.parking) {
+          announce('已到达' + target.name + '附近。');
         }
       }
     }

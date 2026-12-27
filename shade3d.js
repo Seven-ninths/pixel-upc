@@ -74,6 +74,8 @@
       trees.push({x,z,base:0,length:2.9+1.23*Math.sin(i*5.11)});
     }
     trees.push(...window.PixelAvenue.planting(T,world,trees),...window.PixelGrounds.planting(T,world));
+    const courts=window.PixelAvenue.precincts(T,world,geo,trees);
+    trees.push(...courts.plants);
     const illuminate=window.PixelAvenue.paths(T,world,scene,lamps);
     const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);
@@ -206,7 +208,7 @@
         item.dispose();
       }
     }
-    return { update, dispose, trees, stems };
+    return { update, dispose, trees, stems, courts };
   }
 
   window.PixelShade3D = { create };
