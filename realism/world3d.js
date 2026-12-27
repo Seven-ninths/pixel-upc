@@ -108,6 +108,98 @@
     const triangle = new THREE.Triangle();
     const { a, b, c: d } = triangle;
 
+    function indexPost(x,z,low,high,radius,turns) {
+      const trunk = { x, z, low, high, turns, radiusSq: radius * radius };
+      for (let i = tile(x - radius); i <= tile(x + radius); i++) {
+        for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
+      }
+    }
+
+    // Use the render poses in the same spatial grid as the original trunks.
+    // Three overlapping circles cover each bike from hub to hub, keeping
+    // the narrow ends walkable and leaving all routes in the map unchanged.
+    function indexCourts(plan) {
+      for(const tree of plan.plants) {
+        if(tree.kind!=='alley') continue;
+        const turns=Array.from({length:8},(_,k)=>new THREE.Vector3(
+          tree.x+.96*Math.cos(k*Math.PI/4),0,tree.z+.96*Math.sin(k*Math.PI/4)));
+        indexPost(tree.x,tree.z,tree.base,tree.base+tree.length,clearance+.165,turns);
+      }
+      const rows=new Map();
+      for(const {id,x,n,row,slot} of plan.cycles) {
+        if(rows.has(id)) continue;
+        const turns=[];
+        for(const side of [-1,1]) for(const end of [-1,1]) {
+          const along=end*3.52-slot*.82,across=side*1.53;
+          turns.push(window.PixelAvenue.point(THREE,world,x+along*Math.cos(row)-across*Math.sin(row),0,
+            n+along*Math.sin(row)+across*Math.cos(row)));
+        }
+        rows.set(id,turns);
+      }
+      for(const {id,x,n,angle} of plan.cycles) {
+        const p=window.PixelAvenue.point(THREE,world,x,0,n);
+        const yaw=world.northAngle+angle+Math.PI/2;
+        const y=height(p.x,p.z,0);
+        for(const d of [-.58,0,.58]) {
+          indexPost(p.x+d*Math.cos(yaw),p.z-d*Math.sin(yaw),y,y+1.02,clearance+.17,rows.get(id));
+        }
+      }
+    }
+
+    // Off-road starts can be separated from the closest road by a row of
+    // parked bikes or trees. Scope the search to that short connector.
+    function approach(start,target,blocked2D) {
+      const p=to3D(start),q=to3D(target);
+      const length=p.distanceTo(q);
+      if(length<.01) return [];
+      const bypass=new Set();
+      function clear(u,v,collect=false) {
+        const count=Math.max(1,Math.ceil(u.distanceTo(v)/.12));
+        for(let i=0;i<=count;i++) {
+          const t=i/count,x=u.x+(v.x-u.x)*t,z=u.z+(v.z-u.z)*t;
+          if(collect) {
+            const posts=cells.get(key(tile(x),tile(z)))?.trunks;
+            if(posts) for(const b of posts) {
+              if(b.turns && (x-b.x)**2+(z-b.z)**2<b.radiusSq) bypass.add(b.turns);
+            }
+          } else {
+            const map=toMap(x,z);
+            if(blocked2D(map.x,map.y) || blocked(x,z,0)) return false;
+          }
+        }
+        return true;
+      }
+      clear(p,q,true);
+      if(!bypass.size) return [];
+      // Try both ends and both sides. Check each segment in 2D and 3D,
+      // since the nearest end may be against a wall or another trunk.
+      const nodes=[p,q];
+      for(const turns of bypass) for(const v of turns) {
+        if(clear(v,v)) nodes.push(v);
+      }
+      const dist=nodes.map(()=>Infinity),prev=[],visited=new Set();
+      dist[0]=0;
+      while(true) {
+        let nearest=-1;
+        for(let k=0;k<nodes.length;k++) {
+          if(!visited.has(k) && dist[k]<(nearest<0?Infinity:dist[nearest])) nearest=k;
+        }
+        if(nearest<0) return null;
+        if(nearest===1) break;
+        visited.add(nearest);
+        for(let j=1;j<nodes.length;j++) {
+          if(visited.has(j)) continue;
+          const length=dist[nearest]+nodes[nearest].distanceTo(nodes[j]);
+          if(length>=dist[j] || !clear(nodes[nearest],nodes[j])) continue;
+          prev[j]=nearest;
+          dist[j]=length;
+        }
+      }
+      const via=[];
+      for(let j=prev[1];j>0;j=prev[j]) via.unshift(toMap(nodes[j].x,nodes[j].z));
+      return via;
+    }
+
     function indexTrunks(position, matrix) {
       // This asset exports one pentagonal trunk as five quads of four vertices.
       for (let start = 0; start + 19 < position.count; start += 20) {
@@ -121,10 +213,7 @@
         const radius = Math.hypot(x - a.x, z - a.z) + clearance;
         if (radius > 1.5) continue;
         a.fromBufferAttribute(position, start + 2).applyMatrix4(matrix);
-        const trunk = { x, z, low, high: a.y, radiusSq: radius * radius };
-        for (let i = tile(x - radius); i <= tile(x + radius); i++) {
-          for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
-        }
+        indexPost(x,z,low,a.y,radius);
       }
     }
 
@@ -213,6 +302,18 @@
     }
 
     const sample = new THREE.Vector3(), closest = new THREE.Vector3();
+    // The rider is centred between axles, 53 cm behind the leading hub.
+    // Probe forward along the requested step so reversing away remains possible.
+    function wheelClear(rider,next) {
+      const start=to3D(rider,next.y);
+      const dx=next.x-start.x,dz=next.z-start.z,len=Math.hypot(dx,dz);
+      if(len<1e-6) return true;
+      for(const offset of [.265,.53]) {
+        if(blocked(next.x+offset*dx/len,next.z+offset*dz/len,next.y)) return false;
+      }
+      return true;
+    }
+
     function blocked(x, z, y = height(x, z)) {
       const entry = cells.get(key(tile(x), tile(z)));
       if (!entry) return false;
@@ -271,7 +372,7 @@
       return Math.max(0, distance);
     }
 
-    return { to3D, toMap, fromLonLat, height, blocked, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
+    return { to3D, toMap, fromLonLat, height, indexCourts, approach, blocked, wheelClear, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
   }
 
   window.PixelWorld3D = { create };

@@ -55,12 +55,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=09aaceb', window.PixelArchitecture], ['avenue3d.js?v=09aaceb', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=09aaceb', window.PixelGrounds],
+      ['architecture3d.js?v=1c95f6a', window.PixelArchitecture], ['avenue3d.js?v=1c95f6a', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=1c95f6a', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=09aaceb', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=09aaceb', window.PixelPortrait], ['actors3d.js?v=09aaceb', window.PixelActors3D],
-      ['world3d.js', window.PixelWorld3D], ['paving3d.js?v=09aaceb', window.PixelPaving3D],
+      ['landscape3d.js?v=1c95f6a', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=1c95f6a', window.PixelPortrait], ['actors3d.js?v=1c95f6a', window.PixelActors3D],
+      ['world3d.js?v=1c95f6a', window.PixelWorld3D], ['paving3d.js?v=1c95f6a', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -446,13 +446,16 @@
     const camera = new T.PerspectiveCamera(57, 1, .075, 1950);
     const layout = window.PixelLandscape.bayLayout(geo,world);
     const shade = window.PixelShade3D?.create(T,scene,root,geo,world,layout);
+    const courts=shade?.courts ?? window.PixelAvenue.precincts(T,world,geo,[]);
+    const updateBikes=window.PixelAvenue.bicycleSites(T,scene,world,geo,courts);
+    geo.indexCourts(shade ? courts : {...courts,plants:[]});
     const traffic = window.PixelTraffic3D?.create(world,(x,y)=>{
       if (blocked(x,y)) return true;
       const p=geo.to3D({x,y});
       return geo.blocked(p.x,p.z,p.y);
     });
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
-    const updateVerge=window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors);
+    const updateVerge=window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors,courts);
     const cast = window.PixelActors3D.create(T,scene);
     const motion=window.PixelMotion.create();
     let sleeves=null,showArms=false;
@@ -567,10 +570,11 @@
       if ((seaView || composition) && (x || y)) recenter();
       return [x*Math.cos(bearing)-y*Math.sin(bearing),x*Math.sin(bearing)+y*Math.cos(bearing)];
     }
-    function clear(point) {
+    function clear(point,player) {
       const pos = geo.to3D(point,last?.y);
       if (Math.hypot(pos.x-env.pole.x,pos.z-env.pole.z)<1.85) return false;
       if (geo.blocked(pos.x,pos.z,pos.y) || (last && Math.abs(last.y-pos.y)>=1.05)) return false;
+      if (player?.cycling && !geo.wheelClear(player,pos)) return false;
       // An airborne player still collides with the ground-level footprint.
       return !motion.state.airborne || !geo.blocked(pos.x,pos.z,last.y+motion.state.offset);
     }
@@ -765,6 +769,12 @@
           label(actor.entity.name,project(actor.x,actor.y+(cat ? .94 : 2.05),actor.z),cat?'cat-label':'peer-label');
       }
       if (enabled) {
+        if (travel && !pins.some(pin=>pin.name===travel.target.name) && travel.target.name!==goalName) {
+          const end=geo.to3D(travel.route.at(-1));
+          const d=end.distanceTo(pos);
+          if(d>5 && d<220) label(travel.target.name+'  '+Math.round(d)+' m',
+            project(end.x,end.y+3.1,end.z),'target-label');
+        }
         for (const item of pins) {
           if (item.name === goalName) continue;
           const d = pos.distanceTo(item.pos);
@@ -803,6 +813,7 @@
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
       env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
       updateVerge(camera,preset,aerial,dt,details.weather,details.season);
+      updateBikes(camera,preset==='low',aerial);
       if(showArms) {
         sleeves??=window.PixelSleeves.create(T);
         sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);
@@ -826,6 +837,10 @@
       const reach = preset==='low'?95:180;
       const used = new Set();
       const personal = [pos];
+      if (player.cycling) {
+        const dx=.53*Math.sin(heading-north),dz=-.53*Math.cos(heading-north);
+        personal.push({x:pos.x+dx,z:pos.z+dz},{x:pos.x-dx,z:pos.z-dz});
+      }
       const vicinity=composition ? geo.toMap(focus.x,focus.z) : player;
       function add(entity,kind,id) {
         const dx=entity.x-vicinity.x, dy=entity.y-vicinity.y;
@@ -900,7 +915,7 @@
     return {
       drive:motion.drive, brake:motion.brake,
       draw, jump, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
-      correctRoute: geo.correctRoute, landing: geo.landing,
+      correctRoute: geo.correctRoute, landing: geo.landing, approach:geo.approach,
       sound(value) { audio?.sound(value); },
       mute() { audio?.update({dt:0,paused:true}); },
       capture() { renderFrame(); return canvas; },

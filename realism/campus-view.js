@@ -98,9 +98,26 @@
     [9122015368,'超市（17 号公寓）','17 号学生公寓','market',120.1683182,35.9386353,[-480.9,249.1,-366.5,252.7],7.1,0x275596],
     [8629536334,'超市（研 2 公寓）','研究生公寓 2 号楼','market',120.1746284,35.9419143,[289.6,222.9,289.3,199.8],10.2,0x235889],
   ];
+  const [lng0,lat0]=source.geo.originLonLat,[mx,my]=source.geo.unitsPerDegree;
+  const toMap=(lng,lat)=>project([(lng-lng0)*mx,(lat0-lat)*my]);
+
+  // OSM bicycle_parking. Node 9122015334 falls inside residence 18 in
+  // the model, so it is left out pending better survey information.
+  const cycleParking = [
+    [9122015335, '19号公寓旁', 120.1699283, 35.9398804, 0],
+    [9122015336, '南教楼西侧', 120.1715846, 35.9413389, Math.PI/2],
+    [9122015337, '讲堂群西侧', 120.1707388, 35.9448805, 1.18],
+    [9122015338, '讲堂群西南侧', 120.1707600, 35.9443876, .03],
+  ].map(([id,area,lon,lat,angle]) => {
+    const [x,y]=toMap(lon,lat);
+    // The nearest road to residence 19 ends 17 m away. Continue along
+    // the unobstructed path between the two courtyard beds.
+    const unit=source.geo.unitsPerMeter;
+    const approach=id===9122015335 ? {x:x+2.6*unit,y:y-3.1*unit} : null;
+    return { x,y,id,angle,approach,parking:true,name:area+'停车点',rank:3 };
+  });
+
   function outlet([id,name,address,kind,lon,lat,wall,width,color]) {
-    const [lng0,lat0]=source.geo.originLonLat,[mx,my]=source.geo.unitsPerDegree;
-    const toMap=(lng,lat)=>project([(lng-lng0)*mx,(lat0-lat)*my]);
     const [x,y]=toMap(lon,lat);
     // Use the same origin and scale as world3d.js. The spherical 2D
     // projection and the 3D model are not interchangeable at metre scale.
@@ -132,7 +149,7 @@
     roads: source.roads.map(projectFeature),
     areas: source.areas.map(projectFeature),
     labels: [...source.labels, ...modelLandmarks].map(projectLabel).concat(shops),
-    shops,
+    shops, cycleParking,
     details: details.surfaces.map(surface => ({ kind: surface.kind, rings: surface.rings.map(ring => ring.map(project)) })),
     woodland,
     sources: [...source.sources, { name: '全景石大 · 三维外观参考', url: 'https://www.720yun.com/vr/f83jzgyOea6' }],

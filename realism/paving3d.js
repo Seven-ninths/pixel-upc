@@ -22,7 +22,7 @@
       uv.y-clamp(uv.y,${f(m.from)},${f(m.to)})))-${f(m.r)}`;
   }
 
-  function avenueDetail(T,scene,world,sky,textures) {
+  function avenueDetail(T,scene,world,sky,textures,courts) {
     let seed=721;
     const rnd=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const at=(x,y,n)=>window.PixelAvenue.point(T,world,x,y,n);
@@ -133,22 +133,111 @@
         grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(h,h,h)).setPosition(p));
         grass.setColorAt(i,color.setRGB(.19*tone,.32*tone,.083*tone));
       });
-      grass.name='光华大道 · 近景草叶';
+      grass.name='校园绿地 · 近景草叶';
       grass.receiveShadow=true;
       grass.computeBoundingSphere();
       scene.add(grass);
       groups.push(grass);
     }
+    // The extra 3 m of coverage keeps the update boundary beyond the
+    // shader's fade-out. Stable per-tile seeds prevent jitter on re-entry.
+    let garden,anchorX,anchorZ,previousReach;
+    function refreshGarden({x,z},reach) {
+      if(!courts?.grass.size) return;
+      if(!reach) {
+        if(garden) garden.visible=false;
+        previousReach=0;
+        return;
+      }
+      if(previousReach===reach && (x-anchorX)**2+(z-anchorZ)**2<9) return;
+      anchorX=x;anchorZ=z;previousReach=reach;
+      const radius=reach+3;
+      let count=0;
+      for(const [key,{center,xz}] of courts.grass) {
+        if((x-center.x)**2+(z-center.z)**2>(radius+11)**2) continue;
+        for(let i=0;i<xz.length;i+=2) {
+          const u=xz[i],v=xz[i+1];
+          if((x-u)**2+(z-v)**2>radius**2) continue;
+          if(!garden) {
+            garden=new T.InstancedMesh(tuft,leaf,6144);
+            garden.name='楼间绿地 · 近景草叶';
+            garden.frustumCulled=false;
+            garden.receiveShadow=true;
+            garden.instanceMatrix.setUsage(T.DynamicDrawUsage);
+            garden.setColorAt(0,color);
+            garden.instanceColor.setUsage(T.DynamicDrawUsage);
+            scene.add(garden);
+          }
+          if(count>=garden.instanceMatrix.count) break;
+          seed=(Math.imul(key,73856093)^Math.imul(i+1,19349663))>>>0;
+          const h=.75+.55*rnd(),tone=.74+.39*rnd();
+          garden.setMatrixAt(count,matrix.makeRotationY(rnd()*6.283).scale(size.set(h,h,h)).setPosition(u,-.007,v));
+          garden.setColorAt(count++,color.setRGB(.19*tone,.32*tone,.083*tone));
+        }
+      }
+      if(!garden) return;
+      garden.count=count;
+      garden.visible=count>0;
+      if(count) for(const a of [garden.instanceMatrix,garden.instanceColor]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0,count*a.itemSize);
+        a.needsUpdate=true;
+      }
+    }
     return (camera,quality,aerial,dt,weather,season)=>{
       breeze.value+=dt*(weather==='wind'?5:2);
       const reach=range.value=aerial || quality==='low' ? 0 : quality==='high' ? 19 : 12;
       leaf.color.set(season==='autumn'?0xffcb8e:season==='winter'?0xc9af94:0xffffff);
+      refreshGarden(camera.position,reach);
       for(const patch of groups)
         patch.visible=reach>0 && patch.boundingSphere.distanceToPoint(camera.position)<reach;
     };
   }
 
-  function build(T, scene, root, geo, world, textures, trees=[],sky) {
+  // Use the same projected polygons as the planting pass. Blue/green channels
+  // in the baked campus image cannot resolve the narrow walks between halls.
+  function gardenMask(T,courts) {
+    const canvas=document.createElement('canvas');
+    canvas.width=2048; canvas.height=1536;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.setTransform(2,0,0,-2,1024,1480);
+    ctx.lineJoin=ctx.lineCap='round';
+    function trace(ring) {
+      ctx.beginPath();
+      for(const [x,n] of ring) ctx.lineTo(x,n);
+    }
+    // Preserve the paving in a thin strip outside the garden. G encodes
+    // the extent of the correction, R the part to be covered with grass.
+    ctx.strokeStyle='#00ff00';ctx.lineWidth=3.2;
+    for(const zone of courts.zones) {trace(zone.ring);ctx.stroke();}
+    ctx.fillStyle='#ffff00';
+    for(const zone of courts.zones) {trace(zone.ring);ctx.fill();}
+    if(courts.pitch) {
+      trace(courts.pitch.ring);
+      ctx.strokeStyle='#00ff00';ctx.lineWidth=1.35;ctx.stroke();
+      ctx.fillStyle='#0000ff';ctx.fill();
+    }
+    ctx.save();
+    // Clear turf and court coverage where paths or walls interrupt a plot.
+    ctx.globalCompositeOperation='darken';
+    ctx.fillStyle=ctx.strokeStyle='#00ff00';
+    for(const path of courts.roads) {
+      ctx.lineWidth=2*path.radius+.48;
+      trace(path.ring);ctx.stroke();
+    }
+    ctx.lineWidth=2.4;
+    for(const wall of courts.walls) {trace(wall.ring);ctx.fill();ctx.stroke();}
+    for(const bike of courts.cycles) {
+      ctx.beginPath();ctx.arc(bike.x,bike.n,1.22,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+    const tex=new T.CanvasTexture(canvas);
+    tex.flipY=false;
+    return tex;
+  }
+
+  function build(T, scene, root, geo, world, textures, trees=[],sky,courts) {
+    const gardenMap=textures.gardens=gardenMask(T,courts);
     const scale = world.geo.unitsPerMeter;
     const c = Math.cos(world.northAngle), s = Math.sin(world.northAngle);
     const cos = (x,z) => x*c-z*s;
@@ -229,6 +318,7 @@
       if (!mesh.isMesh || !mesh.material.name.includes('校内道路')) return;
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
+        shader.uniforms.gardenMap={value:gardenMap};
         shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
         shader.uniforms.grain={value:textures.turf};
         shader.uniforms.tiles={value:brick};
@@ -237,7 +327,7 @@
         shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -307,6 +397,17 @@
           float softness=max(axis,square);
           diffuseColor.rgb=mix(diffuseColor.rgb,mix(avenue,tiles,square)*contactAO,softness);
           diffuseColor.rgb=mix(diffuseColor.rgb,path*contactAO,garden);
+          vec3 plot=texture2D(gardenMap,clamp((vec2(512.,740.)+uv*vec2(1.,-1.))/vec2(1024.,768.),0.,1.)).rgb;
+          // An irregular line of exposed soil softens the lawn edge at eye level.
+          float turf=smoothstep(.39,.61,plot.r+.095*(noiseValue-.5));
+          float edge=1.-smoothstep(.05,.4,abs(plot.r-.5));
+          vec3 yard=mix(limestone*.87,lawnColor*(.93+.14*noiseValue),turf);
+          yard=mix(yard,vec3(.115,.083,.045)*(.66+.62*noiseValue),edge*.56);
+          diffuseColor.rgb=mix(diffuseColor.rgb,yard*contactAO*(1.-.19*edge),smoothstep(.05,.96,plot.g));
+          // Unmarked resilient surface between the graduate residences and
+          // Xueyuan. No unverified lines, equipment, signs or colliders.
+          vec3 track=vec3(.295,.134,.084)*(.76+.32*noiseValue+.15*lawn);
+          diffuseColor.rgb=mix(diffuseColor.rgb,track*contactAO,smoothstep(.35,.65,plot.b));
 `);
       };
     });
@@ -376,9 +477,21 @@
     // All inset borders and grates share a single draw call.
     const wells=[];
     for (const tree of trees) {
+      if (tree.row) {
+        wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
+        continue;
+      }
       if (tree.kind) continue;
       const {x,y}=geo.toMap(tree.x,tree.z);
       const u=(x-gate.x)/scale,v=(gate.y-y)/scale;
+      // Trunks already in the GLB extend past the beds outside engineering E.
+      // Inset the bases on the paved gaps only, never in the lawn itself.
+      if (v>80 && v<87 &&
+          ((u>240 && u<258.5) || (u>303 && u<340.5))) {
+        const base=geo.height(tree.x,tree.z,tree.base);
+        if(Math.abs(base)<.09) wells.push({x:tree.x,z:tree.z,base,row:true});
+        continue;
+      }
       if (Math.abs(u+1)>47 || v<408 || v>563) continue;
       if (Math.hypot(u+1.9,(v-476.2)*1.26)<10 ||
           (Math.abs(Math.abs(u+1.5)-28)<9 && Math.abs(v-519)<23)) continue;
@@ -389,13 +502,14 @@
     }
     if (wells.length) {
       const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),wells.length*7);
-      mesh.name='广场树池';
+      mesh.name='广场和公寓步道树池';
       const m=new T.Matrix4(),color=new T.Color();
       let index=0;
-      for (const {x,z,base} of wells) {
+      for (const {x,z,base,row} of wells) {
+        const size=row ? .64 : 1;
         function inset(dx,dz,w,d,h,tint) {
-          m.makeRotationY(world.northAngle).scale(new T.Vector3(w,h,d));
-          m.setPosition(x+c*dx+s*dz,base+h/2,z-s*dx+c*dz);
+          m.makeRotationY(world.northAngle).scale(new T.Vector3(size*w,h,size*d));
+          m.setPosition(x+size*(c*dx+s*dz),base+h/2,z+size*(-s*dx+c*dz));
           mesh.setMatrixAt(index,m);
           mesh.setColorAt(index++,color.set(tint));
         }
@@ -526,7 +640,7 @@
       surface.receiveShadow = true;
       scene.add(surface);
     }
-    return avenueDetail(T,scene,world,sky,textures);
+    return avenueDetail(T,scene,world,sky,textures,courts);
   }
   window.PixelPaving3D = {build,avenueDetail,medians,vergeAt};
 })();

@@ -465,7 +465,7 @@
       const padding = (mapMode ? 4 : 5) * pixels;
       const w = Math.ceil(ctx.measureText(label.name).width) + padding * 2;
       const h = fontSize + Math.round(padding * 1.1);
-      const left = Math.floor(x - w / 2), top = Math.floor(y - h - 4 * pixels);
+      const left = Math.floor(x - w / 2), top = Math.floor(y - h - (label.rank === -1 ? 10 : 5) * pixels);
       if (left < 2 || left + w > width - 2 || top < 2 || top + h > height - 2) continue;
       if (occupied.some(box => left < box.right && left + w > box.left && top < box.bottom && top + h > box.top)) continue;
       occupied.push({ left: left - 3, right: left + w + 3, top: top - 3, bottom: top + h + 3 });
@@ -602,13 +602,19 @@
     drawRoute(ctx, details.route || [], project, pixels);
     const font = Math.round((width / pixels < 540 ? 12 : 13) * pixels);
     const rank = camera.zoom >= 1.65 ? 3 : width / pixels > 520 ? 2 : 1;
-    labelsAt(ctx, world.labels, project, width, height, pixels, font, rank, true);
+    // Reserve the first label for the selected building even on a phone.
+    // Its normal rank can hide it behind a neighbouring hall or a shop.
+    const parking = (details.landmarks || []).filter(item => item.parking);
+    const names = parking.length ? [...world.labels, ...parking] : world.labels;
+    const labels = details.selected ? names.map(item => item.name === details.selected
+      ? { ...item, rank: -1 } : item) : names;
+    labelsAt(ctx, labels, project, width, height, pixels, font, rank, true);
     for (const landmark of details.landmarks || []) {
       const [lx, ly] = project(landmark.x, landmark.y);
       const selected = landmark.name === details.selected;
       ctx.beginPath();
       ctx.arc(lx, ly, (selected ? 7 : 4.5) * pixels, 0, 2 * Math.PI);
-      ctx.fillStyle = selected ? '#ffe19a' : '#f4bd72';
+      ctx.fillStyle = landmark.parking ? '#63cfff' : selected ? '#ffe19a' : '#f4bd72';
       ctx.fill();
       ctx.strokeStyle = '#243c37';
       ctx.lineWidth = 2 * pixels;
@@ -616,7 +622,9 @@
     }
     if (details.entrance) {
       const [lx, ly] = project(details.entrance.x, details.entrance.y);
-      const size = 5 * pixels;
+      const target = parking.find(item => item.name === details.selected);
+      const gap = target ? Math.hypot(target.x - details.entrance.x, target.y - details.entrance.y) * scale : Infinity;
+      const size = (gap < 14 * pixels ? 3.3 : 5) * pixels;
       ctx.fillStyle = '#ffffea';
       ctx.strokeStyle = '#294942';
       ctx.lineWidth = 1.5 * pixels;

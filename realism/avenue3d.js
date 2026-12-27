@@ -230,6 +230,283 @@
     const width=Math.hypot(u-x,v-y);
     return [x+t*(u-x)-(v-y)*offset/width,y+t*(v-y)+(u-x)*offset/width];
   }
+  // Match the existing OSM polygons by projected centre and land cover.
+  // A missing or shifted way is skipped, never replaced by a guessed rectangle.
+  // The way numbers allow a map refresh without relying on array order.
+  const sites=[
+    // Wenli and South Teaching, engineering A/B/E, foundation labs, South Hall.
+    [924354537,98,178],[932310140,25,281],[932310164,81.5,335],[932310165,137.5,335],
+    [932310199,27,104],[932310200,26,63.5],[932310132,214,81],[932310133,280,80.5],
+    [932310138,-223,22.5],[932310139,-310.5,28.5],[924354548,-57,621.5],
+    [924354549,-44,648.5],[935425221,32,649],[935425222,88.5,649],[935425223,101,595.5],
+    [924354550,256,600],[924354552,333,601.5],[924354554,400,618],
+    // Residence gardens, western courtyards and the east side of the campus.
+    [930702721,-191.5,504.5],[930702722,-192.5,426],[930702724,-177,336.5],
+    [930702725,-406,354.5],[932310141,-122.5,355],[932310142,-191.5,352],
+    [932310176,-90,554],[932310177,-88.5,478.5],[932310178,-88.5,394.5],
+    [924354542,-383,465.5],[930702688,-343,426.5],[932310168,-364,310],[932310166,264,267],
+    // Lawns across the road from the graduate residences.
+    [924354538,228,127],[932310130,358,81.5],[932310131,401.5,79.5],
+  ];
+  function precincts(T,world,geo,existing) {
+    const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+    const local=({x,z})=>[(x-X)*c-(z-Z)*s,-(x-X)*s-(z-Z)*c];
+    const project=([x,y])=>local(geo.to3D({x,y}));
+    const shapes=list=>list.map(item=>{
+      const ring=item.points.map(project);
+      if(!item.width && ring.length>2 && (ring[0][0]!==ring.at(-1)[0] || ring[0][1]!==ring.at(-1)[1])) ring.push(ring[0]);
+      const xx=ring.map(p=>p[0]),yy=ring.map(p=>p[1]);
+      return {ring,x0:Math.min(...xx),x1:Math.max(...xx),n0:Math.min(...yy),n1:Math.max(...yy),
+        radius:item.width/(2*world.geo.unitsPerMeter)||0};
+    });
+    const parcels=shapes(world.areas.filter(a=>a.kind==='grass'||a.kind==='forest'));
+    const roads=shapes(world.roads.filter(r=>!r.bridge && !r.tunnel && !(r.layer>0 || r.layer<0)));
+    const walls=shapes(world.buildings.filter(b=>!b.walkable));
+    const zones=[],plants=[],cycles=[],grass=new Map();
+    let seed=937;
+    const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    function distance(x,y,ring,area=false) {
+      let inside=false,nearest=Infinity;
+      for(let i=1;i<ring.length;i++) {
+        const [a,b]=ring[i-1],[u,v]=ring[i],dx=u-a,dy=v-b;
+        const t=Math.min(1,Math.max(0,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
+        nearest=Math.min(nearest,(x-a-dx*t)**2+(y-b-dy*t)**2);
+        if(area && (b>y)!==(v>y) && x<a+(y-b)*dx/dy) inside=!inside;
+      }
+      return Math.sqrt(nearest)*(inside?-1:1);
+    }
+    const nearby=(x,n,m,f)=>x>f.x0-m && x<f.x1+m && n>f.n0-m && n<f.n1+m;
+    const free=(x,n,r,rs=roads,ws=walls)=>
+      !rs.some(a=>nearby(x,n,a.radius+r,a) && distance(x,n,a.ring)<a.radius+r) &&
+      !ws.some(a=>nearby(x,n,r,a) && distance(x,n,a.ring,true)<r);
+    const canopy=existing.filter(t=>t.length>1).map(local);
+    function tree(x,n,h,row=false) {
+      if(canopy.some(([u,v])=>(u-x)**2+(v-n)**2<23) || !free(x,n,1.28)) return;
+      const p=point(T,world,x,0,n);
+      if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.08) return;
+      plants.push({x:p.x,z:p.z,base:0,length:h,kind:'alley',row});
+      canopy.push([x,n]);
+    }
+    // OSM tree_row 981314177 in front of residences 1–3. Respect the
+    // two intersecting walks and already modelled tree crowns.
+    for(let j=0;j<27;j++) {
+      const t=(j+.45)/27;
+      tree(-104.4+3.8*t,573.3-201.2*t,2.72+.72*random(),true);
+    }
+    for(const site of world.cycleParking) {
+      const {id,angle}=site;
+      const [u,v]=local(geo.to3D(site));
+      for(let i=-3;i<=3;i++) {
+        // Leave staggered empty spaces in the four rows.
+        if((id===9122015338 && (i===-2 || i===3)) ||
+          (id===9122015336 && i===1) || (id===9122015335 && i===-3)) continue;
+        const offset=i*.82;
+        const x=u+Math.cos(angle)*offset,n=v+Math.sin(angle)*offset-(id===9122015335 ? 1.19 : 0);
+        const p=point(T,world,x,0,n);
+        if(!free(x,n,1.09) || geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.08 ||
+          existing.some(t=>(t.x-p.x)**2+(t.z-p.z)**2<(t.length>1?1.28:1.82)**2)) continue;
+        cycles.push({id,x,n,row:angle,angle:angle+.19*(random()-.5),slot:i});
+      }
+    }
+    for(const [id,u,v] of sites) {
+      const a=parcels.find(p=>Math.hypot((p.x0+p.x1)*.5-u,(p.n0+p.n1)*.5-v)<1.15);
+      if(!a) continue;
+      zones.push({...a,id});
+      const near=b=>b.x0<a.x1+9 && b.x1>a.x0-9 && b.n0<a.n1+9 && b.n1>a.n0-9;
+      const rs=roads.filter(near),ws=walls.filter(near);
+      const space=(x,n,r)=>distance(x,n,a.ring,true)<-r && free(x,n,r,rs,ws) &&
+        cycles.every(b=>(b.x-x)**2+(b.n-n)**2>(r+1.27)**2);
+      const width=a.x1-a.x0,depth=a.n1-a.n0;
+      const grove=width>20 && depth>17;
+      if(grove && id!==924354537 && id!==924354538) {
+        for(let x=a.x0+4;x<a.x1;x+=8.4) for(let n=a.n0+5;n<a.n1;n+=9) {
+          const east=x+random()*2,north=n+random()*2;
+          if(space(east,north,3.45)) tree(east,north,2.22+random()*.83);
+        }
+      }
+      // Short, broken groups of shrubs follow the longer edges. Leave
+      // the middle of the lawns and the approaches to each door open.
+      for(let i=1;i<a.ring.length;i++) {
+        const p=a.ring[i-1],q=a.ring[i],dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy);
+        if(len<14) continue;
+        const sign=dx*(v-p[1])-dy*(u-p[0])>0?1:-1;
+        for(let d=2.3;d<len-2;d+=1.18) {
+          const lateral=sign*(1.53+random()*.31);
+          const x=p[0]+(dx*d-dy*lateral)/len,n=p[1]+(dy*d+dx*lateral)/len;
+          if((d+id%11)%13>7 || !space(x,n,1.25)) continue;
+          const at=point(T,world,x,0,n);
+          if(Math.abs(geo.height(at.x,at.z,0))>.08 || geo.blocked(at.x,at.z,0) ||
+            existing.some(t=>(t.x-at.x)**2+(t.z-at.z)**2<1.6)) continue;
+          plants.push({x:at.x,z:at.z,base:0,length:.32+random()*.19,kind:'hedge'});
+        }
+      }
+      // Extra blades are concentrated around the edges seen from footpaths.
+      for(let x=a.x0;x<a.x1;x+=.56) for(let n=a.n0;n<a.n1;n+=.56) {
+        const e=x+random()*.56,y=n+random()*.56;
+        if(distance(e,y,a.ring,true)<-3.8 || !space(e,y,.43)) continue;
+        // Keep projected positions only. The renderer populates one small
+        // dynamic buffer from the tiles within walking distance.
+        const i=Math.floor(e/15),j=Math.floor(y/15),key=i*1024+j;
+        if(!grass.has(key)) grass.set(key,{center:point(T,world,i*15+7.5,0,j*15+7.5),xz:[]});
+        grass.get(key).xz.push(X+c*e-s*y,Z-s*e-c*y);
+      }
+    }
+    for(const tile of grass.values()) tile.xz=new Float32Array(tile.xz);
+    // OSM 924350847 is tagged as a pitch with no sport specified.
+    // Keep its surveyed outline without guessing the internal markings.
+    const pitch=shapes(world.areas.filter(a=>a.kind==='sport')).find(a=>
+      Math.abs(a.x0-350.5)<1 && Math.abs(a.x1-447.1)<1 && Math.abs(a.n0-101.5)<1 && Math.abs(a.n1-125.9)<1);
+    return {plants,zones,roads,walls,cycles,grass,pitch};
+  }
+
+  // Two shared meshes for the mapped parking areas. Only the sites come
+  // from the survey. The mix of frames, colours and occupancy is illustrative.
+  function commuter(T,city) {
+    const verts=[],normals=[],colours=[],painted=[],indices=[];
+    const tube=new T.CylinderGeometry(1,1,1,6,1,true),cube=new T.BoxGeometry();
+    const v=new T.Vector3(),nm=new T.Matrix3(),col=new T.Color(),axis=new T.Vector3(0,1,0);
+    const V=(...p)=>new T.Vector3(...p);
+    const dark=0x252c30,rubber=0x171c21,chrome=0xa9babb,frame=0xffffff;
+    function add(g,mat,tint) {
+      const k=verts.length/3;
+      nm.getNormalMatrix(mat);
+      col.set(tint);
+      const {position,normal}=g.attributes;
+      for(let j=0;j<position.count;j++) {
+        v.fromBufferAttribute(position,j).applyMatrix4(mat);verts.push(v.x,v.y,v.z);
+        v.fromBufferAttribute(normal,j).applyNormalMatrix(nm);normals.push(v.x,v.y,v.z);
+        colours.push(col.r,col.g,col.b);
+        painted.push(tint===frame?1:0);
+      }
+      for(const i of g.index.array) indices.push(k+i);
+    }
+    function bar(a,b,r,tint) {
+      const start=V(...a),end=V(...b),delta=end.clone().sub(start);
+      const len=delta.length();
+      add(tube,new T.Matrix4().compose(start.lerp(end,.5),new T.Quaternion().setFromUnitVectors(axis,delta.normalize()),V(r,len,r)),tint);
+    }
+    function box(x,y,z,w,h,d,tint) {add(cube,new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z),tint);}
+    function ring(x,y,z,r,t,tint,arc=Math.PI*2,start=0) {
+      add(new T.TorusGeometry(r,t,6,arc>5?28:15,arc),new T.Matrix4().makeRotationZ(start).setPosition(x,y,z),tint);
+    }
+    for(const x of [-.53,.53]) {
+      ring(x,.34,0,.317,.023,rubber);
+      ring(x,.34,0,.292,.009,chrome);
+      bar([x,.34,-.065],[x,.34,.065],.032,dark);
+      for(let i=0;i<9;i++) {
+        const a=Math.PI*i/9,u=.29*Math.cos(a),h=.29*Math.sin(a);
+        bar([x-u,.34-h,0],[x+u,.34+h,0],.0027,chrome);
+      }
+      if(city) ring(x,.34,0,.361,.011,dark,2.23,x<0 ? .65 : .4);
+    }
+    for(const side of [-1,1]) {
+      const z=side*.047;
+      bar([-.53,.34,z],[-.075,.30,z],.013,frame);
+      bar([-.53,.34,z],[-.19,.735,0],.012,frame);
+      bar([.53,.34,z],[.424,.69,0],.016,frame);
+      bar([.4,1,0],[.335,1,side*.19],.013,chrome);
+      bar([.335,1,side*.19],[.299,.99,side*.29],.019,rubber);
+      bar([-.075,.30,z],[-.075+side*.138,.30+side*.059,z],.014,chrome);
+      box(-.075+side*.138,.30+side*.059,side*.099,.085,.022,.113,dark);
+    }
+    bar([-.075,.30,0],[-.19,.735,0],.023,frame);
+    bar([-.19,.735,0],[-.226,.87,0],.015,chrome);
+    bar([-.075,.30,0],[.424,.69,0],.026,frame);
+    bar([.43,.65,0],[.394,.842,0],.026,frame);
+    bar([.394,.842,0],[.4,1,0],.015,chrome);
+    bar(city?[-.111,.44,0]:[-.19,.735,0],[.398,.81,0],.017,frame);
+    bar([-.21,.32,0],[-.32,.006,.172],.009,dark);
+    add(new T.SphereGeometry(1,10,6),new T.Matrix4().makeScale(.136,.038,.084).setPosition(-.212,.87,0),rubber);
+    ring(-.075,.30,.052,.092,.012,dark);
+    for(const sign of [-1,1]) bar([-.53,.34+sign*.027,.052],[-.075,.3+sign*.092,.052],.006,dark);
+    box(-.24,.804,0,.028,.033,.041,0xc33727);
+    if(city) {
+      box(-.542,.743,0,.4,.019,.138,dark);
+      for(const side of [-1,1]) bar([-.53,.34,side*.056],[-.68,.74,side*.058],.009,dark);
+      box(.583,.746,0,.274,.012,.309,dark);
+      for(let j=0;j<=3;j++) {
+        const y=.75+.056*j;
+        for(const side of [-1,1]) {
+          bar([.445,y,side*.155],[.72,y,side*.155],.0055,dark);
+          const x=side===1 ? .72 : .445;
+          bar([x,y,-.155],[x,y,.155],.0055,dark);
+        }
+      }
+      for(const x of [.445,.582,.72]) for(const z of [-.155,.155]) bar([x,.75,z],[x,.92,z],.006,dark);
+    }
+    const g=new T.BufferGeometry();
+    for(const [key,values,n] of [['position',verts,3],['normal',normals,3],['color',colours,3],['painted',painted,1]])
+      g.setAttribute(key,new T.Float32BufferAttribute(values,n));
+    g.setIndex(indices);
+    return g;
+  }
+
+  function bicycleSites(T,scene,world,geo,plan) {
+    const frames=[commuter(T,false),commuter(T,true)];
+    const material=new T.MeshLambertMaterial({vertexColors:true});
+    material.onBeforeCompile=shader=>{
+      shader.vertexShader='attribute float painted;\n'+shader.vertexShader.replace('#include <color_vertex>',
+        '#include <color_vertex>\nvColor.rgb=color.rgb*mix(vec3(1.),instanceColor,painted);');
+    };
+    const palette=[0x467c8b,0x353c46,0xba6037,0x978b6f,0x27557e,0xc5c8c3,0x427d71];
+    const groups=[];
+    // Small soft contacts keep the wheels grounded in the shade, where
+    // there is no direct sun shadow. All four sites share one draw call.
+    const shade=new T.ShaderMaterial({
+      depthWrite:false,transparent:true,
+      vertexShader:`
+        varying vec2 offset;
+        void main() {
+          offset=position.xy;
+          gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec2 offset;
+        void main(){
+          vec2 d=vec2(abs(offset.x)-.53,offset.y);
+          float tyre=exp(-65.*d.x*d.x-190.*d.y*d.y);
+          float shadow=exp(-3.5*offset.x*offset.x-22.*offset.y*offset.y);
+          gl_FragColor=vec4(.03,.04,.05,.46*tyre+.27*shadow);
+        }`
+    });
+    const contacts=new T.InstancedMesh(new T.PlaneGeometry(2.1,1.14),shade,Math.max(1,plan.cycles.length));
+    contacts.count=0;
+    contacts.name='车轮接地阴影';
+    scene.add(contacts);
+    for(const {id} of world.cycleParking) {
+      const bikes=plan.cycles.filter(b=>b.id===id);
+      for(let k=0;k<2;k++) {
+        const items=bikes.filter(b=>Math.abs(b.slot+id)%2===k);
+        if(!items.length) continue;
+        const mesh=new T.InstancedMesh(frames[k],material,items.length);
+        mesh.name='自行车停放点 · '+id;
+        items.forEach(({x,n,angle,slot},i)=>{
+          const p=point(T,world,x,.012,n);
+          p.y+=geo.height(p.x,p.z,0);
+          const mat=new T.Matrix4().makeRotationY(world.northAngle+angle+Math.PI*(slot===2 ? -.5 : .5));
+          const contact=mat.clone().multiply(new T.Matrix4().makeRotationX(-Math.PI/2));
+          contacts.setMatrixAt(contacts.count++,contact.setPosition(p.x,p.y+.016,p.z));
+          mat.multiply(new T.Matrix4().makeRotationX(.059+.021*k));
+          mat.setPosition(p);
+          mesh.setMatrixAt(i,mat);
+          mesh.setColorAt(i,new T.Color(palette[(id+slot+3)%palette.length]));
+        });
+        mesh.castShadow=mesh.receiveShadow=true;
+        mesh.computeBoundingSphere();
+        scene.add(mesh);
+        groups.push(mesh);
+      }
+    }
+    return (camera,low,aerial)=>{
+      let near=false;
+      for(const mesh of groups) {
+        mesh.visible=!aerial && mesh.boundingSphere.distanceToPoint(camera.position)<(low?37:81);
+        near ||= mesh.visible;
+      }
+      contacts.visible=near;
+    };
+  }
+
   function paths(T,world,scene,lamps) {
     const frame=new T.Group(), parts=[],lights=[];
     frame.name='公寓步道 · 绿地、长椅和照明';
@@ -274,8 +551,38 @@
     }
     const shape=new T.BoxGeometry();
     const panels=new T.MeshLambertMaterial();
+    // Match the planted islands to their original instance transforms.
+    // Split the coping into blocks and shade the soil at the inside edge.
+    const bedCount=beds.length*2;
+    const lining=new T.InstancedBufferAttribute(new Float32Array(parts.length*2),2);
+    for(let j=0;j<bedCount;j++) lining.setXY(j,Math.hypot(parts[j][0].elements[0],parts[j][0].elements[2]),j%2?2:1);
+    shape.setAttribute('bedPart',lining);
+    const material=new T.MeshLambertMaterial();
+    material.onBeforeCompile=shader=>{
+      shader.vertexShader='attribute vec2 bedPart; varying vec3 borderSite; varying float part;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          borderSite=vec3(position.x*bedPart.x,position.y,position.z);
+          part=bedPart.y;
+        `);
+      shader.fragmentShader='varying vec3 borderSite; varying float part;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float along=borderSite.x;
+          float joint=abs(fract(along)-.5);
+          float edge=1.-smoothstep(.004,.015+fwidth(along),joint);
+          float fine=fract(sin(dot(floor(borderSite.xz*vec2(36.,90.)),vec2(4.6,19.78)))*3768.);
+          fine=mix(fine,.5,smoothstep(.02,.06,fwidth(along)));
+          if(part>.5 && part<1.5) {
+            diffuseColor.rgb*=(.73+.22*fine+.19*borderSite.y)*(1.-.4*edge);
+          } else if(part>1.5) {
+            float strip=smoothstep(.28,.50,abs(borderSite.z));
+            diffuseColor.rgb*=.57+.22*fine+.13*sin(2.3*along)+.12*strip;
+          }
+        `);
+    };
     for(const list of [parts,lights]) {
-      const mesh=new T.InstancedMesh(shape,list===parts ? new T.MeshLambertMaterial() : panels,list.length);
+      const mesh=new T.InstancedMesh(shape,list===parts ? material : panels,list.length);
       list.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
       mesh.receiveShadow=mesh.castShadow=list===parts;
       frame.add(mesh);
@@ -477,5 +784,5 @@
         bearing:Math.atan2(target[0]-eye[0],target[2]-eye[2])};
     });
   }
-  window.PixelAvenue={canopy,point,paths,pedestrians,viewpoints,towerBase,build,planting};
+  window.PixelAvenue={canopy,point,precincts,bicycleSites,paths,pedestrians,viewpoints,towerBase,build,planting};
 })();
