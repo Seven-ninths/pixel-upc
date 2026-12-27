@@ -3,6 +3,151 @@
 (() => {
   'use strict';
 
+  // Rounded strips on Guanghua Avenue. Shared by the ground shader,
+  // kerb profiles and grass placement. All dimensions are in metres.
+  const medians=[
+    {from:56.3,to:136.35,r:8.23,a:3.3,b:2.45,start:56,end:138},
+    {from:235.25,to:322.36,r:8.11,a:1,b:.62,start:235,end:323},
+  ];
+  function centerAt(m,n) {
+    const t=Math.min(1,Math.max(0,(n-m.start)/(m.end-m.start)));
+    return m.a+(m.b-m.a)*t*t*(3-2*t);
+  }
+  function vergeAt(m,x,n) {
+    return Math.hypot(x-centerAt(m,n),n-Math.max(m.from,Math.min(m.to,n)))-m.r;
+  }
+  function vergeShader(m) {
+    const f=v=>v.toFixed(3);
+    return `length(vec2(uv.x-mix(${f(m.a)},${f(m.b)},smoothstep(${f(m.start)},${f(m.end)},uv.y)),
+      uv.y-clamp(uv.y,${f(m.from)},${f(m.to)})))-${f(m.r)}`;
+  }
+
+  function avenueDetail(T,scene,world,sky,textures) {
+    let seed=721;
+    const rnd=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const at=(x,y,n)=>window.PixelAvenue.point(T,world,x,y,n);
+    const points=[],colors=[],indices=[];
+    const patches=new Map();
+    for(const m of medians) {
+      const side=m.to-m.from,arc=Math.PI*m.r,perimeter=2*(side+arc);
+      // Sample both semicircles and both long sides with the same parameter.
+      function rim(s,offset,height) {
+        let x,y;
+        const r=m.r+offset;
+        if(s<side) { x=r; y=m.from+s; }
+        else if(s<side+arc) {
+          const a=(s-side)/m.r;
+          x=r*Math.cos(a); y=m.to+r*Math.sin(a);
+        } else if(s<2*side+arc) {x=-r; y=m.to-(s-side-arc);}
+        else {
+          const a=(s-2*side-arc)/m.r;
+          x=-r*Math.cos(a); y=m.from-r*Math.sin(a);
+        }
+        return at(x+centerAt(m,y),height,y);
+      }
+      const blocks=Math.round(perimeter/.96);
+      const profile=[[-.02,-.01,.54],[-.02,.079,.85],[-.003,.094,1.06],
+        [.179,.094,1],[.198,.075,.94],[.198,.028,.64],[.198,-.008,.43]];
+      for(let i=0;i<blocks;i++) {
+        const start=points.length/3,tone=.84+.16*rnd();
+        for(const t of [i,i+.019,i+.5,i+.981,i+1]) {
+          const bevel=t===i || t===i+1;
+          for(const [radius,height,shade] of profile) {
+            const p=rim(perimeter*t/blocks,radius,height-(bevel ? .009 : 0));
+            points.push(p.x,p.y,p.z);
+            const c=tone*shade*(bevel ? .55 : 1);
+            colors.push(c,c*.975,c*.915);
+          }
+        }
+        for(let j=0;j<4;j++) for(let k=0;k<profile.length-1;k++) {
+          const a=start+j*profile.length+k,b=a+profile.length;
+          indices.push(a,a+1,b,b,a+1,b+1);
+        }
+      }
+      // Clip every tuft to its existing lawn. Use small spatial batches to
+      // cull offscreen grass without rebuilding buffers when the player moves.
+      for(let n=m.from-m.r;n<m.to+m.r;n+=.23) for(let x=-8;x<12;x+=.23) {
+        const u=x+.23*rnd(),v=n+.23*rnd();
+        if(vergeAt(m,u,v)>-.21) continue;
+        const key=Math.floor(u/9)+':'+Math.floor(v/9);
+        if(!patches.has(key)) patches.set(key,[]);
+        const vigor=.74+.14*Math.sin(u*2+v)+.12*Math.sin(v*3.3-u*.6);
+        patches.get(key).push({p:at(u,-.009,v),angle:rnd()*6.283,
+          size:(.68+.66*rnd())*vigor,tone:.71+.41*rnd()});
+      }
+    }
+    const border=new T.BufferGeometry();
+    border.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    border.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    border.setIndex(indices);
+    border.computeVertexNormals();
+    const stone=new T.MeshLambertMaterial({vertexColors:true,color:0xbdbcb5,side:T.DoubleSide});
+    stone.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{stoneMap:{value:textures.stone},wet:sky.wet});
+      shader.vertexShader='varying vec3 site;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nsite=position;');
+      shader.fragmentShader='varying vec3 site;uniform sampler2D stoneMap;uniform float wet;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float grain=texture2D(stoneMap,site.xz*.93+site.y).r;
+          diffuseColor.rgb*=(.76+.46*grain)*(1.-.26*wet);
+        `);
+    };
+    const kerb=new T.Mesh(border,stone);
+    kerb.name='光华大道 · 绿化带边缘';
+    kerb.receiveShadow=true;
+    scene.add(kerb);
+
+    const blades=[],tints=[];
+    for(let i=0;i<6;i++) {
+      const a=2.4*i,c=Math.cos(a),s=Math.sin(a);
+      const y=.058+.066*rnd(),lean=.036+.05*rnd();
+      const x=.029*c,z=.029*s;
+      blades.push(x-.012*s,0,z+.012*c,x+.012*s,0,z-.012*c,x+c*lean,y,z+s*lean);
+      tints.push(.32,.42,.23,.41,.47,.25,.97,1,.58);
+    }
+    const tuft=new T.BufferGeometry();
+    tuft.setAttribute('position',new T.Float32BufferAttribute(blades,3));
+    tuft.setAttribute('color',new T.Float32BufferAttribute(tints,3));
+    tuft.setAttribute('normal',new T.Float32BufferAttribute(blades.map((_,i)=>i%3===1?1:0),3));
+    const breeze={value:0},range={value:0};
+    const leaf=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    leaf.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{grassTime:breeze,grassLimit:range,wet:sky.wet});
+      shader.vertexShader='uniform float grassTime,grassLimit;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>',`
+          #include <begin_vertex>
+          vec3 ground=instanceMatrix[3].xyz;
+          float weight=1.-smoothstep(grassLimit*.62,grassLimit,distance(cameraPosition,ground));
+          transformed.y*=weight;
+          transformed.x+=transformed.y*.22*sin(grassTime+ground.x*1.92+ground.z*.49);
+        `);
+      shader.fragmentShader='uniform float wet;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=1.-.18*wet;').replace(
+        '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(mat3(viewMatrix)*vec3(0.,1.,0.));');
+    };
+    const groups=[],matrix=new T.Matrix4(),size=new T.Vector3(),color=new T.Color();
+    for(const patch of patches.values()) {
+      const grass=new T.InstancedMesh(tuft,leaf,patch.length);
+      patch.forEach(({p,angle,size:h,tone},i)=>{
+        grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(h,h,h)).setPosition(p));
+        grass.setColorAt(i,color.setRGB(.19*tone,.32*tone,.083*tone));
+      });
+      grass.name='光华大道 · 近景草叶';
+      grass.receiveShadow=true;
+      grass.computeBoundingSphere();
+      scene.add(grass);
+      groups.push(grass);
+    }
+    return (camera,quality,aerial,dt,weather,season)=>{
+      breeze.value+=dt*(weather==='wind'?5:2);
+      const reach=range.value=aerial || quality==='low' ? 0 : quality==='high' ? 19 : 12;
+      leaf.color.set(season==='autumn'?0xffcb8e:season==='winter'?0xc9af94:0xffffff);
+      for(const patch of groups)
+        patch.visible=reach>0 && patch.boundingSphere.distanceToPoint(camera.position)<reach;
+    };
+  }
+
   function build(T, scene, root, geo, world, textures, trees=[],sky) {
     const scale = world.geo.unitsPerMeter;
     const c = Math.cos(world.northAngle), s = Math.sin(world.northAngle);
@@ -133,16 +278,15 @@
           tiles=mix(tiles,lawnColor*(.76+.24*smoothstep(0.,1.,-border)),1.-smoothstep(-.06,.06,border));
           // Rounded ends from OSM 924354545 and 924354544. The forecourt
           // of the sculpture and the east-west crossing stay paved.
-          vec2 southStrip=vec2(uv.x-mix(3.3,2.45,smoothstep(56.,138.,uv.y)),
-            uv.y-clamp(uv.y,56.3,136.35));
-          vec2 northStrip=vec2(uv.x-mix(1.,.62,smoothstep(235.,323.,uv.y)),
-            uv.y-clamp(uv.y,235.25,322.36));
-          float verge=min(length(southStrip)-8.23,length(northStrip)-8.11);
+          float verge=min(${vergeShader(medians[0])},${vergeShader(medians[1])});
           float field=1.-smoothstep(-.05,.05,verge);
           float kerb=1.-smoothstep(.17,.26,abs(verge-.13));
           float axis=(1.-smoothstep(47.,51.,abs(uv.x-1.7)))*smoothstep(3.,7.,uv.y)*(1.-smoothstep(392.,401.,uv.y));
-          vec3 avenue=mix(land,lawnColor,field);
+          // The baked lawn colour extends beyond the curved kerb at the ends.
+          float margin=(1.-smoothstep(6.,7.,verge))*(1.-smoothstep(11.6,12.8,abs(uv.x-1.7)));
+          vec3 avenue=mix(mix(land,limestone,margin),lawnColor,field);
           avenue=mix(avenue,limestone*.85,kerb);
+          avenue*=.65+.35*smoothstep(.0,.135,abs(verge-.105)-.084);
           float walkX=abs(uv.x>0. ? uv.x-22.1 : uv.x+17.56);
           float footpath=(1.-smoothstep(1.04,1.11,walkX))*smoothstep(31.,32.,uv.y)*(1.-smoothstep(316.,317.,uv.y));
           avenue=mix(avenue,limestone,footpath);
@@ -382,6 +526,7 @@
       surface.receiveShadow = true;
       scene.add(surface);
     }
+    return avenueDetail(T,scene,world,sky,textures);
   }
-  window.PixelPaving3D = {build};
+  window.PixelPaving3D = {build,avenueDetail,medians,vergeAt};
 })();

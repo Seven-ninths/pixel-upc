@@ -157,7 +157,7 @@
     });
     const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
     window.PixelElevations.dress(T,scene,root,world,skyColors);
-    const frontages=window.PixelFrontages.build(T,scene,world,root);
+    const frontages=window.PixelFrontages.build(T,scene,world,root,textures,skyColors);
     const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.
@@ -440,6 +440,7 @@
     window.PixelElevations.calibrate(root);
     window.PixelElevations.academic(T,root,world);
     window.PixelFrontages.refit(T,root,world);
+    window.PixelGrounds.prepareStone(T,root);
     const geo = window.PixelWorld3D.create(T,root,world);
     const renderer = new T.WebGLRenderer({ canvas, context:canvas.getContext('webgl2'), antialias:true });
     const camera = new T.PerspectiveCamera(57, 1, .075, 1950);
@@ -451,7 +452,7 @@
       return geo.blocked(p.x,p.z,p.y);
     });
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
-    window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors);
+    const updateVerge=window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors);
     const cast = window.PixelActors3D.create(T,scene);
     const motion=window.PixelMotion.create();
     let sleeves=null,showArms=false;
@@ -801,6 +802,7 @@
       setCamera(pos,dt,travel);
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
       env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
+      updateVerge(camera,preset,aerial,dt,details.weather,details.season);
       if(showArms) {
         sleeves??=window.PixelSleeves.create(T);
         sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);

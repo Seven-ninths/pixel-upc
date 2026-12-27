@@ -421,7 +421,112 @@
     };
   }
 
+  // A stone block has separate top, riser and return faces. Cut the joints
+  // in local metres so they align across each lip, including at oblique angles.
+  function stoneFinish(mat,sky,textures) {
+    const yifu=mat.name==='逸夫楼混凝土阶梯';
+    const plaza=mat.name==='创造太阳 · 广场花岗岩阶';
+    const support=mat.name==='创造太阳 · 深色基脚';
+    mat.flatShading=true;
+    mat.customProgramCacheKey=()=>'cut-stone-'+mat.name;
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{rock:{value:textures.stone},chips:{value:textures.road},
+        wet:sky.wet,day:sky.day,skyTone:sky.horizon});
+      shader.vertexShader='attribute vec4 stoneUV; attribute vec2 stoneLevel; varying vec4 cut; varying vec3 level;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          cut=stoneUV;
+          level=vec3(stoneLevel,position.y);
+        `);
+      shader.fragmentShader='varying vec4 cut; varying vec3 level; uniform sampler2D rock,chips; uniform float wet,day; uniform vec3 skyTone;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec3 faceN=normalize(cross(dFdx(vec3(cut.xy,level.z)),dFdy(vec3(cut.xy,level.z))));
+          bool top=abs(faceN.z)>.7;
+          vec2 st=abs(faceN.x)>.7 ? cut.yx : cut.xy;
+          float repeatM=${yifu?'1.18':plaza?'1.14':'1.72'};
+          float along=st.x/repeatM;
+          float height=level.z+level.y;
+          vec2 uv=vec2(st.x,top ? st.y : level.z)+vec2(.72,1.81)*height;
+          float fleck=texture2D(rock,uv*.91).r;
+          float grit=texture2D(chips,uv*1.7).r;
+          float veins=texture2D(rock,uv*vec2(.14,.29)+grit*.007).r;
+          float line=abs(fract(along)-.5);
+          float px=clamp(fwidth(along),.001,.08);
+          float joint=(1.-smoothstep(.002,.004+.6*px,line))*min(1.,.012/px);
+          float slab=fract(sin(floor(along+.5)*28.47+floor(height*13.)*12.51)*1789.5);
+          float noiseGain=.58+.46*fleck+.27*grit+.13*veins;
+          float lip=top ? min(cut.z-abs(cut.x),cut.w-abs(cut.y)) : level.y;
+          float rim=(1.-smoothstep(.002,.021,lip))*(1.-smoothstep(.007,.037,px));
+          float foot=top ? 1. : smoothstep(0.,.13,level.x);
+          ${yifu?`
+          // Contact at the next riser, both parapets and the centre divider.
+          float side=min(abs(cut.x),cut.z-abs(cut.x));
+          foot*=.64+.36*smoothstep(.12,.41,side);
+          if(top && height<4.36) foot*=.64+.36*smoothstep(.0,.15,cut.w-cut.y);
+          `:plaza?`
+          vec2 toStep=cut.zw-abs(cut.xy);
+          vec2 inset=height<.51 ? vec2(.39,.36) : vec2(1.11,2.24);
+          if(top) foot*=.61+.39*smoothstep(.0,.16,max(inset.x-toStep.x,inset.y-toStep.y));
+          `:''}
+          float stain=1.-smoothstep(.0,.42,level.z);
+          float finish=(.94+.12*slab)*noiseGain*(.94+.06*veins);
+          diffuseColor.rgb*=finish*(.64+.36*foot)*(1.-.54*joint+.23*rim);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.81,.76,.71),stain);
+          diffuseColor.rgb*=1.-wet*(top ? .24 : .11);
+        `).replace('#include <opaque_fragment>',`
+          float fresnel=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),4.);
+          float polish=${support?'.085':'.025'}+wet*(top ? .28 : .09);
+          outgoingLight=mix(outgoingLight,skyTone,polish*fresnel*foot*(1.-joint)*day);
+          #include <opaque_fragment>
+        `);
+    };
+  }
+
+  // Reflect the same sky as the surrounding windows. Leave the original
+  // photographic faces, inscription and front of the sphere untouched.
+  function stainless(mat,sky) {
+    mat.customProgramCacheKey=()=>'sun-steel';
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{day:sky.day,sunset:sky.dusk,skyTone:sky.horizon,
+        sunDir:sky.sunDir,overcast:sky.cloudCover,blueSky:sky.clearSky,warmSky:sky.eveningSky});
+      shader.fragmentShader='uniform float day,sunset,overcast; uniform vec3 skyTone,sunDir; uniform sampler2D blueSky,warmSky;\n'+
+        shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 sight=normalize(vViewPosition);
+          vec3 ray=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
+          vec2 texel=vec2(.42-atan(-ray.z,ray.x)*.15915494,asin(clamp(ray.y,0.,1.))*.63662);
+          vec3 cloud=mix(texture2D(blueSky,texel).rgb,texture2D(warmSky,texel+vec2(.26,0.)).rgb,sunset);
+          vec3 above=mix(.65*cloud*cloud,skyTone,overcast);
+          vec3 below=mix(vec3(.25,.23,.205),vec3(.052,.072,.058),smoothstep(-.32,.02,ray.y));
+          vec3 reflection=mix(below,above,smoothstep(.01,.20,ray.y));
+          float spec=pow(max(0.,dot(ray,sunDir)),62.)*(1.-overcast);
+          outgoingLight=mix(outgoingLight,reflection*(.12+.88*day),.58)+day*spec*vec3(1.,.87,.67);
+          #include <opaque_fragment>
+        `);
+    };
+  }
+
   function facade(mat, sky, textures) {
+    if(mat.name==='逸夫楼混凝土阶梯' || /^创造太阳 · (广场花岗岩阶|深色基脚|灰色台座石板)$/.test(mat.name))
+      return stoneFinish(mat,sky,textures);
+    if(/^创造太阳 · (太阳及管道不锈钢|接头)$/.test(mat.name)) return stainless(mat,sky);
+    if(mat.name==='创造太阳 · 石背面褐色') {
+      mat.customProgramCacheKey=()=>'sculpture-back';
+      mat.onBeforeCompile=shader=>{
+        shader.uniforms.rock={value:textures.stone};
+        shader.vertexShader='varying vec3 pointOnRock;\n'+shader.vertexShader.replace(
+          '#include <begin_vertex>','#include <begin_vertex>\npointOnRock=position;');
+        shader.fragmentShader='varying vec3 pointOnRock;uniform sampler2D rock;\n'+shader.fragmentShader.replace(
+          '#include <color_fragment>',`
+            #include <color_fragment>
+            vec2 st=vec2(dot(pointOnRock.xz,vec2(.63,-.95)),pointOnRock.y);
+            float veins=texture2D(rock,st*vec2(.31,.7)).r;
+            float detail=texture2D(rock,st*1.95+veins*.011).r;
+            diffuseColor.rgb*=(.59+.58*veins+.21*detail)*vec3(1.03,.96,.91);
+          `);
+      };
+      return;
+    }
     if(mat.name.includes('树干')) return bark(mat,textures);
     const glass=/玻璃|glass/.test(mat.name);
     const photo=/实景入口/.test(mat.name);

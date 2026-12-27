@@ -35,6 +35,7 @@ window.PixelGrounds.alignClock(T,root,world);
 window.PixelElevations.calibrate(root);
 window.PixelElevations.academic(T,root,world);
 window.PixelFrontages.refit(T,root,world);
+const overlap=window.PixelGrounds.prepareStone(T,root);
 const geo=window.PixelWorld3D.create(T,root,world);
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
@@ -369,4 +370,29 @@ test('上下逸夫楼外阶时左右脚独立落地，镜头平滑过渡',()=>{
     assert.ok(incline>.2,'slope '+incline);
   }
   assert.equal(y,0);
+});
+
+test('石阶的分块坐标沿模型原边界，雕塑下的重叠树干和碰撞一起移除',()=>{
+  assert.equal(overlap,1);
+  assert.equal(window.PixelGrounds.prepareStone(T,root),0);
+  const widths=[];
+  root.traverse(mesh=>{
+    if(!mesh.isMesh) return;
+    const {index,attributes:a}=mesh.geometry;
+    if(mesh.material.name.includes('树干')) {
+      assert.equal(a.position.count%20,0);
+      assert.equal(a.normal.count,a.position.count);
+      assert.ok(index.array.every(v=>v<a.position.count));
+    }
+    if(!a.stoneUV) return;
+    assert.equal(a.stoneUV.count,a.position.count);
+    assert.equal(a.stoneLevel.count,a.position.count);
+    assert.ok(a.stoneLevel.array.every(Number.isFinite));
+    widths.push(a.stoneUV.getZ(0)*2);
+  });
+  assert.equal(widths.length,4);
+  for(const w of [18.2,14.42,13.92,16.6]) assert.ok(widths.some(v=>Math.abs(v-w)<.02));
+  const y=geo.height(131.92,278.08,0);
+  assert.ok(Math.abs(y-.19)<.01);
+  assert.equal(geo.blocked(131.92,278.08,y),false);
 });

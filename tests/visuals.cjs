@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','landscape3d','portrait3d','motion3d','sleeves3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','paving3d','landscape3d','portrait3d','motion3d','sleeves3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -244,4 +244,36 @@ test('第一人称的阳光随镜头转到另一侧，身体不动时手腕不�
   assert.ok(frames[0][0]>.8 && frames[1][0]<-.8);
   assert.equal(frames[0][1],frames[1][1]);
   rig.dispose();
+});
+
+test('光华大道两处草叶沿绿化带内缘裁切，航拍及流畅模式不绘制近景草叶',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const {avenueDetail,vergeAt,medians}=window.PixelPaving3D;
+  const update=avenueDetail(T,scene,world,{},{}),matrix=new T.Matrix4();
+  const grass=scene.children.filter(obj=>obj.isInstancedMesh);
+  assert.ok(grass.length>0);
+  const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+  let tufts=0;
+  for(const mesh of grass) {
+    for(let i=0;i<mesh.count;i++) {
+      mesh.getMatrixAt(i,matrix);
+      const dx=matrix.elements[12]-235.5,dz=matrix.elements[14]-435;
+      const x=dx*c-dz*s,n=-dx*s-dz*c;
+      assert.ok(medians.some(m=>vergeAt(m,x,n)<-.20));
+      tufts++;
+    }
+  }
+  assert.ok(tufts>10000 && tufts<62000);
+  const visible=(quality,aerial=false)=>{
+    update(camera,quality,aerial,.016,'clear','summer');
+    return grass.filter(t=>t.visible).length;
+  };
+  for(const n of [72,271]) {
+    camera.position.copy(window.PixelAvenue.point(T,world,2,1.62,n));
+    assert.ok(visible('high')>0 && visible('high')<grass.length);
+    assert.equal(visible('low'),0);
+    assert.equal(visible('high',true),0);
+  }
+  camera.position.copy(window.PixelAvenue.point(T,world,0,1.62,190));
+  assert.equal(visible('high'),0);
 });
