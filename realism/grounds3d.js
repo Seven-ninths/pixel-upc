@@ -163,6 +163,80 @@
     }
   }
 
+  // The vertex order is shared by the exported stone blocks and the
+  // walkable Yifu treads. Use the bottom quad to measure each local frame.
+  function prepareStone(T,root) {
+    let footprint;
+    const trunks=[];
+    root.traverse(node=>{
+      if(!node.isMesh) return;
+      const name=node.material.name;
+      if(name.includes('树干')) trunks.push(node);
+      const lab=name==='逸夫楼混凝土阶梯';
+      const granite=name==='创造太阳 · 广场花岗岩阶';
+      const slab=name==='创造太阳 · 灰色台座石板';
+      if(!lab && !granite && !slab && name!=='创造太阳 · 深色基脚') return;
+      const g=node.geometry, pos=g.attributes.position;
+      const count=lab ? 8 : slab ? 20 : 24;
+      if(pos.count%count) return;
+      const metric=new Float32Array(4*pos.count),level=new Float32Array(2*pos.count);
+      for(let k=0;k<pos.count;k+=count) {
+        const vertex=i=>new T.Vector3().fromBufferAttribute(pos,k+i);
+        const origin=vertex(0),u=vertex(1).sub(origin),v=vertex(3).sub(origin);
+        const w=u.length()/2,d=v.length()/2,center=origin.clone().lerp(vertex(2),.5);
+        u.normalize(); v.normalize();
+        let top=origin.y;
+        for(let i=k;i<k+count;i++) top=Math.max(top,pos.getY(i));
+        const bottom=lab ? top-.141 : origin.y;
+        for(let i=k;i<k+count;i++) {
+          const p=vertex(i-k).sub(center);
+          metric.set([p.dot(u),p.dot(v),w,d],4*i);
+          level.set([pos.getY(i)-bottom,top-pos.getY(i)],2*i);
+        }
+        if(granite && k===0) footprint={center,u,v,w,d};
+      }
+      g.setAttribute('stoneUV',new T.BufferAttribute(metric,4));
+      g.setAttribute('stoneLevel',new T.BufferAttribute(level,2));
+    });
+    if(!footprint) return 0;
+
+    // The exported grove overlaps the first granite tread. Remove enclosed
+    // trunks before canopy, shade and collision indices read the same buffer.
+    const {center,u,v,w,d}=footprint;
+    let removed=0;
+    for(const mesh of trunks) {
+      const g=mesh.geometry,pos=g.attributes.position;
+      if(!g.index || pos.count%20) continue;
+      const keep=[],remap=new Int32Array(pos.count).fill(-1);
+      const offset=new T.Vector3(),corner=new T.Vector3();
+      for(let k=0;k<pos.count;k+=20) {
+        offset.set(0,0,0);
+        for(let j=0;j<20;j+=4) offset.add(corner.fromBufferAttribute(pos,k+j));
+        offset.multiplyScalar(.2).sub(center);
+        if(Math.abs(offset.y)<.5 && Math.abs(offset.dot(u))<w && Math.abs(offset.dot(v))<d) {
+          removed++;
+          continue;
+        }
+        for(let j=k;j<k+20;j++) {remap[j]=keep.length; keep.push(j);}
+      }
+      if(keep.length===pos.count) continue;
+      const indices=[];
+      for(let i=0;i<g.index.count;i+=3) {
+        const a=remap[g.index.getX(i)],b=remap[g.index.getX(i+1)],c=remap[g.index.getX(i+2)];
+        if(a>=0 && b>=0 && c>=0) indices.push(a,b,c);
+      }
+      for(const [key,attr] of Object.entries(g.attributes)) {
+        const dst=new T.BufferAttribute(new attr.array.constructor(keep.length*attr.itemSize),attr.itemSize,attr.normalized);
+        keep.forEach((source,i)=>dst.copyAt(i,attr,source));
+        g.setAttribute(key,dst);
+      }
+      g.setIndex(indices);
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+    }
+    return removed;
+  }
+
   function planting(T,world) {
     const trees=[];
     let seed=321;
@@ -695,5 +769,5 @@
       if(seats) seats.visible=camera.position.distanceToSquared(seats.boundingSphere.center)<(quality==='low'?150:370)**2;
     };
   }
-  window.PixelGrounds={alignClock,planting,build};
+  window.PixelGrounds={alignClock,prepareStone,planting,build};
 })();

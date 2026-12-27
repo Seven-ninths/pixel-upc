@@ -105,7 +105,7 @@
 
   // Batch the frames and signs across all sites. One atlas includes both
   // the long shop boards and the upright stone inscriptions.
-  function build(T,scene,world,root) {
+  function build(T,scene,world,root,textures,sky) {
     const frame=new T.Group();
     frame.name='南部门厅与校园店铺';
     frame.position.copy(window.PixelAvenue.point(T,world,0,0,0));
@@ -434,6 +434,34 @@
 
     const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),parts.length);
     parts.forEach(([m,color],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(color));});
+    // Use the size of each instance to give long pillars and narrow stair
+    // nosings the same millimetre-scale highlights, in one draw call.
+    mesh.material.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{stoneGrain:{value:textures.stone},wet:sky.wet});
+      shader.vertexShader='varying vec3 frameSite,frameSize,frameLocal;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`
+          #include <begin_vertex>
+          frameSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+          frameLocal=position;
+          frameSite=(instanceMatrix*vec4(position,1.)).xyz;
+        `);
+      shader.fragmentShader='varying vec3 frameSite,frameSize,frameLocal; uniform sampler2D stoneGrain; uniform float wet;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          vec3 d=(.5-abs(frameLocal))*frameSize;
+          float edge=min(max(d.x,d.y),min(max(d.y,d.z),max(d.x,d.z)));
+          float aa=clamp(fwidth(edge),.001,.05);
+          float rim=(1.-smoothstep(.001,.007+aa,edge))*min(1.,.009/aa);
+          vec2 st=vec2(frameSite.x+frameSite.z,frameSite.y-.47*frameSite.z);
+          float grains=texture2D(stoneGrain,st*1.41).r;
+          float low=texture2D(stoneGrain,st*.36).r;
+          float exposure=smoothstep(-.5,-.08,frameLocal.y);
+          float toe=smoothstep(.02,.52,frameSite.y);
+          float mineral=smoothstep(.17,.48,diffuseColor.r);
+          diffuseColor.rgb*=1.+mineral*((grains-.5)*.29+(low-.5)*.20-.12*(1.-exposure));
+          diffuseColor.rgb*=(.73+.27*toe)*(1.+rim*.18)*(1.-wet*.16);
+        `);
+    };
     mesh.name='门厅、廊柱和街边店面';
     mesh.castShadow=mesh.receiveShadow=true;
     frame.add(mesh);
