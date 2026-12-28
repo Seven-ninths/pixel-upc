@@ -13,5 +13,5 @@ fs.mkdirSync(path.join(out, 'assets3d'), { recursive: true });
 for (const file of files) fs.copyFileSync(path.join(root, file), path.join(out, file));
 fs.writeFileSync(path.join(out, 'assets3d', 'campus.glb'), buffer);
 fs.writeFileSync(path.join(out, 'index.html'), html.replace('</head>',
-  '  <link rel="icon" href="data:,">\n  <meta name="campus-glb" content="assets3d/campus.glb">\n</head>'));
+  `  <link rel="icon" href="data:,">\n  <meta name="campus-glb" content="assets3d/campus.glb" data-bytes="${buffer.length}">\n</head>`));
 console.log(out, 'GLB bytes', buffer.length);
