@@ -35,12 +35,38 @@
     return bytes.buffer;
   }
 
-  async function modelBuffer() {
-    const binary = document.querySelector('meta[name="campus-glb"]')?.content;
-    if (binary) {
-      const response = await fetch(binary);
+  async function modelBuffer(progress) {
+    const binary = document.querySelector('meta[name="campus-glb"]');
+    if (binary?.content) {
+      const response = await fetch(binary.content);
       if (!response.ok) throw Error('无法加载校园模型 (' + response.status + ')');
-      return response.arrayBuffer();
+      // Fetch yields decoded bytes even when the CDN reports a compressed Content-Length.
+      const size = Number(binary.dataset.bytes);
+      if (!response.body?.getReader || !Number.isSafeInteger(size) || size <= 0)
+        return response.arrayBuffer();
+      const reader = response.body.getReader();
+      const buffer = new Uint8Array(size);
+      const total = (size / 1e6).toFixed(1);
+      let offset = 0, last = -1;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (offset + value.length > size) {
+          await reader.cancel();
+          throw Error('校园模型版本已更改，请刷新页面');
+        }
+        buffer.set(value, offset);
+        offset += value.length;
+        const percent = Math.floor(100 * offset / size);
+        if (percent !== last && offset < size) {
+          last = percent;
+          progress(25 + 29 * offset / size,
+            `正在读取校园模型 · ${(offset / 1e6).toFixed(1)} / ${total} MB`);
+        }
+      }
+      if (offset !== size) throw Error('校园模型未下载完整');
+      progress(54, '模型已读取，正在准备场景资源…');
+      return buffer.buffer;
     }
     const file = 'assets3d/campus-data.js';
     const embedded = $('embedded-campus');
@@ -64,7 +90,7 @@
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
-      modelBuffer(),
+      modelBuffer(progress),
       ...modules.filter(([,loaded]) => !loaded).map(([path]) => script(path)),
     ]);
     progress(55, '正在铺设道路与建筑立面…');
