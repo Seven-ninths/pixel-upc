@@ -248,7 +248,7 @@
     // Lawns across the road from the graduate residences.
     [924354538,228,127],[932310130,358,81.5],[932310131,401.5,79.5],
   ];
-  function precincts(T,world,geo,existing) {
+  function precincts(T,world,geo,existing,candidates=[]) {
     const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
     const local=({x,z})=>[(x-X)*c-(z-Z)*s,-(x-X)*s-(z-Z)*c];
     const project=([x,y])=>local(geo.to3D({x,y}));
@@ -279,6 +279,15 @@
     const free=(x,n,r,rs=roads,ws=walls)=>
       !rs.some(a=>nearby(x,n,a.radius+r,a) && distance(x,n,a.ring)<a.radius+r) &&
       !ws.some(a=>nearby(x,n,r,a) && distance(x,n,a.ring,true)<r);
+    // Filter supplemental planting against the same paths and walls as
+    // the mapped parcels. Keep original GLB trunks and their indices intact.
+    const extra=candidates.filter(t=>{
+      if(t.kind!=='alley' && t.kind!=='blossom') return true;
+      const [x,n]=local(t);
+      return free(x,n,.65) && !geo.blocked(t.x,t.z,t.base) &&
+        Math.abs(geo.height(t.x,t.z,t.base)-t.base)<.09;
+    });
+    existing=existing.concat(extra);
     const canopy=existing.filter(t=>t.length>1).map(local);
     function tree(x,n,h,row=false) {
       if(canopy.some(([u,v])=>(u-x)**2+(v-n)**2<23) || !free(x,n,1.28)) return;
@@ -343,7 +352,14 @@
       // Extra blades are concentrated around the edges seen from footpaths.
       for(let x=a.x0;x<a.x1;x+=.56) for(let n=a.n0;n<a.n1;n+=.56) {
         const e=x+random()*.56,y=n+random()*.56;
-        if(distance(e,y,a.ring,true)<-3.8 || !space(e,y,.43)) continue;
+        if(distance(e,y,a.ring,true)<-3.8) {
+          // A short, irregular sward in the two broad lawns. Preserve the
+          // planting sequence and leave paved diagonals clear.
+          if(id!==924354537 && id!==924354538) continue;
+          const t=.43*Math.sin(e*1.29+y*.24)+.32*Math.cos(y*2.31-e*.57)+.25*Math.sin(y*4.5+e*2.);
+          if(t<.17) continue;
+        }
+        if(!space(e,y,.43)) continue;
         // Keep projected positions only. The renderer populates one small
         // dynamic buffer from the tiles within walking distance.
         const i=Math.floor(e/15),j=Math.floor(y/15),key=i*1024+j;
@@ -356,7 +372,7 @@
     // Keep its surveyed outline without guessing the internal markings.
     const pitch=shapes(world.areas.filter(a=>a.kind==='sport')).find(a=>
       Math.abs(a.x0-350.5)<1 && Math.abs(a.x1-447.1)<1 && Math.abs(a.n0-101.5)<1 && Math.abs(a.n1-125.9)<1);
-    return {plants,zones,roads,walls,cycles,grass,pitch};
+    return {plants:extra.concat(plants),zones,roads,walls,cycles,grass,pitch};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come

@@ -572,6 +572,7 @@
 
   function clearInput() {
     spatial?.brake();
+    spatial?.cancelJump();
     pressed.clear();
     touching.clear();
     resetStick();
@@ -1064,10 +1065,14 @@
   });
   modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
   byId('load-cancel').addEventListener('click', () => switchView(false));
-  byId('camera-toggle').addEventListener('click', event => {
-    spatial?.toggleCamera();
-    if (event.detail) event.currentTarget.blur();
-  });
+  // Give the scene focus before showModal saves the opener. Otherwise
+  // Space reopens a dismissed panel instead of starting the next jump.
+  document.addEventListener('click', event => {
+    if (!three || !event.detail) return;
+    const button = event.target.closest?.('button');
+    if (button === document.activeElement && !button.closest('dialog')) canvas3d.focus({preventScroll:true});
+  }, true);
+  byId('camera-toggle').addEventListener('click', () => spatial?.toggleCamera());
   byId('film-view').addEventListener('click', event => spatial?.nextComposition(event.shiftKey));
   byId('aerial-toggle').addEventListener('click', () => spatial?.toggleAerial());
   function openSettings() {
@@ -1147,8 +1152,7 @@
     if (event.target.matches?.('input, textarea, select') || (modalOpen() && !mapDialog.open)) return;
     const key = event.key.toLowerCase();
     if (three && !mapDialog.open && (event.code === 'Space' || key === ' ')) {
-      // Keep keyboard activation for focused controls. A mouse click on the
-      // camera toggle should return control to the game.
+      // Keep Space activation for keyboard users navigating the HUD.
       if (event.target.closest?.('button:focus-visible,summary,a,[contenteditable]')) return;
       event.preventDefault();
       if (!event.repeat) tryJump();

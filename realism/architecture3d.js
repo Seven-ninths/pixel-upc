@@ -312,9 +312,9 @@
     scene.add(signs);
   }
 
-  function prepare(T,scene,root) {
+  function prepare(T,scene,root,geo) {
     const landings=new Map(),doors=new Map(),plates=new Map();
-    const chunks=new Map(), close=new Map(), fronts=[];
+    const chunks=new Map(), close=new Map(), fronts=[], piers=[];
     // Keep small trim separate from the skyline. Dorm floors are split into
     // one quad per bay, while the ground floor runs the length of each wing.
     function detail(x,y,z,w,h,d,yaw,color) {
@@ -407,7 +407,23 @@
           band(top+.08,width+.12,.6,.76,.5,.29,0x387063);
           band(top+.44,width+.09,.15,.81,.5,.3,0xd9ddd4);
           if(east>.8) {
-            for(let j=0;j<=bays;j++) band((bottom+top)/2,.29,top-bottom,1.07,j/bays,.46,0xd7d9cf);
+            // The arcade starts on the 25 cm wall plinth. The projecting
+            // part of each pier has to reach the paving in front of it.
+            const w=.29,d=1.07,out=.46,ux=dx/width,uz=dz/width;
+            const bounds=new T.Box3(new T.Vector3(-w/2,0,-d/2),new T.Vector3(w/2,top,d/2));
+            for(let j=0;j<=bays;j++) {
+              const along=j/bays,px=x+dx*along+nx*out,pz=z+dz*along+nz*out;
+              // Neighbouring wings describe the same end post within 15 mm.
+              if(piers.some(p=>(p.x-px)**2+(p.z-pz)**2<.04**2)) continue;
+              piers.push({x:px,z:pz});
+              const ground=geo?.height(px,pz,0)??0;
+              band((bottom+top)/2,w,top-bottom,d,along,out,0xd7d9cf);
+              if(bottom>ground) {
+                band((bottom+ground)/2-.01,w+.014,bottom-ground+.02,d+.014,along,out,0x716e67);
+              }
+              geo?.indexPier(px,pz,nx,nz,ground,top,w,d);
+              fronts.push({x:px,z:pz,ux,uz,nx,nz,bounds});
+            }
           }
           continue;
         }

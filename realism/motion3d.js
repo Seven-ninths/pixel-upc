@@ -58,6 +58,11 @@
     pose.level=airborne || cycling || Math.abs(previous-level)>.45 ? pos.y :
       previous+(level-previous)*blend;
     pose.bodyLift=Math.max(-.148,Math.min(.148,pose.level-pos.y));
+    // The third-person camera follows only part of a jump. Smooth its
+    // ground reference so a deck edge cannot jerk the view mid-flight.
+    const floorY=pos.y+pose.bodyLift;
+    const from=pose.followLevel??floorY;
+    pose.followLevel=Math.abs(from-floorY)>1.1 ? floorY : from+(floorY-from)*(1-Math.exp(-dt*12));
     for (const side of [-1,1]) {
       const key=side<0?'minusFoot':'plusFoot';
       if (cycling) {pose[key]=0;continue;}
@@ -73,7 +78,10 @@
 
   function create() {
     const state={};
-    let velocity,age,landingTime,ground;
+    const gravity=10.8, recovery=.13, inputWindow=.105;
+    let velocity,age,landingTime,ground,takeoff,flightY;
+    let pending=0;
+    function cancelJump() {pending=0;}
     // Ground acceleration and braking are in m/s². Steering can trim an
     // airborne trajectory but releasing W cannot stop it in mid-air.
     let vx=0,vy=0;
@@ -92,9 +100,11 @@
     }
     function reset() {
       brake();
+      cancelJump();
       Object.assign(state,{phase:0,speed:0,weight:0,sprint:0,stride:1.4,airborne:false,
         air:0,offset:0,compress:0,grade:0,stairs:0,level:null,bodyLift:0,minusFoot:0,plusFoot:0,step:false,landed:false,lead:1});
       state.armEffort=undefined;
+      state.followLevel=undefined;
       state.turn=0;
       velocity=age=0;
       landingTime=1;
@@ -102,7 +112,9 @@
     }
     reset();
     function jump() {
-      if(state.airborne || landingTime<.13 || ground===undefined) return false;
+      if(state.airborne || landingTime<recovery || ground===undefined) return false;
+      cancelJump();
+      flightY=takeoff=ground;
       state.airborne=true;
       state.lead=Math.cos(state.phase)>0?1:-1;
       velocity=3.52;
@@ -110,42 +122,75 @@
       landingTime=1;
       return true;
     }
+    // Accept one fresh press just before touchdown. Held keys and presses
+    // around the apex cannot create another jump. The normal recovery stays.
+    function requestJump() {
+      if(jump()) return true;
+      if(ground===undefined) return false;
+      if(state.airborne && (velocity>=0 || state.offset>-velocity*inputWindow+.5*gravity*inputWindow**2))
+        return false;
+      pending=inputWindow;
+      return true;
+    }
+    function clearsRise(y) {
+      // A stair is walkable. For a higher ledge, the front of the
+      // character cannot move onto its top until both feet have risen.
+      return !state.airborne || y<=ground+.18 || y<=flightY+.008;
+    }
     function advance(dt,speed,cycling,y,blockedAbove) {
       state.landed=false;
-      if(cycling && state.airborne) reset();
-      const g=10.8;
+      if(cycling) {
+        cancelJump();
+        if(state.airborne) reset();
+      }
+      if(pending && !state.airborne && landingTime>=recovery) jump();
+      if(!cycling && !state.airborne && ground!==undefined && ground-y>.33) {
+        // Walking off a raised apron starts a fall, without an upward kick.
+        cancelJump();
+        state.airborne=true;
+        flightY=takeoff=ground;
+        velocity=age=0;
+        landingTime=1;
+      }
       if(state.airborne) {
         age+=dt;
-        // Absolute ballistic arc. Intersect the surface under the new X/Z,
-        // rather than adding the same jump height to every stair.
-        const start=state.offset+ground-y;
-        let height=start+velocity*dt-.5*g*dt*dt;
-        velocity-=g*dt;
+        // Integrate in world space. The front foot can meet the next
+        // 14.1 cm Yifu tread before the body has risen past its lip.
+        // Keep the foot above that tread without adding height to the arc.
+        const start=flightY-y, initial=velocity;
+        flightY+=velocity*dt-.5*gravity*dt*dt;
+        velocity-=gravity*dt;
+        let height=flightY-y;
         if(height>0 && blockedAbove(height)) {
           let lo=0,hi=height;
-          for(let k=0;k<6;k++) {
+          for(let k=0;k<8;k++) {
             const probe=(lo+hi)*.5;
             if(blockedAbove(probe)) hi=probe;
             else lo=probe;
           }
+          flightY=y+lo;
           height=lo;
           velocity=Math.min(velocity,0);
         }
         state.offset=Math.max(0,height);
-        if(height<=0) {
+        const risingAtLip=velocity>0 && age<=.08 && y-takeoff<=.18;
+        if(height<=0 && !risingAtLip) {
           state.airborne=false;
           state.landed=true;
-          landingTime=0;
-        }
+          // Account for the fraction of a long frame spent on the ground.
+          const impact=Math.max(0,Math.min(dt,(initial+Math.sqrt(Math.max(0,initial**2+2*gravity*start)))/gravity));
+          if(pending<impact) cancelJump();
+          landingTime=-impact;
+        } else pending=Math.max(0,pending-dt);
       }
       ground=y;
       state.air=state.airborne ? Math.sin(Math.PI/2*clamp(age/.24))*clamp(state.offset/.31) : 0;
-      state.compress=landingTime<.27 ? Math.sin(Math.PI*landingTime/.27)*(1-landingTime/.3) : 0;
+      state.compress=landingTime>0 && landingTime<.27 ? Math.sin(Math.PI*landingTime/.27)*(1-landingTime/.3) : 0;
       landingTime+=dt;
       gait(state,dt,speed,cycling);
       return state;
     }
-    return {state,reset,jump,advance,drive,brake};
+    return {state,reset,jump,requestJump,cancelJump,clearsRise,advance,drive,brake};
   }
 
   const smooth=t=>t*t*(3-2*t);

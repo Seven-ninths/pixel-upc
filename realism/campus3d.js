@@ -55,12 +55,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=1c95f6a', window.PixelArchitecture], ['avenue3d.js?v=1c95f6a', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=1c95f6a', window.PixelGrounds],
+      ['architecture3d.js?v=38cb531', window.PixelArchitecture], ['avenue3d.js?v=38cb531', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=38cb531', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=1c95f6a', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=1c95f6a', window.PixelPortrait], ['actors3d.js?v=1c95f6a', window.PixelActors3D],
-      ['world3d.js?v=1c95f6a', window.PixelWorld3D], ['paving3d.js?v=1c95f6a', window.PixelPaving3D],
+      ['landscape3d.js?v=38cb531', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=38cb531', window.PixelPortrait], ['actors3d.js?v=38cb531', window.PixelActors3D],
+      ['world3d.js?v=38cb531', window.PixelWorld3D], ['paving3d.js?v=38cb531', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -113,7 +113,7 @@
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
-    const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,root);
+    const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,root,geo);
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
@@ -456,11 +456,12 @@
     });
     const env = environment(T,scene,root,geo,world,renderer,textures,shade,layout);
     const updateVerge=window.PixelPaving3D.build(T,scene,root,geo,world,textures,shade?.trees,env.skyColors,courts);
+    const updateLitter=window.PixelLandscape.litter(T,scene,shade?.trees||[],geo,env.skyColors);
     const cast = window.PixelActors3D.create(T,scene);
     const motion=window.PixelMotion.create();
     let sleeves=null,showArms=false;
     function jump() {
-      return active && !aerial && motion.jump();
+      return active && !aerial && motion.requestJump();
     }
     function renderFrame() {
       renderer.render(scene,camera);
@@ -573,7 +574,7 @@
     function clear(point,player) {
       const pos = geo.to3D(point,last?.y);
       if (Math.hypot(pos.x-env.pole.x,pos.z-env.pole.z)<1.85) return false;
-      if (geo.blocked(pos.x,pos.z,pos.y) || (last && Math.abs(last.y-pos.y)>=1.05)) return false;
+      if (!motion.clearsRise(pos.y) || geo.blocked(pos.x,pos.z,pos.y) || (last && Math.abs(last.y-pos.y)>=1.05)) return false;
       if (player?.cycling && !geo.wheelClear(player,pos)) return false;
       // An airborne player still collides with the ground-level footprint.
       return !motion.state.airborne || !geo.blocked(pos.x,pos.z,last.y+motion.state.offset);
@@ -591,6 +592,7 @@
     }
     function toggleAerial() {
       if (seaView || composition) recenter();
+      motion.cancelJump();
       aerial = !aerial;
       $('film-view').hidden=!aerial;
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
@@ -693,7 +695,9 @@
       pivot.y += composition ? 0 : seaView ? -5 : aerial ? 26 : firstPerson ? 1.61 : 1.48;
       if (!aerial) {
         const {offset,compress}=motion.state;
-        pivot.y+=motion.state.bodyLift+(firstPerson ? offset : .43*offset)-(firstPerson ? .078 : .04)*compress;
+        const floor=pos.y+motion.state.bodyLift;
+        const lag=motion.state.followLevel-floor;
+        pivot.y+=motion.state.bodyLift+(firstPerson ? offset : .43*offset+.57*lag)-(firstPerson ? .078 : .04)*compress;
         if(firstPerson) {
           const beat=window.PixelMotion.rhythm(motion.state);
           const sway=-.013*beat.transfer+.03*beat.bank;
@@ -705,7 +709,7 @@
       const allowed = composition ? shotDistance()
         : seaView ? Math.max(65,flightDistance*1.36)
         : aerial ? geo.cameraDistance(pivot,back,flightDistance)
-        : firstPerson ? 0 : geo.cameraDistance(pivot,back,distance);
+        : firstPerson ? 0 : env.shotLimit(pivot,back,geo.cameraDistance(pivot,back,distance));
       actual = Math.min(allowed,damp(actual,allowed,8,dt));
       camera.position.copy(pivot).addScaledVector(back,actual);
       camera.position.y = Math.max(camera.position.y,geo.height(camera.position.x,camera.position.z,pos.y)+.23);
@@ -814,11 +818,12 @@
       env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
       updateVerge(camera,preset,aerial,dt,details.weather,details.season);
       updateBikes(camera,preset==='low',aerial);
+      updateLitter(camera,preset,aerial,dt,details.weather,details.season);
       if(showArms) {
         sleeves??=window.PixelSleeves.create(T);
         sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);
       }
-      shade?.update(focus,details.minutes,details.weather,preset);
+      shade?.update(focus,details.minutes,details.weather,preset,dt);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);
       beacon.visible = !!details.goal && $('markers3d').checked;
@@ -913,7 +918,7 @@
 
     progress(95,'正在准备人物和镜头…');
     return {
-      drive:motion.drive, brake:motion.brake,
+      drive:motion.drive, brake:motion.brake, cancelJump:motion.cancelJump,
       draw, jump, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
       correctRoute: geo.correctRoute, landing: geo.landing, approach:geo.approach,
       sound(value) { audio?.sound(value); },
@@ -937,6 +942,7 @@
             resources.add(node.material);
             if (node.material.map) resources.add(node.material.map);
           }
+          if (node.customDepthMaterial) resources.add(node.customDepthMaterial);
           if (node.shadow) node.shadow.dispose();
           if (node.isInstancedMesh) node.dispose();
         });

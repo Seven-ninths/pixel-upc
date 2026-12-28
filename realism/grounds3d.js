@@ -163,6 +163,34 @@
     }
   }
 
+  // The dormitory wall starts at 25 cm, but some stone skirts continue
+  // up to 48 cm in the exact same plane. Stop only the matching quads at
+  // that joint. Wings without a matching wall retain their original skirt.
+  function alignSkirting(node) {
+    const g=node.geometry,p=g.attributes.position;
+    if(p.count%4) return;
+    const wall=node.parent.children.find(m=>m.material?.name==='学生公寓实景 · base' ||
+      m.material?.name==='实景立面 · grad')?.geometry.attributes.position;
+    if(!wall) return;
+    let changed=false;
+    for(let i=0;i<p.count;i+=4) {
+      const same=(a,b)=>p.getX(i+a)===wall.getX(b) && p.getZ(i+a)===wall.getZ(b);
+      for(let j=0;j+3<wall.count;j+=4) {
+        const joint=wall.getY(j);
+        if(joint!==wall.getY(j+1) || joint<=p.getY(i) || joint>=p.getY(i+2) ||
+            !same(0,j) || !same(1,j+1) || !same(2,j+1) || !same(3,j)) continue;
+        p.setY(i+2,joint);p.setY(i+3,joint);
+        changed=true;
+        break;
+      }
+    }
+    if(changed) {
+      p.needsUpdate=true;
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+    }
+  }
+
   // The vertex order is shared by the exported stone blocks and the
   // walkable Yifu treads. Use the bottom quad to measure each local frame.
   function prepareStone(T,root) {
@@ -171,6 +199,7 @@
     root.traverse(node=>{
       if(!node.isMesh) return;
       const name=node.material.name;
+      if(name==='stone') alignSkirting(node);
       if(name.includes('树干')) trunks.push(node);
       const lab=name==='逸夫楼混凝土阶梯';
       const granite=name==='创造太阳 · 广场花岗岩阶';
