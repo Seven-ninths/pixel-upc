@@ -91,9 +91,42 @@
       batches.push(result);
       return result;
     }
+    // Longitudinal sections, in metres. The wheel arches use the same
+    // axle spacing and radius as the tyres below. One shell per car.
+    function bodyGeometry() {
+      const positions=[];
+      const quad=(a,b,c,d)=>positions.push(...a,...b,...c,...a,...c,...d);
+      const sections=[[-2.014,.37,.754,.86],[-1.898,.28,.883,.931]];
+      for(const axle of [-1.267,1.267]) {
+        for(let i=0;i<=8;i++) {
+          const t=i*Math.PI/8,z=axle-.374*Math.cos(t);
+          sections.push([z,.291+.409*Math.sin(t),.896,z<0?.966:.965-.126*(z-.88)]);
+        }
+      }
+      sections.push([1.885,.28,.877,.823],[2.014,.353,.756,.738]);
+      let last;
+      for(const [z,low,w,h] of sections) {
+        const mid=low+.52*(h-low);
+        const row=[[-w+.045,low,z],[w-.045,low,z],[w,mid,z],[w-.012,h-.063,z],
+          [w-.125,h,z],[-w+.125,h,z],[-w+.012,h-.063,z],[-w,mid,z]];
+        if(last) {
+          for(let j=0;j<8;j++) {
+            const k=(j+1)%8;
+            quad(last[j],last[k],row[k],row[j]);
+          }
+        } else for(let j=1;j<7;j++) positions.push(...row[0],...row[j+1],...row[j]);
+        last=row;
+      }
+      for(let j=1;j<7;j++) positions.push(...last[0],...last[j],...last[j+1]);
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      g.computeVertexNormals();
+      return g;
+    }
+    const body=batch('车辆外壳',bodyGeometry(),48);
     const block = batch('轮廓', blockGeometry(), 512);
     const box = batch('衣饰与细节', new T.BoxGeometry(), 512);
-    const wheel = batch('车轮', new T.CylinderGeometry(0.5, 0.5, 1, 12), 192);
+    const wheel = batch('车轮', new T.CylinderGeometry(0.5, 0.5, 1, 20), 192);
     const cabin = batch('车窗', blockGeometry(true), 48);
     const tire = batch('自行车胎', new T.TorusGeometry(0.294, 0.027, 6, 28), 2);
     const ear = batch('猫耳', new T.ConeGeometry(0.5, 1, 4, 1, false, Math.PI / 4), 24);
@@ -297,7 +330,7 @@
       if (glasses) shape(box,head,ink,0,-.004,.109,.013,.003,.004);
     }
 
-    function person(base,a,pose,time) {
+    function person(base,a,pose,time,winter) {
       const entity=a.entity || a, player=a.kind==='player', bike=!!a.cycling;
       const {seed,phase,weight,sprint}=pose;
       const skin=entity.skin || (player ? 0xe5b492 : skinTones[seed%skinTones.length]);
@@ -422,7 +455,7 @@
           hy=ey-.302*Math.cos(lower);
           hz=ez+.302*Math.sin(lower);
         }
-        const sleeve=player ? 0xe2e5df : seed%3 ? shirt : skin;
+        const sleeve=player ? 0xe2e5df : (winter || seed%3) ? shirt : skin;
         const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz,player?shirt:null);
         if (!seamless) {
           section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
@@ -502,25 +535,43 @@
       const hatch = pose.seed % 2 === 1;
       const roof = hatch ? 1.511 : 1.397;
       shadow(base, 3.02, 5.92);
-      shape(block, base, ink, 0, 0.399, 0, 1.722, 0.33, 3.991);
-      shape(block, base, paint, 0, 0.675, 0, 1.786, 0.624, 4.03);
+      shape(box,base,ink,0,.406,0,1.49,.34,3.96);
+      shape(body,base,paint,0,0,0,1,1,1);
       shape(cabin, base, 0x304e64, 0, (roof + 0.92) / 2, -0.155, 1.705, roof - 0.92, hatch ? 2.85 : 2.65);
       shape(block, base, paint, 0, roof, -0.264, 1.493, 0.106, hatch ? 1.89 : 1.757);
-      shape(box, base, ink, 0, 0.544, 2.016, 0.781, 0.178, 0.022);
+      shape(box,base,ink,0,.538,2.015,.977,.212,.03);
+      if(detailed) {
+        shape(box,base,ink,0,.383,2.022,1.26,.057,.033);
+        shape(box,base,ink,0,.755,-2.019,.83,.061,.023);
+        shape(box,base,0xb1b7b6,0,.656,2.028,.94,.027,.024);
+        shape(box,base,0x394247,0,.346,-2.013,1.38,.108,.024);
+      }
       for (const side of sides) {
-        shape(lamp, base, 0xffefba, side * 0.558, 0.755, 1.957, 0.414, 0.12, 0.148);
-        shape(lamp, base, 0xe64a3d, side * 0.546, 0.745, -1.957, 0.438, 0.131, 0.148);
+        // Parked cars reflect ambient light without glowing at night.
+        const light=a.moving?lamp:box;
+        shape(light,base,a.moving?0xffefba:0xbfcad0,side*.593,.672,1.982,.368,.081,.111,0,side*.063);
+        shape(light,base,a.moving?0xe64a3d:0xa22d33,side*.593,.742,-1.961,.396,.122,.141,0,-side*.09);
         for (const end of sides) {
           shape(wheel, base, 0x232838, side * 0.822, 0.321, end * 1.267, 0.644, 0.238, 0.644, 0, 0, Math.PI / 2);
           if (detailed) {
             shape(wheel, base, 0xc4d0cf, side * 0.822, 0.321, end * 1.267, 0.409, 0.257, 0.409, 0, 0, Math.PI / 2);
-            shape(box, base, ink, side * 0.952, 0.321, end * 1.267, 0.016, 0.084, 0.361, pose.roll);
+            shape(wheel,base,0x343e48,side*.945,.321,end*1.267,.337,.024,.337,0,0,Math.PI/2);
+            if(close) {
+              for(let i=0;i<3;i++) shape(box,base,0xc0c6c9,side*.963,.321,end*1.267,.019,.038,.35,pose.roll+i*Math.PI/3);
+            }
+            shape(wheel,base,0x828c94,side*.972,.321,end*1.267,.108,.028,.108,0,0,Math.PI/2);
             shape(block, base, ink, side * 0.894, 0.834, end * 0.521 - 0.362, 0.029, 0.047, 0.166);
           }
         }
         if (detailed) {
           shape(block, base, paint, side * 0.939, 1.026, 0.778, 0.217, 0.119, 0.179);
-          shape(box, base, 0x255b90, 0, 0.548, side * 2.036, 0.422, 0.109, 0.026);
+          shape(box,base,0x255b90,0,.548,side*2.042,.422,.109,.026);
+          shape(box,base,0x171e25,side*.797,(roof+.918)/2,-.19,.049,roof-.9,.094,0,0,side*.21);
+          shape(box,base,0x39434c,side*.865,.314,0,.033,.092,1.79);
+          if(close) {
+            shape(box,base,0x344455,side*.896,.616,-.19,.011,.546,.011);
+            shape(box,base,0x87979d,side*.848,.953,-.191,.023,.024,hatch?2.54:2.36);
+          }
           shape(box, base, paint, side * 0.786, (roof + 0.94) / 2, -0.239,
             0.076, roof - 0.906, 0.129, 0, 0, side * 0.223);
         }
@@ -528,7 +579,7 @@
     }
 
     const bounds = new T.Sphere();
-    function update({ actors, dt, time, camera, frustum }) {
+    function update({ actors, dt, time, camera, frustum, season }) {
       faceClock.value=time;
       for (const b of batches) b.mesh.count = 0;
       const delta = Math.max(0, Math.min(0.1, dt || 0));
@@ -572,7 +623,7 @@
         const base = bone(null, a.x, a.y, a.z, 0, a.yaw || 0, 0, size);
         if (isCar) car(base, a, pose);
         else if (isCat) cat(base, a, pose, time);
-        else person(base, a, pose, time);
+        else person(base, a, pose, time, season==='winter');
         if (a.highlight) {
           const span = (isCat ? 0.9 : 1.32) + 0.04 * Math.sin(time * 4);
           shape(ring, base, gold, 0, 0.048, 0, span, span, 1, -Math.PI / 2);

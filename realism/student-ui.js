@@ -9,7 +9,7 @@
   ];
   const dorm = '19号学生公寓';
   const libraries = ['图书馆总馆', '图书馆东馆'];
-  const shops = new Map((window.PixelCampusView?.shops || []).filter(s=>s.shop.kind!=='parcel').map(s=>[s.name,s.shop]));
+  const shops = new Map((window.PixelCampusView?.shops || []).filter(s=>['meal','market'].includes(s.shop.kind)).map(s=>[s.name,s.shop]));
   const dining = ['唐岛湾餐厅', '荟萃苑餐厅', '玉兰苑餐厅', '学苑餐厅',
     ...[...shops].filter(([,shop])=>shop.kind==='meal').map(([name])=>name)];
   const statuses = { upcoming: '未开始', available: '可进入', active: '进行中', completed: '已完成', missed: '缺席' };

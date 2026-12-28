@@ -168,8 +168,8 @@
 
     const previous = new T.Vector3(Infinity, 0, Infinity);
     const contactCenter=previous.clone();
-    let lastSun = -Infinity, lastQuality;
-    function update(anchor, minutes, weather, quality,dt=0) {
+    let lastSun = -Infinity, lastQuality, lastSeason;
+    function update(anchor, minutes, weather, quality,dt=0,season) {
       wind.value+=dt*(weather==='wind'?3.1:1.5);
       sway.value=weather==='wind'?.045:weather==='rain'?.021:.008;
       const angle = (minutes / 60 - 6) * Math.PI / 12;
@@ -199,10 +199,11 @@
         contacts.instanceMatrix.needsUpdate=true;
       }
       if (!shadows.visible) return;
-      if (previous.distanceToSquared(anchor) < 144 && Math.abs(minutes - lastSun) < 3 && quality === lastQuality) return;
+      if (previous.distanceToSquared(anchor) < 144 && Math.abs(minutes - lastSun) < 3 && quality === lastQuality && season===lastSeason) return;
       previous.copy(anchor);
       lastSun = minutes;
       lastQuality = quality;
+      lastSeason=season;
       const reach = quality === 'low' ? 74 : 145;
       const sunX = Math.cos(angle), horizontal = Math.hypot(sunX, 0.47);
       const ux = -sunX / horizontal, uz = -0.47 / horizontal;
@@ -210,7 +211,7 @@
       shadows.count = 0;
       for (const tree of nearby.near(anchor,reach)) {
         const distanceSq = (tree.x - anchor.x) ** 2 + (tree.z - anchor.z) ** 2;
-        if (distanceSq > reach * reach) continue;
+        if (distanceSq > reach * reach || (tree.winterBare && season==='winter')) continue;
         const width = Math.min(4.6, tree.length * 0.72) * clamp((1 - distanceSq / (reach * reach)) * 2);
         const offset = tree.length * 1.27 * slope;
         stamp(tree.x + ux * offset, tree.z + uz * offset, tree.base, ux, uz, width, width * Math.hypot(1, slope));

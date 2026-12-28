@@ -248,6 +248,21 @@
     // Lawns across the road from the graduate residences.
     [924354538,228,127],[932310130,358,81.5],[932310131,401.5,79.5],
   ];
+  // OSM footprints, clockwise in metres. Each row starts along an edge,
+  // with its aisle on the inside. Only way 982163075 specifies a lot
+  // capacity. The two narrow parking_space features get one car each.
+  const forecourts=[
+    {id:935425213,ring:[[-55.74,85.03],[-55.2,34.84],[-62.69,35.44],[-62.87,85.29]],
+      rows:[[0,17,[9]]]},
+    {id:935425214,ring:[[-80.77,62.4],[-72.98,61.76],[-72.99,30.29],[-79.86,30.79],[-80.26,41.59]],
+      rows:[[1,10,[8]]]},
+    {id:982163075,ring:[[-444.07,157.31],[-369.52,154.76],[-368.19,140.08],[-443.61,139.26]],
+      rows:[[0,20,[0,3,4,7,10,14,15,19]]]},
+    {id:930702747,ring:[[-465.03,559.12],[-455.69,592.34],[-450.29,591.02],[-442.4,589.09],[-451.9,556.16]],
+      rows:[[0,11,[1,2,6,9]]]},
+    {id:924350924,ring:[[184.25,197.66],[268.97,196.36],[269.77,160.04],[184.16,160.9]],
+      rows:[[0,26,[0,3,6,7,10,15,19,22,23]],[2,26,[1,2,6,9,16,20,24]]]},
+  ];
   function precincts(T,world,geo,existing,candidates=[]) {
     const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
     const local=({x,z})=>[(x-X)*c-(z-Z)*s,-(x-X)*s-(z-Z)*c];
@@ -367,12 +382,73 @@
         grass.get(key).xz.push(X+c*e-s*y,Z-s*e-c*y);
       }
     }
+    // Cut a continuous clear strip through the existing parcel foliage.
+    const inWalk=(e,n)=>e>-226.4 && e<-184.9 && Math.abs(n-352.81-(e+231.4)*.0433)<2.19;
+    for(let i=plants.length-1;i>=0;i--) {
+      if(plants[i].kind==='hedge' && inWalk(...local(plants[i]))) plants.splice(i,1);
+    }
+    for(const tile of grass.values()) {
+      const p=tile.xz;
+      let k=0;
+      for(let i=0;i<p.length;i+=2) if(!inWalk(...local({x:p[i],z:p[i+1]}))) {
+        p[k++]=p[i];p[k++]=p[i+1];
+      }
+      p.length=k;
+    }
+    // Huadong Road between Huicui Road and the north entrance to no. 18.
+    // Leave the side accesses and the opening through the hedge clear.
+    for(let i=0;i<51;i++) {
+      const x=-220.3+i*.685;
+      for(const sign of [-1,1]) {
+        const n=343.22+(x+231.4)*.0433+sign*5.12;
+        const p=point(T,world,x,0,n);
+        if(free(x,n,.8) && !geo.blocked(p.x,p.z,0) && !canopy.some(([e,y])=>(x-e)**2+(y-n)**2<.32))
+          plants.push({x:p.x,z:p.z,base:0,length:.41+.045*Math.sin(i*3.56),kind:'hedge'});
+      }
+    }
+    for(const [x,n] of [[-224.76,308],[-225.13,316.25],[-225.68,324.4],[-198.5,351.4],[-191.3,351.73]])
+      tree(x,n,3.68+.48*Math.sin(x));
+    for(const t of existing.concat(plants)) {
+      if(t.length<1) continue;
+      const [x,n]=local(t);
+      if(x>-285 && x<-119 && n>267 && n<392 &&
+        (Math.abs(x+231)<10 || Math.abs(n-344)<10 || Math.sin(x*5+n)>.08))
+        t.winterBare=true;
+    }
     for(const tile of grass.values()) tile.xz=new Float32Array(tile.xz);
     // OSM 924350847 is tagged as a pitch with no sport specified.
     // Keep its surveyed outline without guessing the internal markings.
     const pitch=shapes(world.areas.filter(a=>a.kind==='sport')).find(a=>
       Math.abs(a.x0-350.5)<1 && Math.abs(a.x1-447.1)<1 && Math.abs(a.n0-101.5)<1 && Math.abs(a.n1-125.9)<1);
-    return {plants:extra.concat(plants),zones,roads,walls,cycles,grass,pitch};
+    // Do not add obstacles to road corridors, planted space or steps.
+    // Share the same bay centres with the paint, actor and collision passes.
+    const lots=[],cars=[],colors=[0xc1c9cb,0x364355,0xe4e7dc,0x57768c,0x933e39,0xdddcd3,0x30373d];
+    for(const {id,ring,rows} of forecourts) {
+      const outline=[...ring,ring[0]],bays=[];
+      lots.push({id,ring,bays});
+      for(const [edge,count,occupied] of rows) {
+        const [a,b]=ring[edge],[endX,endN]=ring[edge+1];
+        const len=Math.hypot(endX-a,endN-b),u=(endX-a)/len,v=(endN-b)/len;
+        const width=2.78,depth=5.32;
+        for(let j=0;j<count;j++) {
+          const along=(len+(2*j+1-count)*width)/2;
+          const x=a+along*u+3.34*v,n=b+along*v-3.34*u;
+          const at=(l,d)=>point(T,world,x+l*u+d*v,0,n+l*v-d*u);
+          const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([l,d])=>at(l*width/2,d*depth/2));
+          if(corners.some(p=>distance(...local(p),outline,true)>=0)) continue;
+          bays.push(corners);
+          if(!occupied.includes(j)) continue;
+          const p=at(0,0);
+          if(canopy.some(([e,y])=>(e-x)**2+(y-n)**2<7.84) ||
+            [-1.25,0,1.25].some(d=>!free(x+d*v,n-d*u,1.28)) ||
+            [...corners,p].some(q=>geo.blocked(q.x,q.z,0) || Math.abs(geo.height(q.x,q.z,0))>.08)) continue;
+          const yaw=world.northAngle+Math.atan2(v,u)+(j%3===0?Math.PI:0);
+          cars.push({id:'park-'+id+'-'+edge+'-'+j,kind:'car',lot:id,x:p.x,y:.034,z:p.z,yaw,
+            entity:{color:colors[(id+j*3+edge)%colors.length]},moving:false,speed:0});
+        }
+      }
+    }
+    return {plants:extra.concat(plants),zones,roads,walls,cycles,grass,pitch,lots,cars};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come
@@ -617,7 +693,12 @@
         sidewalks.push([x,start,x,end]);
       }
     }
-    const routes=[...walks,...sidewalks].map(walk=>{
+    // At the Huadong Road junction the old route ran through the asphalt.
+    // Pedestrians take the north pavement. Two-way bicycle traffic stays
+    // beside the kerb on the approach to the marked intersection.
+    const bikeLane=[-229.83,308,-231.34,342.3];
+    const routes=[...walks,...sidewalks,bikeLane].map((line,i)=>{
+      const walk=i===2?[-186.1,354.77,-224.93,353.09]:line;
       const [x,y,u,v]=walk;
       const start=point(T,world,x,.04,y),end=point(T,world,u,.04,v);
       const tangent=end.clone().sub(start),span=tangent.length();
@@ -633,19 +714,20 @@
         const {start,tangent,span,side,centre}=routes[row];
         if (focus.distanceToSquared(centre)>155*155) continue;
         const residential=row<walks.length;
-        const count=residential ? 9 : 4;
+        const cycling=row===routes.length-1;
+        const count=cycling ? 3 : residential ? 9 : 4;
         for(let i=0;i<count;i++) {
-          const speed=1.18+(i%3)*.11;
+          const speed=cycling?3.15+i*.19:1.18+(i%3)*.11;
           const phase=(elapsed*speed+(i*17.41+row*9.13))%(2*span);
           const forward=phase<span ? 1 : -1;
           const along=span-Math.abs(phase-span);
-          const lane=(residential ? .49+.19*(i%3) : .42)*forward;
+          const lane=(cycling ? 2.36 : residential ? .49+.19*(i%3) : .42)*forward;
           const nearEnd=Math.min(along,span-along);
           const offset=lane*Math.min(1,nearEnd/1.5);
           loopPos.copy(start).addScaledVector(tangent,along).addScaledVector(side,offset);
           const yaw=Math.atan2(tangent.x*forward,tangent.z*forward);
           actors.push({kind:'passerby',id:'path-'+row+'-'+i,x:loopPos.x,y:loopPos.y,z:loopPos.z,
-            moving:true,speed,yaw,entity:{color:clothes[(i+row)%clothes.length]}});
+            moving:true,cycling,speed,yaw,entity:{color:clothes[(i+row)%clothes.length]}});
         }
       }
     };
@@ -791,6 +873,10 @@
       ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],
       ['训练馆',[-304,36,658],[-345,25,759],43],
       ['讲堂群',[158,84,486],[275,32,694],42],
+      ['十八号公寓街角',[-231,1.69,289],[-218,5.8,302],52],
+      ['华东路人行道',[-220,1.68,353.32],[-201,2.45,354.13],52],
+      ['九号公寓街角',[-230.1,1.67,331.4],[-214,7.39,355.3],49],
+      ['荟萃苑南阶',[-225.4,1.69,328.5],[-243.5,4.65,350.2],48],
       ['西区球场',[-435,132,162],[-438,8,187],48],
       ['唐岛湾全景',[155,960,355],[155,40,455],60],
     ].map(([name,eye,target,fov,sight=0])=>{

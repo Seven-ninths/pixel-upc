@@ -507,6 +507,49 @@
         vertex(style,p.x+Math.cos(a)*r,p.z+Math.sin(a)*r,p.y);
       }
     }
+    // Replace blurry baked parking stripes using the same stone and paint
+    // batches as the adjoining walks. Leave access aisles free of markings.
+    for(const {ring,bays} of courts?.lots || []) {
+      const corners=ring.map(([e,n])=>window.PixelAvenue.point(T,world,e,0,n));
+      for(const face of T.ShapeUtils.triangulateShape(corners.map(p=>new T.Vector2(p.x,-p.z)),[]))
+        for(const k of face) vertex(styles.service,corners[k].x,corners[k].z,0);
+      let lastEdge;
+      for(const [a,b,c,d] of bays) {
+        strip('paint',a,b,.055);
+        if(!lastEdge || a.distanceToSquared(lastEdge)>1e-6) strip('paint',a,d,.048);
+        lastEdge=b;
+        strip('paint',b,c,.048);
+        strip('paint',d,d.clone().lerp(c,.17),.048);
+        strip('paint',c,c.clone().lerp(d,.17),.048);
+      }
+    }
+    const localPoint=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+    const junction=localPoint(-231.4,343.22);
+    // Huicui Road at Huadong Road. Project each crossing separately to
+    // retain the kink between the two halves of the mapped carriageway.
+    for(const [x,n] of [[-229.49,299.17],[-230.43,383.4],[-265.39,343.72],[-181.51,345.38]]) {
+      const axis=localPoint(x,n).sub(junction).normalize();
+      const across=new T.Vector3(axis.z,0,-axis.x);
+      const at=(d,k)=>junction.clone().addScaledVector(axis,d).addScaledVector(across,k);
+      for(let i=-4;i<=4;i++) strip('paint',at(5.68,i*.802),at(8.72,i*.802),.193);
+      strip('paint',at(10.4,.08),at(10.4,3.47),.102);
+      for(const k of [-3.51,3.51]) strip('paint',at(5,k),at(26,k),.052);
+      if(n<300) {
+        strip('paint',at(16.82,1.79),at(13.56,1.79),.126);
+        const a=at(12.41,1.79),b=at(14.13,1.29),c=at(14.13,2.29);
+        for(const p of [a,b,c]) vertex(styles.paint,p.x,p.z,0);
+      }
+      if(n<300 || (x>-200 && n<350)) {
+        const side=n<300?1:-1,len=n<300?41:46.9;
+        strip('service',at(4.28,side*5.64),at(len,side*5.64),2.03);
+        strip('edge',at(4.26,side*7.8),at(len,side*7.8),.18);
+      }
+    }
+    strip('service',localPoint(-241,347.8),localPoint(-241,358),5.93);
+    const path=(e,k=0)=>localPoint(e,352.81+(e+231.4)*.0433+k);
+    strip('service',path(-226.7),path(-185),1.91);
+    strip('service',localPoint(-207.7,353),localPoint(-207.7,358.62),2.4);
+    for(const k of [-2.02,2.02]) strip('edge',path(-226.7,k),path(-185,k),.12);
     const inCourt=point=>{
       const north=sin(235.5,435)-sin(point.x,point.z);
       return north>487 && north<579 && Math.abs(cos(point.x,point.z)-cos(235.5,435))<43;
@@ -535,7 +578,9 @@
         strip(type,a,b,width);
         if (hasLine) {
           for (let d=5;d<length-5;d+=8) {
-            strip('paint',a.clone().lerp(b,d/length),a.clone().lerp(b,Math.min(d+3.6,length-3)/length),.08);
+            const start=a.clone().lerp(b,d/length),end=a.clone().lerp(b,Math.min(d+3.6,length-3)/length);
+            if(start.distanceToSquared(junction)>9**2 && end.distanceToSquared(junction)>9**2)
+              strip('paint',start,end,.08);
           }
         }
       }

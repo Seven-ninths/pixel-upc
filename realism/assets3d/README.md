@@ -105,10 +105,11 @@ window.PixelEngine = { THREE, GLTFLoader };
 
 ## 玉兰苑与生活区店铺
 
-按 M 打开「校园店铺与服务」可选择玉兰苑附近的肯德基和四个公寓超市。按 E 查看校方资料与地图点位。校方资料用于确认设施与所在片区，地图用于定位。入口、外观和橱窗是美术近似，消费项目和价格只用于游戏。
+按 M 打开「校园店铺与服务」可选择玉兰苑附近的肯德基、四个公寓超市和两处校园服务点。按 E 查看校方资料与地图点位。校方资料用于确认设施与所在片区，地图用于定位。入口、外观和橱窗是美术近似，消费项目和价格只用于游戏。
 
 - [学校就餐说明](https://cie.upc.edu.cn/admission_cn/xysh1/xyss.htm)确认校内有肯德基。[高德店铺页](https://www.amap.com/place/B0FFJFZ646)和[地图点位](https://www.openstreetmap.org/node/8579025243)用于定位。游戏将入口投影到玉兰苑靠荟萃路的立面，不认定实际店铺的楼层和门宽。
 - [学校后勤服务指南](https://hqc.upc.edu.cn/2026/0904/c22148a499027/page.htm)列出的生活区超市位于 11、15、17 号和研 2 公寓。只展示超市类别，未确认现运营商。© [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)提供的点位采用 ODbL 许可，节点编号见 `campus-view.js` 中的 `outlets`。导航落点向路边偏移 2.65 米，便于游戏中通行。
+- [校方服务指南](https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm)标注了 [13 号公寓](https://www.openstreetmap.org/way/924350817)东侧的中国邮政营业厅和 [18 号公寓](https://www.openstreetmap.org/way/932310170)北侧的后勤服务大厅。标记取相应外墙中段，停步位置与墙相距 4.65 米，门面为示意，不代表营业状态。
 - 不采用单一旧地图记录推断饮品店和便利店的营业状态。[快递网点招租公告](https://gzc.upc.edu.cn/2026/0204/c22664a483601/page.htm)提到新旧址过渡，[离校服务指南](https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm)列的是毕业季服务地点，尚不足以确认常设门店的精确入口，因此不在游戏中标记。
 
 ## 逸夫楼与南门中轴
@@ -128,3 +129,10 @@ window.PixelEngine = { THREE, GLTFLoader };
 ## 树木、草坪与季节
 
 校方于 2023 年发布的[唐岛湾校区工程建设进展](https://jjc.upc.edu.cn/2023/0423/c7314a401694/page.htm)记录了中心绿地的银杏、五角枫、常绿乔木和樱花路复建工作。春季花簇、秋季叶色、飘落的花瓣和树叶据此作季节模拟。楼旁草叶沿地图绿地分布，避开道路和墙体。树种、单棵树的位置、树池和柱脚细节为近似表现，未逐株或逐柱实测。
+
+
+## 荟萃路与华东路交叉口
+
+[荟萃苑](https://www.openstreetmap.org/way/924350765)、[9 号公寓](https://www.openstreetmap.org/way/924350831)和 [18 号公寓](https://www.openstreetmap.org/way/932310170)以模型和地图轮廓为准。南阶、白色廊架、路牌、斑马线、树池、冬季树干涂白、盲道、阳台外挑和晾衣参考项目提供的街景照片。台阶数量、栏杆高度和细部位置为估计。中国银行的指示牌根据照片和[校方网点资料](https://gzc.upc.edu.cn/2025/1210/c22664a479551/page.htm)还原，不标记实际入口。没有使用街景原图或照片中的车牌。按 Shift + G 反向浏览，第 33 至 36 个机位为街景。
+
+[逸夫楼前东侧](https://www.openstreetmap.org/way/935425213)与[西侧](https://www.openstreetmap.org/way/935425214)、[工科楼与西区球场之间](https://www.openstreetmap.org/way/982163075)、[西区公寓旁](https://www.openstreetmap.org/way/930702747)、[唐岛湾餐厅南侧](https://www.openstreetmap.org/way/924350924)使用地图停车区域边界。工科楼旁按记录的 20 个车位绘制，其他标线、停放车辆、车流和人流为模拟。[西区运动场](https://www.openstreetmap.org/way/924350848)内沿用模型原有球场排布，篮架尺寸和位置未实测。

@@ -98,7 +98,7 @@
       vy+=dy*blend;
       return [vx,vy];
     }
-    function reset() {
+    function reset(surface) {
       brake();
       cancelJump();
       Object.assign(state,{phase:0,speed:0,weight:0,sprint:0,stride:1.4,airborne:false,
@@ -108,7 +108,7 @@
       state.turn=0;
       velocity=age=0;
       landingTime=1;
-      ground=undefined;
+      ground=surface;
     }
     reset();
     function jump() {
@@ -135,7 +135,11 @@
     function clearsRise(y) {
       // A stair is walkable. For a higher ledge, the front of the
       // character cannot move onto its top until both feet have risen.
-      return !state.airborne || y<=ground+.18 || y<=flightY+.008;
+      // Crossing the takeoff lip is allowed, but the second tread of a
+      // steep flight must wait for the feet. Otherwise two consecutive
+      // small rises can cancel the jump within its first two frames.
+      const step=y<=ground+.18 && (velocity<=0 || y<=takeoff+.18);
+      return !state.airborne || step || y<=flightY+.008;
     }
     function advance(dt,speed,cycling,y,blockedAbove) {
       state.landed=false;
