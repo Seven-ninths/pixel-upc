@@ -37,8 +37,26 @@ window.PixelElevations.academic(T,root,world);
 window.PixelFrontages.refit(T,root,world);
 const overlap=window.PixelGrounds.prepareStone(T,root);
 const geo=window.PixelWorld3D.create(T,root,world);
-const courts=window.PixelAvenue.precincts(T,world,geo,[]);
+// Reuse the model centres to exercise the same supplementary planting
+// and exclusion distances that the browser applies on scene creation.
+const trunksInModel=[];
+root.traverse(node=>{
+  if(!node.material?.name.includes('树干')) return;
+  const p=node.geometry.attributes.position;
+  for(let i=0;i+19<p.count;i+=20) {
+    let x=0,z=0;
+    for(let k=i;k<i+20;k+=4) {x+=p.getX(k)*.2;z+=p.getZ(k)*.2;}
+    trunksInModel.push({x,z,length:p.getY(i+2)-p.getY(i)});
+  }
+});
+const extras=window.PixelAvenue.planting(T,world,trunksInModel).concat(window.PixelGrounds.planting(T,world));
+const courts=window.PixelAvenue.precincts(T,world,geo,trunksInModel,extras);
 geo.indexCourts(courts);
+const piers=[];
+const arcade=window.PixelArchitecture.prepare(T,new T.Scene(),root,{
+  height:geo.height,
+  indexPier(...post) {piers.push(post);geo.indexPier(...post);}
+});
 const {collisionAt}=window.PixelCollision.create(world,1.1*world.geo.unitsPerMeter);
 const nav=window.PixelNavigation.build(world,(x,y)=>!!collisionAt(x,y));
 
@@ -406,7 +424,10 @@ test('两片教学区和公寓区按原地图绿地布置，停车点和新增�
   const corner=courts.pitch.ring[0];
   assert.ok(p.distanceTo(window.PixelAvenue.point(T,world,corner[0],0,corner[1]))<1);
   assert.deepEqual([...new Set(courts.cycles.map(b=>b.id))],[9122015335,9122015336,9122015337,9122015338]);
-  const trunks=courts.plants.filter(t=>t.kind==='alley');
+  const trunks=courts.plants.filter(t=>{
+    const p=geo.toMap(t.x,t.z);
+    return (t.kind==='alley'||t.kind==='blossom') && p.x>=0 && p.y>=0 && p.x<=world.width && p.y<=world.height;
+  });
   assert.ok(trunks.length>0);
   for(const t of trunks) assert.ok(geo.blocked(t.x,t.z,0));
   for(const b of courts.cycles) {
@@ -526,4 +547,103 @@ test('四个停车点互相通行，最后一段和反向离开时避开车列�
       }
     }
   }
+});
+
+test('东馆弧形桥下和桥东坡道按模型实际高度起跳，头顶不穿桥、落地不陷入路面',()=>{
+  for(const [x,n,ceiling] of [[345.41,501.66,true],[383,554,false]]){
+    const m=window.PixelMotion.create();
+    const p=window.PixelAvenue.point(T,world,x,0,n);
+    let y=geo.height(p.x,p.z,0);
+    const roof=h=>geo.blocked(p.x,p.z,y+h);
+    assert.ok(!roof(0));
+    m.advance(.01,0,false,y,roof);
+    assert.ok(m.requestJump());
+    let maxHeight=0,touch=0;
+    for(let i=0;i<110;i++) {
+      if(!ceiling) p.copy(window.PixelAvenue.point(T,world,x,0,n+.025*i));
+      y=geo.height(p.x,p.z,y);
+      const s=m.advance(.01,2.5,false,y,roof);
+      assert.ok(!roof(s.offset) && s.offset>=0);
+      if(s.landed) touch++;
+      maxHeight=Math.max(maxHeight,s.offset);
+    }
+    assert.equal(touch,1);
+    assert.ok(ceiling ? maxHeight>.15 && maxHeight<.25 : maxHeight>.57 && maxHeight<.62);
+    assert.equal(m.state.offset,0);
+  }
+});
+
+test('公寓底层廊柱接地，去掉接缝重柱，步行、腾空、前轮和第三人称镜头都避开柱头',()=>{
+  assert.equal(piers.length,69);
+  let exposed=0;
+  for(const [x,z,nx,nz,y,top,w,d] of piers) {
+    const dir=new T.Vector3(nx,0,nz),base=new T.Vector3(x,y,z);
+    assert.ok(Math.abs(y)<.01 && top>3);
+    const face=base.clone().addScaledVector(dir,d/2+.18);
+    const free=base.clone().addScaledVector(dir,d/2+.45);
+    const eye=base.clone().addScaledVector(dir,2.2);
+    const map=geo.toMap(eye.x,eye.z);
+    if(collisionAt(map.x,map.y)) continue;
+    for(const lift of [0,.57]) assert.ok(geo.blocked(face.x,face.z,y+lift));
+    assert.ok(!geo.blocked(free.x,free.z,y));
+    assert.equal(geo.wheelClear(map,free),false);
+    const retreat=base.clone().addScaledVector(dir,d/2+.38);
+    assert.equal(geo.wheelClear(geo.toMap(retreat.x,retreat.z),free),true);
+    eye.y=1.61;
+    const reach=arcade.shotLimit(eye,dir.clone().negate(),5);
+    assert.ok(reach>1 && reach<2.2-d/2);
+    exposed++;
+  }
+  assert.ok(exposed>=55);
+});
+
+test('公寓石基与首层墙面按相同端点拼接，未匹配的三级石阶保留原高',()=>{
+  let matched=0;
+  const steps=[];
+  for(const g of root.children) {
+    const wall=g.children.find(m=>['学生公寓实景 · base','实景立面 · grad'].includes(m.material.name));
+    const skirt=g.children.find(m=>m.material.name==='stone');
+    if(!wall || !skirt) continue;
+    const p=skirt.geometry.attributes.position,q=wall.geometry.attributes.position;
+    for(let i=0;i<p.count;i+=4) {
+      let joint;
+      for(let j=0;j<q.count;j+=4) if([0,1].every(k=>p.getX(i+k)===q.getX(j+k) && p.getZ(i+k)===q.getZ(j+k))) {
+        joint=q.getY(j);break;
+      }
+      if(joint!==undefined) {
+        assert.equal(p.getY(i+2),joint);
+        assert.equal(p.getY(i+3),joint);
+        matched++;
+      } else steps.push(Math.round(p.getY(i+2)*100));
+    }
+  }
+  assert.equal(matched,139);
+  assert.deepEqual(steps,[15,30,45].flatMap(y=>Array(5).fill(y)));
+});
+
+test('中心绿地、主轴花树和运动场旁的步道共用可通行边界，草叶避开斜穿绿地的小路',()=>{
+  const east=window.PixelAvenue.point(T,world,5.65,0,202);
+  assert.ok(geo.blocked(east.x,east.z,0));
+  assert.ok(geo.blocked(east.x,east.z,.57));
+  const between=window.PixelAvenue.point(T,world,1.1,0,202);
+  assert.ok(!geo.blocked(between.x,between.z,0));
+  for(let n=746;n<761;n+=.1) {
+    const p=window.PixelAvenue.point(T,world,-169.4,0,n);
+    assert.ok(!geo.blocked(p.x,p.z,0));
+  }
+  const zone=courts.zones.find(z=>z.id===924354537);
+  const paths=courts.roads.filter(r=>r.x0<zone.x1+3 && r.x1>zone.x0-3 && r.n0<zone.n1+3 && r.n1>zone.n0-3);
+  const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+  let grass=0;
+  for(const {xz} of courts.grass.values()) for(let i=0;i<xz.length;i+=2) {
+    const x=(xz[i]-235.5)*c-(xz[i+1]-435)*s,n=-(xz[i]-235.5)*s-(xz[i+1]-435)*c;
+    if(x<zone.x0+6 || x>zone.x1-6 || n<zone.n0+6 || n>zone.n1-6) continue;
+    grass++;
+    for(const r of paths) for(let k=1;k<r.ring.length;k++){
+      const [a,b]=r.ring[k-1],[u,v]=r.ring[k],dx=u-a,dy=v-b;
+      const t=Math.min(1,Math.max(0,((x-a)*dx+(n-b)*dy)/(dx*dx+dy*dy||1)));
+      assert.ok((x-a-t*dx)**2+(n-b-t*dy)**2>(r.radius+.41)**2);
+    }
+  }
+  assert.ok(grass>2000);
 });

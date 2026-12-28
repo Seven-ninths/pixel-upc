@@ -37,10 +37,10 @@
             x += v.x * 0.2;
             z += v.z * 0.2;
           }
-          const base = v.y;
+          const base = v.y, radius = Math.hypot(v.x-x, v.z-z);
           v.fromBufferAttribute(pos, start + 2).applyMatrix4(mesh.matrixWorld);
           const length = v.y - base;
-          if (length > 0) trees.push({ x, z, base, length });
+          if (length > 0) trees.push({ x, z, base, length, radius });
         }
       } else if (material === 'white' && /双臂路灯/.test(mesh.parent.name + mesh.name)) {
         // Each luminaire is a separate octagonal tube within the same mesh.
@@ -73,8 +73,8 @@
       if (z>1040+(x+185)*(-.405) || Math.abs(x+191)<6) continue;
       trees.push({x,z,base:0,length:2.9+1.23*Math.sin(i*5.11)});
     }
-    trees.push(...window.PixelAvenue.planting(T,world,trees),...window.PixelGrounds.planting(T,world));
-    const courts=window.PixelAvenue.precincts(T,world,geo,trees);
+    const extra=window.PixelAvenue.planting(T,world,trees).concat(window.PixelGrounds.planting(T,world));
+    const courts=window.PixelAvenue.precincts(T,world,geo,trees,extra);
     trees.push(...courts.plants);
     const illuminate=window.PixelAvenue.paths(T,world,scene,lamps);
     const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
@@ -88,12 +88,20 @@
     }
     stems.material.name='树干';
     scene.add(stems);
+    const hash=(x,y)=>{
+      const k=Math.imul(x,374761393)+Math.imul(y,668265263);
+      return (Math.imul(k^(k>>>13),1274126177)>>>0)/4294967296;
+    };
+    const noise=(x,y)=>{
+      const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;
+      return ((1-u)*hash(i,j)+u*hash(i+1,j))*(1-v)+((1-u)*hash(i,j+1)+u*hash(i+1,j+1))*v;
+    };
     const canopy = mask(T, (x, y, r) => {
       const angle = Math.atan2(y, x);
       const edge = 0.86 + 0.055 * Math.sin(5 * angle) + 0.043 * Math.sin(9 * angle + 1);
-      const dapple = Math.sin(21*x+7*y)*Math.sin(16*y-11*x)+Math.cos(37*x-12*y)
-        +.8*Math.sin(73*x+62*y)*Math.cos(56*y-89*x);
-      return clamp((edge - r + 0.03 * dapple) / 0.32) * (0.79 + 0.22 * dapple);
+      const clump=.53*noise(8*x,8*y)+.32*noise(21*x,21*y)+.15*noise(47*x,47*y);
+      const broken=clamp((clump-.285)*3.8);
+      return clamp((edge-r+.24*(clump-.5))/.27)*(.15+.85*broken);
     });
     const pool = mask(T, (_x, _y, r) => clamp(1 - r * r) ** 3);
     const glow = mask(T, (_x, _y, r) => Math.exp(-7 * r) + Math.exp(-150 * r * r) + 0.75 * Math.exp(-900 * r * r));
@@ -109,13 +117,25 @@
       scene.add(mesh);
       return mesh;
     };
+    const nearby=window.PixelLandscape.treeTiles(trees);
     const soil=mask(T,(_x,_y,r)=>Math.max(0,1-r)**2);
-    const contacts=projected(0x10171a,soil,Math.max(1,trees.length),T.NormalBlending);
+    const contacts=projected(0x10171a,soil,nearby.capacity(76),T.NormalBlending);
     contacts.name='树下环境阴影';
     contacts.material.opacity=.76;
     contacts.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    const shadows = projected(0x101a29, canopy, trees.length * 2, T.NormalBlending);
+    const shadows = projected(0x101a29, canopy, nearby.capacity(145)+nearby.capacity(45), T.NormalBlending);
     shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const wind={value:0},sway={value:0};
+    shadows.material.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{wind,sway});
+      // The long, narrow stamps under the trunk stay still. Offset only
+      // canopy samples, keeping the centre of each projected crown fixed.
+      shader.vertexShader='uniform float wind,sway;\n'+shader.vertexShader.replace(
+        '#include <uv_vertex>',`#include <uv_vertex>
+        float width=length(instanceMatrix[0].xyz);
+        float phase=wind+dot(instanceMatrix[3].xz,vec2(.34,.21));
+        vMapUv+=sway*smoothstep(.3,.98,width)*vec2(sin(phase+uv.y*3.),.46*cos(phase+uv.x*4.));`);
+    };
     const pools = projected(0xffc676, pool, lamps.length, T.AdditiveBlending);
     const halos = new T.Points(new T.BufferGeometry().setFromPoints(lamps), new T.PointsMaterial({
       color: 0xffdc9a, map: glow, size: 5.4, transparent: true,
@@ -149,7 +169,9 @@
     const previous = new T.Vector3(Infinity, 0, Infinity);
     const contactCenter=previous.clone();
     let lastSun = -Infinity, lastQuality;
-    function update(anchor, minutes, weather, quality) {
+    function update(anchor, minutes, weather, quality,dt=0) {
+      wind.value+=dt*(weather==='wind'?3.1:1.5);
+      sway.value=weather==='wind'?.045:weather==='rain'?.021:.008;
       const angle = (minutes / 60 - 6) * Math.PI / 12;
       const altitude = Math.sin(angle);
       const cloud = weather === 'rain' || weather === 'snow' || weather === 'fog';
@@ -164,7 +186,7 @@
       if (anchor.distanceToSquared(contactCenter)>64) {
         contactCenter.copy(anchor);
         contacts.count=0;
-        for(const tree of trees){
+        for(const tree of nearby.near(anchor,76)){
           const d2=(tree.x-anchor.x)**2+(tree.z-anchor.z)**2;
           if(d2>=76*76) continue;
           const shrub=tree.kind==='hedge'||tree.kind==='flowers';
@@ -186,7 +208,7 @@
       const ux = -sunX / horizontal, uz = -0.47 / horizontal;
       const slope = Math.min(2.25, horizontal / Math.max(0.075, altitude));
       shadows.count = 0;
-      for (const tree of trees) {
+      for (const tree of nearby.near(anchor,reach)) {
         const distanceSq = (tree.x - anchor.x) ** 2 + (tree.z - anchor.z) ** 2;
         if (distanceSq > reach * reach) continue;
         const width = Math.min(4.6, tree.length * 0.72) * clamp((1 - distanceSq / (reach * reach)) * 2);
@@ -196,6 +218,8 @@
           stamp(tree.x + ux * offset / 2, tree.z + uz * offset / 2, tree.base, ux, uz, 0.23, offset * 0.73);
         }
       }
+      shadows.instanceMatrix.clearUpdateRanges();
+      if(shadows.count) shadows.instanceMatrix.addUpdateRange(0,shadows.count*16);
       shadows.instanceMatrix.needsUpdate = true;
     }
 

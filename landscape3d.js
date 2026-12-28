@@ -124,20 +124,72 @@
     return map;
   }
 
+  // The campus and the coast contain thousands of stems. Query only
+  // intersecting tiles when the camera advances, then apply the exact
+  // distance check in each pass. The output list is reused per index.
+  function treeTiles(items=[]) {
+    const cells=new Map(),out=[];
+    const bin=u=>Math.floor(u/64);
+    const key=(x,z)=>x*65536+z;
+    function push(t) {
+      const k=key(bin(t.x),bin(t.z));
+      if(!cells.has(k)) cells.set(k,[]);
+      cells.get(k).push(t);
+    }
+    for(const t of items) push(t);
+    function near(p,r) {
+      const x1=bin(p.x+r),z1=bin(p.z+r);
+      out.length=0;
+      for(let x=bin(p.x-r);x<=x1;x++) for(let z=bin(p.z-r);z<=z1;z++) {
+        const tile=cells.get(key(x,z));
+        if(tile) for(const item of tile) out.push(item);
+      }
+      return out;
+    }
+    // A diameter spans at most ceil(d / 64) + 1 cells on either axis,
+    // including a camera on the seam. Sum the densest possible tiles.
+    function capacity(r) {
+      const n=(Math.ceil(2*r/64)+1)**2;
+      return Array.from(cells.values(),a=>a.length).sort((a,b)=>b-a)
+        .slice(0,n).reduce((total,count)=>total+count,0);
+    }
+    return {near,capacity,push};
+  }
+
   // A single batch of small, irregular sprays follows the existing tree
   // locations. The dense inner crown and shadow silhouette remain in the atlas.
-  function leafSprays(T,scene,sky,wind,strength,hue,petals) {
+  // One value per tree, shared by the atlas and its individual leaf sprays.
+  // Clusters turn at slightly different times, with some green left in autumn.
+  function crownPhase(x,z) {
+    const patch=.5+.25*Math.sin(x*.149+z*.036)+.25*Math.cos(z*.121-x*.071);
+    const hash=Math.sin(x*16.684+z*27.783)*8173.12;
+    return .48*patch+.52*(hash-Math.floor(hash));
+  }
+  const foliageTone=`
+    attribute float phaseColor;
+    uniform float autumn;
+    vec3 canopyTone(bool shrub) {
+      float p=phaseColor;
+      vec3 gold=mix(vec3(5.45,1.87,.24),vec3(3.78,1.57,.32),smoothstep(.38,.63,p));
+      vec3 copper=mix(vec3(4.32,.83,.22),vec3(4.88,.24,.16),smoothstep(.62,.84,p));
+      vec3 dye=mix(gold,copper,smoothstep(.47,.67,p));
+      float strength=autumn*smoothstep(.20,.33,p)*(shrub?.23:1.);
+      return mix(vec3(1.),dye,strength);
+    }
+  `;
+  function leafSprays(T,scene,sky,wind,strength,hue,petals,autumn) {
     let seed=85021;
     const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=256;
+    canvas.width=canvas.height=512;
     const ctx=canvas.getContext('2d');
+    ctx.scale(2,2);
     // Distribute pointed leaflets on twigs. Red holds light, green holds
     // petal membership, blue is the vein highlight, alpha is coverage.
     for(let k=0;k<62;k++){
       const a=k*2.39996,r=103*Math.sqrt((k+.4)/62);
       const x=128+r*Math.cos(a),y=128+r*.86*Math.sin(a);
-      const twig=rand()>.65?255:0;
+      const bloom=rand()>.46;
       for(let j=0;j<14;j++) {
         const t=rand()*6.283,rad=26*Math.sqrt(rand());
         const light=Math.floor(78+rand()*119+.39*r);
@@ -149,11 +201,37 @@
         ctx.moveTo(-11,0);
         ctx.quadraticCurveTo(1,-10,12,-1);
         ctx.quadraticCurveTo(2,10,-11,0);
-        ctx.fillStyle='rgb('+light+','+twig+',18)';
+        ctx.fillStyle='rgb('+light+',0,18)';
         ctx.fill();
         ctx.beginPath();
         ctx.moveTo(-11,0);ctx.lineTo(10,-1);
-        ctx.strokeStyle='rgb('+light+','+twig+',212)';ctx.lineWidth=1.32;ctx.stroke();
+        ctx.strokeStyle='rgb('+light+',0,92)';ctx.lineWidth=1.32;ctx.stroke();
+        ctx.restore();
+      }
+      // Store five notched petals in the green channel of the same atlas.
+      // Only flowering species read this mask. No extra transparent planes.
+      if(bloom) for(let j=0;j<8;j++) {
+        const spin=j*2.4+a,reach=6.3*Math.sqrt(j);
+        const size=.76+.26*Math.cos(k*14.1+j*3.8);
+        ctx.save();
+        ctx.translate(x+Math.cos(spin)*reach,y+Math.sin(spin)*reach);
+        ctx.rotate(spin);
+        ctx.scale(size,size);
+        const shade=Math.round(158+33*Math.sin(j*2.1+k));
+        ctx.fillStyle='rgb('+shade+',255,20)';
+        for(let i=0;i<5;i++) {
+          ctx.beginPath();
+          ctx.moveTo(0,0);
+          ctx.quadraticCurveTo(4,-4.6,6.2,-1.9);
+          ctx.quadraticCurveTo(6.9,-.9,5.7,0);
+          ctx.quadraticCurveTo(7.2,1.5,5.6,2.2);
+          ctx.quadraticCurveTo(3,3.2,0,0);
+          ctx.fill();
+          ctx.rotate(Math.PI*.4);
+        }
+        ctx.beginPath();
+        ctx.moveTo(-2,0);ctx.lineTo(2,0);
+        ctx.strokeStyle='rgb(154,255,255)';ctx.lineWidth=2.7;ctx.stroke();
         ctx.restore();
       }
     }
@@ -177,16 +255,18 @@
     const max=16384;
     const normals=new T.InstancedBufferAttribute(new Float32Array(max*4),4);
     g.setAttribute('bough',normals);
+    const phases=new T.InstancedBufferAttribute(new Float32Array(max),1);
+    g.setAttribute('phaseColor',phases);
     const range={value:1};
     const material=new T.MeshBasicMaterial({side:T.DoubleSide,map,alphaTest:.41});
     material.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms, {limit:range,clock:wind,breeze:strength,hue,petals,
+      Object.assign(shader.uniforms, {limit:range,clock:wind,breeze:strength,hue,petals,autumn,
         day:sky.day,dusk:sky.dusk,sunDir:sky.sunDir,cover:sky.cloudCover});
-      shader.vertexShader='attribute vec4 bough; varying vec3 tint; varying float flowers; uniform vec3 sunDir; uniform float clock,breeze,limit,cover;\n'+shader.vertexShader.replace(
+      shader.vertexShader=foliageTone+'attribute vec4 bough; varying vec3 tint; varying float flowers,petalLight; uniform vec3 sunDir; uniform float clock,breeze,limit,cover;\n'+shader.vertexShader.replace(
         '#include <begin_vertex>',`
           #include <begin_vertex>
           vec3 center=instanceMatrix[3].xyz;
-          float reach=limit*(abs(bough.w)>.5?.57:1.);
+          float reach=limit*(bough.w>.5?.57:1.);
           float scale=1.-smoothstep(reach*.66,reach,distance(center,cameraPosition));
           transformed*=scale;
           float motion=sin(clock+center.x*.34+center.z*.21)+.43*sin(2.97*clock+center.x*1.64+center.y);
@@ -195,18 +275,21 @@
           float diffuse=dot(n,sunDir);
           float sun=(1.-cover*.77)*smoothstep(-.44,.96,diffuse);
           float transmission=pow(max(.0,dot(normalize(center-cameraPosition),sunDir)),3.);
-          tint=instanceColor*(.76+.29*uv.y)*(.38+.19*n.y+1.26*sun+.31*transmission);
+          tint=instanceColor*canopyTone(bough.w>.5)*(.76+.29*uv.y)*(.38+.19*n.y+1.26*sun+.31*transmission);
+          petalLight=.32+.17*n.y+.73*sun+.19*transmission;
           flowers=bough.w;`);
-      shader.fragmentShader='varying vec3 tint; varying float flowers; uniform vec3 hue; uniform float day,dusk,petals;\n'+shader.fragmentShader.replace(
+      shader.fragmentShader='varying vec3 tint; varying float flowers,petalLight; uniform vec3 hue; uniform float day,dusk,petals;\n'+shader.fragmentShader.replace(
         '#include <map_fragment>',`
           vec4 blade=texture2D(map,vMapUv);
           vec3 skyTint=mix(vec3(.13,.17,.28),mix(vec3(.97,1.,.89),vec3(1.05,.56,.32),dusk),day);
           vec3 albedo=tint*hue*vec3(.86,.86,.99);
           albedo=mix(albedo,vec3(dot(albedo,vec3(.29,.6,.11))),.18);
           float bloom=flowers>1.5?.84:flowers<-.5?petals:0.;
-          vec3 petal=flowers>1.5?vec3(.74,.062,.031):vec3(.98,.48,.43);
-          albedo=mix(albedo,petal,bloom*smoothstep(.35,.74,blade.g));
-          diffuseColor.rgb=albedo*skyTint*(.28+1.29*blade.r*blade.r+.26*blade.b);
+          vec3 petal=flowers>1.5?vec3(.74,.062,.031):vec3(1.,.62,.68);
+          float centre=smoothstep(.48,.8,blade.b);
+          petal=mix(petal,vec3(.91,.27,.11),centre);
+          albedo=mix(albedo,petal*petalLight,bloom*smoothstep(.18,.65,blade.g));
+          diffuseColor.rgb=albedo*skyTint*(.28+1.29*blade.r*blade.r+.21*min(blade.b,.46));
           diffuseColor.a=blade.a;
         `).replace('#include <color_fragment>','');
     };
@@ -217,9 +300,9 @@
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(mesh);
     const prev=new T.Vector3(Infinity,0,Infinity),matrix=new T.Matrix4(),size=new T.Vector3();
-    const col=new T.Color(),trunks=[];
+    const col=new T.Color(),trunks=treeTiles();
     function push(x,z,base,height,width,color,angle,kind,shrub) {
-      trunks.push({x,z,base,height,width,r:color.r,g:color.g,b:color.b,angle,kind,shrub});
+      trunks.push({x,z,base,height,width,phase:crownPhase(x,z),r:color.r,g:color.g,b:color.b,angle,kind,shrub});
     }
     function update(anchor,quality,aerial) {
       const next=quality==='low'?0:quality==='high'?69:48;
@@ -229,7 +312,7 @@
       range.value=next;
       prev.copy(anchor);
       mesh.count=0;
-      for(const tree of trunks) {
+      for(const tree of trunks.near(anchor,next+13)) {
         const {x,z,base,height:h,width:w,angle,shrub,kind}=tree;
         const reach=next*(shrub?.57:1)+13;
         if((x-anchor.x)**2+(z-anchor.z)**2>reach*reach) continue;
@@ -247,14 +330,169 @@
           matrix.setPosition(x+dx*w*.295,y,z+dz*w*.295);
           mesh.setMatrixAt(i,matrix);
           mesh.setColorAt(i,col.setRGB(tree.r,tree.g,tree.b).multiplyScalar(.78+.40*rand()));
+          phases.setX(i,tree.phase);
           normals.setXYZW(i,dx,up,dz,kind==='flowers'?2:kind==='blossom'?-1:shrub?1:0);
         }
       }
-      for(const a of [mesh.instanceMatrix,mesh.instanceColor,normals]) if(a && mesh.count) {
+      for(const a of [mesh.instanceMatrix,mesh.instanceColor,normals,phases]) if(a && mesh.count) {
         a.clearUpdateRanges();a.addUpdateRange(0,mesh.count*a.itemSize);a.needsUpdate=true;
       }
     }
     return {push,update,range};
+  }
+
+  // A folded blade, a fan-shaped blade and a notched petal. Geometry is
+  // shared by the airborne and resting instances, including the midrib.
+  function bladeGeometry(T,kind) {
+    const rim=kind==='fan' ? [[0,-.53],[.11,-.18],[.39,.02],[.52,.24],[.31,.44],
+      [.086,.46],[0,.28],[-.11,.46],[-.34,.41],[-.51,.21],[-.36,.012],[-.1,-.18]] :
+      kind==='petal' ? [[0,-.46],[.25,-.19],[.35,.15],[.24,.46],[0,.34],[-.22,.48],[-.36,.2],[-.28,-.18]] :
+      [[0,-.55],[.032,-.36],[.23,-.19],[.27,.051],[.19,.25],[0,.55],[-.17,.29],[-.27,.08],[-.21,-.19],[-.028,-.36]];
+    const pos=[0,.024,0],rgb=[1.12,1.04,.85],indices=[];
+    for(let i=0;i<rim.length;i++) {
+      const [x,z]=rim[i];
+      pos.push(x,.025+.13*Math.abs(x)+.21*z*z+.019*Math.sin(i*2),z);
+      const v=(x>0?.86:.64)+.1*Math.sin(i*2);
+      rgb.push(v,v*.95,v*.87);
+      indices.push(0,1+(i+1)%rim.length,i+1);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Sample only trees close to the camera. Positions stay anchored in the
+  // world; changing view or walking away and back never reshuffles the ground.
+  function litter(T,scene,trees,geo,sky) {
+    const clock={value:0},gust={value:0},limit={value:0};
+    const mat=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{leafClock:clock,gust,leafRange:limit,wet:sky.wet});
+      shader.vertexShader='attribute vec2 flight;uniform float leafClock,gust,leafRange;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>',`
+        #include <begin_vertex>
+        vec3 center=instanceMatrix[3].xyz;
+        float d=length(center-cameraPosition);
+        transformed*=1.-smoothstep(leafRange*.66,leafRange,d);
+        if(flight.x>0.){
+          float phase=flight.y;
+          float t=fract(phase+leafClock*(.115+.069*fract(phase*67.)));
+          float spin=phase*31.+leafClock*(3.+phase)+sin(leafClock*2.+phase)*gust;
+          float tilt=1.12*sin(spin);
+          float c=cos(tilt),s=sin(tilt);
+          transformed.xy=mat2(c,s,-s,c)*transformed.xy;
+          transformed*=smoothstep(0.,.07,t)*(1.-smoothstep(.94,1.,t));
+          vec3 drift=vec3((.47+gust*1.7)*t+.39*sin(spin*.67),
+            (1.-t)*flight.x+.064*sin(spin*1.35),.29*cos(spin*.72)+.45*t);
+          // Instance scaling only affects the blade, never the flight path.
+          transformed+=drift*mat3(instanceMatrix)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
+        }`);
+      shader.fragmentShader='uniform float wet;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=1.-.35*wet;');
+    };
+    const groups=new Map(),origin=new T.Vector3(Infinity,0,Infinity);
+    const color=new T.Color(),matrix=new T.Matrix4(),size=new T.Vector3();
+    const stems=treeTiles(trees.filter(t=>t.length>1.25 && t.kind!=='hedge' && t.kind!=='flowers'));
+    const make=kind=>{
+      const g=bladeGeometry(T,kind);
+      const n=kind==='petal'?1280:2048;
+      const flight=new T.InstancedBufferAttribute(new Float32Array(n*2),2);
+      flight.setUsage(T.DynamicDrawUsage);
+      g.setAttribute('flight',flight);
+      const layer=new T.InstancedMesh(g,mat,n);
+      layer.name='季节落叶与花瓣 · '+kind;
+      layer.count=0;layer.receiveShadow=true;layer.frustumCulled=false;
+      layer.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      layer.setColorAt(0,color);layer.instanceColor.setUsage(T.DynamicDrawUsage);
+      scene.add(layer);
+      groups.set(kind,layer);
+      return layer;
+    };
+    let mode;
+    return (camera,quality,aerial,dt,weather,season)=>{
+      const reach=quality==='high'?21:15;
+      const key=quality==='low'||aerial||season==='winter'||weather==='snow'?'off':season+reach;
+      clock.value+=dt*(weather==='wind'?1.29:1);
+      gust.value+=(Number(weather==='wind')-gust.value)*(1-Math.exp(-dt*1.8));
+      if(key===mode && (mode==='off'||origin.distanceToSquared(camera.position)<9)) return;
+      mode=key;origin.copy(camera.position);
+      limit.value=reach;
+      for(const layer of groups.values()) {layer.visible=false;layer.count=0;}
+      if(key==='off') return;
+      for(const tree of stems.near(origin,reach+7)) {
+        const {x,z,length:h,base}=tree;
+        if((x-origin.x)**2+(z-origin.z)**2>(reach+7)**2) continue;
+        const phase=crownPhase(x,z);
+        const bloom=tree.kind==='blossom' && season==='spring';
+        const fall=season==='autumn' && phase>.225;
+        const kind=bloom?'petal':fall && phase<.5?'fan':'leaf';
+        const layer=groups.get(kind)||make(kind);
+        const flight=layer.geometry.attributes.flight;
+        let seed=(Math.imul(Math.round(x*100),49639)^Math.imul(Math.round(z*100),195319))>>>0;
+        const rnd=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+        const heading=rnd()*6.283;
+        const moving=bloom?9:fall?3:0;
+        const n=bloom?91:fall?59:5;
+        const pigment=bloom?0xffc8c6:fall?(phase<.49?0xfabe31:phase<.69?0xd78324:0xb6491c):0x99773b;
+        for(let i=0;i<n;i++) {
+          const a=heading+(i%4===0?rnd()*6.283:Math.floor(rnd()*3)*2.09+rnd()*.82);
+          const r=.55+Math.min(4.5,h*1.16)*rnd()**1.44;
+          const u=x+Math.cos(a)*r,v=z+Math.sin(a)*r;
+          const scale=(bloom?.048:.119)*(.72+.72*rnd());
+          const yaw=rnd()*6.283,brightness=.65+.67*rnd(),phase0=rnd();
+          if((origin.x-u)**2+(origin.z-v)**2>(reach+3)**2) continue;
+          const y=geo.height(u,v,base);
+          if(Math.abs(y-base)>.34 || layer.count>=layer.instanceMatrix.count) continue;
+          const j=layer.count++;
+          layer.setMatrixAt(j,matrix.makeRotationY(yaw).scale(size.setScalar(scale)).setPosition(u,y+.017,v));
+          layer.setColorAt(j,color.set(pigment).multiplyScalar(brightness));
+          flight.setXY(j,i<moving?Math.min(h*1.26,5):0,phase0);
+        }
+      }
+      for(const layer of groups.values()) if(layer.count) {
+        layer.visible=true;
+        for(const a of [layer.instanceMatrix,layer.instanceColor,layer.geometry.attributes.flight]) {
+          a.clearUpdateRanges();a.addUpdateRange(0,layer.count*a.itemSize);a.needsUpdate=true;
+        }
+      }
+    };
+  }
+
+  // Widen the stem gradually at ground level. Buttress ridges taper back
+  // into the existing trunk, so the collision grid and canopy stay aligned.
+  function rootFlare(T) {
+    const points=[],indices=[],sides=20;
+    for(const [y,r,relief] of [[-.03,1.62,.78],[.048,1.31,.75],[.12,1.15,.45],[.27,1.07,.20],[.48,1.01,.08],[.68,.68,.04]]) {
+      const offset=points.length/3;
+      for(let j=0;j<sides;j++) {
+        const a=j*Math.PI*2/sides;
+        const ridge=Math.pow(.5+.5*Math.cos(5*a+y*2+.7*Math.sin(3*a)),2);
+        const radius=r+relief*(ridge*.88+.13*Math.sin(3*a+.5));
+        points.push(Math.cos(a)*radius,y,Math.sin(a)*radius);
+        if(!offset) continue;
+        const i=offset+j,k=offset+(j+1)%sides;
+        indices.push(i-sides,i,k,k,k-sides,i-sides);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setIndex(indices);g.computeVertexNormals();
+    return g;
+  }
+
+  function fork(T) {
+    const g=new T.CylinderGeometry(.18,1,1,7,4,true);
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      const a=p.getY(i)+.5;
+      p.setX(i,p.getX(i)+Math.sin(a*5.9)*.51);
+      p.setZ(i,p.getZ(i)+Math.sin(a*3.6)*.91);
+    }
+    g.computeVertexNormals();
+    return g;
   }
 
   // Crossed, slightly inclined branch layers share a real 3D trunk. Their
@@ -263,14 +501,16 @@
     const cells = new Map();
     const hue = { value: new T.Color() };
     const petals = {value:1};
-    const sprays=leafSprays(T,scene,sky,wind,strength,hue,petals);
+    const autumn={value:0};
+    const sprays=leafSprays(T,scene,sky,wind,strength,hue,petals,autumn);
     const mat = new T.MeshBasicMaterial({
       map:textures.crowns, vertexColors:true, side:T.DoubleSide, alphaTest:.39,
     });
     mat.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { breeze:strength, clock:wind, hue, petals, day:sky.day, dusk:sky.dusk,limit:sprays.range,sunDir:sky.sunDir,cover:sky.cloudCover });
-      shader.vertexShader = 'attribute vec4 crown; varying float sunFace; uniform float clock,breeze,limit,cover; uniform vec3 sunDir;\n' + shader.vertexShader.replace(
+      Object.assign(shader.uniforms, { breeze:strength, clock:wind, hue, petals, autumn, day:sky.day, dusk:sky.dusk,limit:sprays.range,sunDir:sky.sunDir,cover:sky.cloudCover });
+      shader.vertexShader = foliageTone+'attribute vec4 crown; varying vec3 tone; varying float sunFace; uniform float clock,breeze,limit,cover; uniform vec3 sunDir;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>', `#include <begin_vertex>
+          tone=canopyTone(crown.w<.8);
           float tip=fract(uv.y*2.);
           float reach=max(1.,limit*crown.w);
           float detail=1.-smoothstep(.47*reach,.78*reach,distance(crown.xyz,cameraPosition));
@@ -280,7 +520,7 @@
           transformed-=detail*outward*vec3(.22,.16,.22);
           transformed.x+=tip*tip*breeze*sin(clock+position.x*.34+position.z*.21);
           transformed.z+=tip*breeze*.46*sin(clock*1.3+position.y*.52+position.x);`);
-      shader.fragmentShader = 'varying float sunFace; uniform float day,dusk,petals; uniform vec3 hue;\n' + shader.fragmentShader.replace(
+      shader.fragmentShader = 'varying vec3 tone; varying float sunFace; uniform float day,dusk,petals; uniform vec3 hue;\n' + shader.fragmentShader.replace(
         '#include <map_fragment>', `
           vec4 branch=texture2D(map,vMapUv);
           float leaf=smoothstep(.27,.84,branch.g);
@@ -289,23 +529,40 @@
           vec3 sun=mix(vec3(.12,.16,.28),mix(vec3(1.02,1.,.92),vec3(1.05,.58,.43),dusk),day);
           vec3 pigment=vColor.rgb;
           if(pigment.r>.72 && pigment.g>.24) pigment=mix(vec3(.18,.32,.065),pigment,petals);
-          diffuseColor.rgb=mix(vec3(.12,.067,.034),pigment*hue*vec3(.95,.93,1.04),leaf)*light*sun*sunFace;
+          diffuseColor.rgb=mix(vec3(.12,.067,.034),pigment*tone*hue*vec3(.95,.93,1.04),leaf)*light*sun*sunFace;
           diffuseColor.a=branch.a*leaf*smoothstep(.21,.31,y);
         `).replace('#include <color_fragment>', '');
+    };
+    // The standard depth pass also projects the obsolete painted trunks
+    // in the atlas, producing long stripes across the walks. Match the
+    // colour pass's foliage mask and bending for the sun shadow.
+    const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,
+      map:textures.crowns,alphaTest:.49,side:T.DoubleSide});
+    depth.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{clock:wind,breeze:strength});
+      shader.vertexShader='uniform float clock,breeze;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>',`#include <begin_vertex>
+          float tip=fract(uv.y*2.);
+          transformed.x+=tip*tip*breeze*sin(clock+position.x*.34+position.z*.21);
+          transformed.z+=tip*breeze*.46*sin(clock*1.3+position.y*.52+position.x);`);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        vec4 branch=texture2D(map,vMapUv);
+        diffuseColor.a*=branch.a*smoothstep(.27,.84,branch.g)*smoothstep(.21,.31,fract(vMapUv.y*2.));`);
     };
     let seed=2149;
     const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const colors=[0x506e36,0x647a3c,0x496641,0x627e43,0x365d40,0x728747];
     // Use tapered wood in the near field. The atlas contains painted trunks
     // which form dark wedge shapes when multiple crown layers intersect.
-    const limbs=[];
+    const limbs=treeTiles();
     const color=new T.Color();
     for (const tree of trees) {
       const {x,z,base,length} = tree;
       const id = Math.floor(x/84)*4096+Math.floor(z/84);
-      if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[],centers:[]});
-      const {p,uv,c,idx,centers} = cells.get(id);
+      if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[],centers:[],phases:[]});
+      const {p,uv,c,idx,centers,phases} = cells.get(id);
       const shrub=tree.kind==='hedge' || tree.kind==='flowers';
+      const phase=crownPhase(x,z);
       const height = Math.min(19, length*(2.22+random()*.31));
       const width = height*(shrub ? 1.74 : 1.04+random()*.34);
       color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
@@ -314,7 +571,7 @@
       if (tree.kind==='flowers') color.set(random()<.54 ? 0xa64934 : 0x86452c);
       const angle = random()*Math.PI;
       sprays.push(x,z,base,height,width,leafColor,angle,tree.kind,shrub);
-      if (!shrub) limbs.push({x,z,base,length,angle});
+      if (!shrub) limbs.push({x,z,base,length,angle,radius:tree.radius||.18});
       for (let k=0;k<(shrub ? 3 : 6);k++) {
         const twig=k>=3;
         const a = angle+(twig ? (k-3)*Math.PI*2/3+.51 : k*Math.PI/3);
@@ -332,44 +589,61 @@
           const atlasY=.004+.992*v;
           uv.push(((tile%2)+.004+.992*u)*.5,((tile>>1)+atlasY)*.5);
           c.push(color.r,color.g,color.b);
+          phases.push(phase);
           centers.push(x,base+height*(shrub?.28:.607),z,shrub?.57:1);
         }
         idx.push(start,start+1,start+2,start,start+2,start+3);
       }
     }
     const groups=[];
-    for (const {p,uv,c,idx,centers} of cells.values()) {
+    for (const {p,uv,c,idx,centers,phases} of cells.values()) {
       const g=new T.BufferGeometry();
-      for (const [name,values,size] of [['position',p,3],['uv',uv,2],['color',c,3],['crown',centers,4]])
+      for (const [name,values,size] of [['position',p,3],['uv',uv,2],['color',c,3],['crown',centers,4],['phaseColor',phases,1]])
         g.setAttribute(name,new T.Float32BufferAttribute(values,size));
       g.setIndex(idx);
       g.computeBoundingBox();
       const mesh=new T.Mesh(g,mat);
       mesh.castShadow=true;
+      mesh.customDepthMaterial=depth;
       scene.add(mesh);
       groups.push(mesh);
     }
-    const wood=new T.InstancedMesh(new T.CylinderGeometry(.23,1,1,6,1,true),
-      new T.MeshLambertMaterial({color:0x554337}),limbs.length*3);
+    const wood=new T.InstancedMesh(fork(T),
+      new T.MeshLambertMaterial({color:0x554337}),limbs.capacity(90)*3);
     bark(wood.material,textures);
     wood.name='树干分叉';
     wood.frustumCulled=false;
     wood.castShadow=wood.receiveShadow=true;
     wood.count=0;
-    scene.add(wood);
+    const roots=new T.InstancedMesh(rootFlare(T),wood.material,limbs.capacity(40));
+    roots.name='近景树根';
+    roots.frustumCulled=false;
+    roots.receiveShadow=true;
+    roots.count=0;
+    wood.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    roots.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    scene.add(wood,roots);
     const near=new T.Vector3(Infinity,0,Infinity);
     const up=new T.Vector3(0,1,0),axis=new T.Vector3(),mid=new T.Vector3();
     const size=new T.Vector3(),m=new T.Matrix4(),rotation=new T.Quaternion();
-    function updateLimbs(anchor) {
-      if (near.distanceToSquared(anchor)<100) return;
-      near.copy(anchor);
-      wood.count=0;
-      for (const {x,z,base,length,angle} of limbs) {
-        if ((x-anchor.x)**2+(z-anchor.z)**2>112**2) continue;
+    let detail;
+    function updateLimbs(anchor,quality,aerial) {
+      const reach=aerial ? 0 : quality==='low' ? 51 : 90;
+      if (detail===reach && near.distanceToSquared(anchor)<49) return;
+      detail=reach;near.copy(anchor);
+      wood.count=roots.count=0;
+      if(reach) for (const {x,z,base,length,angle,radius:foot} of limbs.near(anchor,reach)) {
+        const d2=(x-anchor.x)**2+(z-anchor.z)**2;
+        if (d2>reach*reach) continue;
+        if (d2<40**2 && roots.count<roots.instanceMatrix.count) {
+          const r=Math.min(.184,foot);
+          m.makeRotationY(angle).scale(size.set(r,1,r)).setPosition(x,base+.055,z);
+          roots.setMatrixAt(roots.count++,m);
+        }
         for(let k=0;k<3;k++) {
-          const a=angle+k*2.094;
+          const a=angle+k*2.094+.261*Math.sin(angle*3+k);
           const radius=Math.min(.088,length*.027);
-          const spread=length*(.44+.08*Math.cos(3*a+angle));
+          const spread=length*(.51+.105*Math.cos(2*a+angle));
           axis.set(spread*Math.cos(a),length*(.59-.062*k),spread*Math.sin(a));
           mid.set(x,base+length*(.52+.113*k),z).addScaledVector(axis,.5);
           size.set(radius,axis.length(),radius);
@@ -377,17 +651,20 @@
           wood.setMatrixAt(wood.count++,m.compose(mid,rotation,size));
         }
       }
-      wood.instanceMatrix.clearUpdateRanges();
-      if (wood.count) wood.instanceMatrix.addUpdateRange(0,wood.count*16);
-      wood.instanceMatrix.needsUpdate=true;
-      wood.visible=wood.count>0;
+      for(const layer of [wood,roots]) {
+        layer.visible=layer.count>0;
+        const matrices=layer.instanceMatrix;
+        matrices.clearUpdateRanges();
+        if(layer.visible) matrices.addUpdateRange(0,layer.count*16);
+        matrices.needsUpdate=true;
+      }
     }
     return (anchor,reach,season,quality,aerial) => {
-      updateLimbs(anchor);
+      updateLimbs(anchor,quality,aerial);
       sprays.update(anchor,quality,aerial);
-      petals.value=season==='spring' ? 1 : season==='summer' ? .69 : 0;
-      if (season==='autumn') hue.value.setRGB(2.95,.69,.29);
-      else if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
+      petals.value=season==='spring' ? 1 : 0;
+      autumn.value=season==='autumn' ? 1 : 0;
+      if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
       else if (season==='winter') hue.value.setRGB(1.98,1.48,2.7);
       else hue.value.setRGB(1,1,1);
       for (const mesh of groups) mesh.visible=mesh.geometry.boundingBox.distanceToPoint(anchor)<reach;
@@ -414,7 +691,8 @@
         vec2 st=vec2(dot(barkSite.xz,vec2(.79,.61))+bend,barkSite.y);
         float fleck=texture2D(woodGrain,st*vec2(1.76,.61)).r;
         float ridges=texture2D(woodGrain,st*vec2(5.3,.42)+fleck*.021).r;
-        float shade=.59+.72*ridges+.23*fleck;
+        float fissures=texture2D(woodGrain,st*vec2(12.3,.76)+.12*fleck).r;
+        float shade=.37+.97*ridges+.32*fleck-.18*(1.-smoothstep(.31,.51,fissures));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.098,.071,.047),.48)*shade;
         diffuseColor.rgb*=.57+.43*smoothstep(.005,.73,barkSite.y);
         `);
@@ -833,5 +1111,5 @@
     }
     return {water,update,focus:wheel.position};
   }
-  window.PixelLandscape={ load,skyShader,grove,facade,waterfront,bayLayout,canopyMap,bark };
+  window.PixelLandscape={ load,skyShader,treeTiles,grove,litter,facade,waterfront,bayLayout,canopyMap,bark };
 })();

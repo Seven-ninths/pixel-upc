@@ -236,6 +236,73 @@
     return tex;
   }
 
+  // A complete well per instance. The four bevelled sides and the soil
+  // share one mesh, with the same outer dimensions as the original insets.
+  function treeWells(T,wells,angle,textures,sky) {
+    const vertices=[],colors=[],indices=[],surface=[];
+    const profile=[[.885,.049,.39],[.885,.103,.71],[.897,.115,.99],
+      [1.023,.115,1],[1.035,.103,.89],[1.035,.012,.59],[1.035,-.006,.39]];
+    const stone=new T.Color(0xbab5a8),earth=new T.Color(0x726045);
+    function quad(corners,tint,soil) {
+      const i=vertices.length/3;
+      for(const [x,y,z,light] of corners) {
+        vertices.push(x,y,z);
+        colors.push(light*tint.r,light*tint.g,light*tint.b);
+        surface.push(soil);
+      }
+      indices.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    const r=.885;
+    quad([[-r,.066,-r,1],[-r,.066,r,1],[r,.066,r,1],[r,.066,-r,1]],earth,1);
+    for(const [c,s] of [[1,0],[0,1],[-1,0],[0,-1]]) {
+      function corner(index,side) {
+        const [radius,y,light]=profile[index];
+        return [(side*c+s)*radius,y,(c-side*s)*radius,light];
+      }
+      for(let j=0;j+1<profile.length;j++)
+        quad([corner(j,-1),corner(j+1,-1),corner(j+1,1),corner(j,1)],stone,0);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    g.setAttribute('earth',new T.Float32BufferAttribute(surface,1));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    const mat=new T.MeshLambertMaterial({vertexColors:true});
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{stoneMap:{value:textures.stone},soilMap:{value:textures.turf},wet:sky.wet});
+      shader.vertexShader='attribute float earth;varying vec3 bed;varying vec2 site;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>',`#include <begin_vertex>
+        bed=vec3(position.xz,earth);
+        site=(instanceMatrix*vec4(position,1.)).xz+position.y*.81;`);
+      shader.fragmentShader='varying vec3 bed;varying vec2 site;uniform sampler2D stoneMap,soilMap;uniform float wet;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 q=abs(bed.xy);
+        float edge=max(q.x,q.y),along=min(q.x,q.y);
+        float grain=texture2D(stoneMap,site*1.14).r;
+        float chips=texture2D(soilMap,site*.73).g;
+        float seam=min(edge-along,abs(along-.34));
+        float width=max(.001,fwidth(seam));
+        float joint=1.-smoothstep(.002,.006+width,seam);
+        float rim=(.72+.57*grain)*(1.-.53*joint*(1.-smoothstep(.01,.06,width)));
+        float contact=.53+.47*smoothstep(.19,.71,length(q));
+        float earthTone=(.35+.65*grain+.85*chips)*contact*(1.-.43*smoothstep(.71,.885,edge));
+        diffuseColor.rgb*=mix(rim,earthTone,bed.z)*(1.-wet*mix(.22,.42,bed.z));
+        `);
+    };
+    const mesh=new T.InstancedMesh(g,mat,wells.length);
+    mesh.name='广场和公寓步道树池';
+    const m=new T.Matrix4(),scale=new T.Vector3();
+    wells.forEach(({x,z,base,row},i)=>{
+      const side=row ? .64 : 1;
+      m.makeRotationY(angle).scale(scale.set(side,1,side)).setPosition(x,base,z);
+      mesh.setMatrixAt(i,m);
+    });
+    mesh.receiveShadow=true;
+    return mesh;
+  }
+
   function build(T, scene, root, geo, world, textures, trees=[],sky,courts) {
     const gardenMap=textures.gardens=gardenMask(T,courts);
     const scale = world.geo.unitsPerMeter;
@@ -474,11 +541,19 @@
       }
     }
     // Keep openings around existing trunks where the courtyard is paved.
-    // All inset borders and grates share a single draw call.
     const wells=[];
     for (const tree of trees) {
       if (tree.row) {
         wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
+        continue;
+      }
+      if (tree.kind==='blossom') {
+        // Only the paved gap between the two rounded medians. A tree in
+        // a grass island, lawn or kerb transition needs no stone surround.
+        const u=c*(tree.x-235.5)-s*(tree.z-435);
+        const n=-s*(tree.x-235.5)-c*(tree.z-435);
+        if(Math.abs(u)<9 && n>140 && n<235 && medians.every(m=>vergeAt(m,u,n)>1.65))
+          wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
         continue;
       }
       if (tree.kind) continue;
@@ -500,29 +575,7 @@
       const base=geo.height(tree.x,tree.z,tree.base);
       if (Math.abs(base)<.15) wells.push({x:tree.x,z:tree.z,base});
     }
-    if (wells.length) {
-      const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),wells.length*7);
-      mesh.name='广场和公寓步道树池';
-      const m=new T.Matrix4(),color=new T.Color();
-      let index=0;
-      for (const {x,z,base,row} of wells) {
-        const size=row ? .64 : 1;
-        function inset(dx,dz,w,d,h,tint) {
-          m.makeRotationY(world.northAngle).scale(new T.Vector3(size*w,h,size*d));
-          m.setPosition(x+size*(c*dx+s*dz),base+h/2,z+size*(-s*dx+c*dz));
-          mesh.setMatrixAt(index,m);
-          mesh.setColorAt(index++,color.set(tint));
-        }
-        inset(0,0,1.87,1.87,.065,0x534e3f);
-        for (const side of [-1,1]) {
-          inset(0,side*.96,2.07,.15,.115,0xaaa696);
-          inset(side*.96,0,.15,1.77,.115,0xaaa696);
-          inset(side*.46,0,.72,1.71,.079,0x555f43);
-        }
-      }
-      mesh.receiveShadow=true;
-      scene.add(mesh);
-    }
+    if (wells.length) scene.add(treeWells(T,wells,world.northAngle,textures,sky));
     // Paint crosswalks inside the two long avenue carriageways only.
     for (const road of world.roads) {
       if (road.name!=='光华大道' || road.width<4.8) continue;
@@ -642,5 +695,5 @@
     }
     return avenueDetail(T,scene,world,sky,textures,courts);
   }
-  window.PixelPaving3D = {build,avenueDetail,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,treeWells,medians,vergeAt};
 })();

@@ -277,3 +277,107 @@ test('光华大道两处草叶沿绿化带内缘裁切，航拍及流畅模式�
   camera.position.copy(window.PixelAvenue.point(T,world,0,1.62,190));
   assert.equal(visible('high'),0);
 });
+
+test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍收起近景树根',t=>{
+  // Only the instance transforms are under test here. Edge renders the atlas.
+  const noop=()=>{};
+  const ctx={save:noop,translate:noop,rotate:noop,scale:noop,beginPath:noop,moveTo:noop,
+    quadraticCurveTo:noop,fill:noop,lineTo:noop,stroke:noop,restore:noop};
+  global.document={createElement:()=>({getContext:()=>ctx})};
+  t.after(()=>{delete global.document;});
+  const scene=new T.Scene();
+  const update=window.PixelLandscape.grove(T,scene,[
+    {x:2,z:1,base:0,length:3,radius:.16},
+    {x:3,z:0,base:0,length:.6,kind:'hedge'},
+    {x:120,z:80,base:0,length:4}
+  ],{crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
+  const eye=new T.Vector3(1,1.6,2);
+  update(eye,110,'summer','high',false);
+  const roots=scene.getObjectByName('近景树根'),limbs=scene.getObjectByName('树干分叉');
+  assert.equal(roots.count,1);
+  assert.equal(limbs.count,3);
+  const m=new T.Matrix4();
+  roots.getMatrixAt(0,m);
+  assert.equal(m.elements[12],2);
+  assert.equal(m.elements[14],1);
+  const crowns=scene.children.filter(obj=>obj.geometry.attributes.crown);
+  assert.ok(crowns.length>0 && crowns.every(obj=>obj.customDepthMaterial?.isMeshDepthMaterial));
+  for(const {geometry:g} of crowns) {
+    assert.equal(g.attributes.phaseColor.count,g.attributes.position.count);
+    assert.ok(g.attributes.phaseColor.array.every(v=>v>=0 && v<=1));
+  }
+  update(eye,1000,'summer','high',true);
+  assert.ok(!roots.visible && !limbs.visible);
+  update(eye,110,'autumn','high',false);
+  assert.ok(roots.visible && limbs.visible);
+});
+
+test('近树落叶与花瓣由季节和树位决定，回看位置稳定，雪天、航拍和流畅模式不绘制',()=>{
+  const s=new T.Scene(),c=new T.PerspectiveCamera();
+  const trees=[{x:1,z:2,base:0,length:3,kind:'blossom'},{x:-3,z:-2,base:0,length:3,kind:'alley'}];
+  const update=window.PixelLandscape.litter(T,s,trees,{height:()=>0},{wet:{value:0}});
+  const draw=(season,weather='clear',quality='high',aerial=false)=>update(c,quality,aerial,.1,weather,season);
+  draw('spring','clear','low');
+  assert.equal(s.children.length,0);
+  draw('spring');
+  const layer=s.getObjectByName('季节落叶与花瓣 · petal');
+  assert.ok(layer?.visible && layer.count>0);
+  const buffer=layer.instanceMatrix,positions=buffer.array.slice(0,layer.count*16);
+  const v=buffer.version;
+  const motion=layer.geometry.attributes.flight.array;
+  assert.ok(motion[0]>0 && motion[(layer.count-1)*2]===0);
+  c.position.x+=1;
+  draw('spring','wind');
+  assert.equal(buffer.version,v);
+  c.position.x=200;
+  draw('spring');
+  assert.ok(!layer.visible);
+  c.position.x=0;
+  draw('spring');
+  assert.deepEqual(buffer.array.slice(0,layer.count*16),positions);
+  draw('autumn');
+  assert.ok(!layer.visible);
+  for(const args of [['winter'],['spring','snow'],['summer','clear','low'],['autumn','wind','high',true]]) {
+    draw(...args);
+    assert.ok(s.children.every(obj=>!obj.visible));
+  }
+});
+
+test('树池共用一批网格，边石、土面、朝向和公寓行道树中心一致',()=>{
+  const spots=[{x:21,z:7,base:.065,row:true},{x:6,z:-3,base:0}];
+  const wells=window.PixelPaving3D.treeWells(T,spots,world.northAngle,{},{});
+  const g=wells.geometry,m=new T.Matrix4();
+  assert.equal(wells.count,spots.length);
+  assert.ok(g.index.count/3<7*12);
+  for(const [i,p] of spots.entries()) {
+    wells.getMatrixAt(i,m);
+    const center=new T.Vector3().setFromMatrixPosition(m);
+    assert.ok(center.distanceTo(new T.Vector3(p.x,p.base,p.z))<1e-6);
+    const x=new T.Vector3().setFromMatrixColumn(m,0);
+    assert.ok(Math.abs(x.length()-(p.row ? .64 : 1))<1e-6);
+    assert.ok(Math.abs(x.normalize().z+Math.sin(world.northAngle))<1e-6);
+  }
+  g.computeBoundingBox();
+  assert.ok(Math.abs(g.boundingBox.max.x-1.035)<1e-6 && Math.abs(g.boundingBox.max.y-.115)<1e-6);
+  assert.ok(g.attributes.normal.getY(0)>.99);
+  assert.ok(g.attributes.normal.getZ(4)<-.99 && g.attributes.normal.getZ(20)>.99);
+  assert.ok(g.attributes.normal.array.every(Number.isFinite));
+});
+
+test('树木分区跨过原点、负坐标及格线时与全量筛选相同，实例容量覆盖最密区域',()=>{
+  const stems=Array.from({length:3000},(_,i)=>({x:i*37%1024-512,z:i*143%1152-576,id:i}));
+  const tiles=window.PixelLandscape.treeTiles(stems);
+  const edge={x:-64,z:128,id:stems.length};
+  tiles.push(edge);stems.push(edge);
+  for(const reach of [28,40,45,64,76,82,90,145]){
+    const capacity=tiles.capacity(reach);
+    assert.ok(capacity<stems.length);
+    for(const x of [-128.01,-64,-.001,0,63.999,256]) {
+      const z=128;
+      const inView=t=>(t.x-x)**2+(t.z-z)**2<=reach**2;
+      const near=tiles.near({x,z},reach);
+      assert.ok(near.length<=capacity);
+      assert.deepEqual(near.filter(inView).map(t=>t.id).sort((a,b)=>a-b),stems.filter(inView).map(t=>t.id));
+    }
+  }
+});

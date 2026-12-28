@@ -115,12 +115,26 @@
       }
     }
 
+    // Projecting arcade piers share the facade's centre and normal. The
+    // wall behind is already solid, so both bypass points face the street.
+    function indexPier(x,z,nx,nz,low,high,width,depth) {
+      const reach=depth/2+clearance+.48;
+      const turns=[-1,1].map(side=>new THREE.Vector3(
+        x+nx*reach+nz*side*.94,low,z+nz*reach-nx*side*.94));
+      const end=(depth-width)/2;
+      for(const d of [-end,0,end]) {
+        indexPost(x+nx*d,z+nz*d,low,high,clearance+width/2+.01,turns);
+      }
+    }
+
     // Use the render poses in the same spatial grid as the original trunks.
     // Three overlapping circles cover each bike from hub to hub, keeping
     // the narrow ends walkable and leaving all routes in the map unchanged.
     function indexCourts(plan) {
       for(const tree of plan.plants) {
-        if(tree.kind!=='alley') continue;
+        if(tree.kind!=='alley' && tree.kind!=='blossom') continue;
+        const p=toMap(tree.x,tree.z);
+        if(p.x<0 || p.y<0 || p.x>world.width || p.y>world.height) continue;
         const turns=Array.from({length:8},(_,k)=>new THREE.Vector3(
           tree.x+.96*Math.cos(k*Math.PI/4),0,tree.z+.96*Math.sin(k*Math.PI/4)));
         indexPost(tree.x,tree.z,tree.base,tree.base+tree.length,clearance+.165,turns);
@@ -372,7 +386,7 @@
       return Math.max(0, distance);
     }
 
-    return { to3D, toMap, fromLonLat, height, indexCourts, approach, blocked, wheelClear, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
+    return { to3D, toMap, fromLonLat, height, indexCourts, indexPier, approach, blocked, wheelClear, landing, cameraDistance, correctRoute, dispose: () => cells.clear() };
   }
 
   window.PixelWorld3D = { create };

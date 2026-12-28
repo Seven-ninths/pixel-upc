@@ -254,3 +254,75 @@ test('五指分别屈伸，三种帧率下腕部转向一致，手指各节长�
   for(const fps of [30,60]) assert.ok(Math.abs(sample(fps)-reference)<.005);
   rig.dispose();
 });
+
+test('起跳第一帧跨过逸夫楼第一级时不误落地，也不把级高加到跳跃高度上',()=>{
+  for (const dt of [1/120,1/60,1/30,.12]) {
+    const m=create();
+    m.advance(dt,4,false,0,free);
+    assert.ok(m.requestJump());
+    let peak=0,touches=0;
+    for(let t=dt;t<1;t+=dt) {
+      const state=m.advance(dt,4,false,.141,free);
+      if(t<.5) assert.ok(state.airborne && !state.landed);
+      if(state.landed) touches++;
+      assert.ok(state.offset>=0);
+      peak=Math.max(peak,state.offset+.141);
+    }
+    assert.ok(peak>.56 && peak<.58);
+    assert.equal(touches,1);
+  }
+});
+
+test('落地前的一次新按键在恢复后生效，不能在空中连跳，清除输入后不会补跳',()=>{
+  for (const action of ['repeat','cancel','mount','reset','stepDown']) {
+    const m=create();
+    m.advance(.01,0,false,0,free);
+    assert.ok(m.requestJump());
+    for(let j=0;j<60;j++) {
+      m.advance(.01,0,false,0,free);
+      if(j===25) assert.equal(m.requestJump(),false);
+    }
+    assert.ok(m.requestJump());
+    assert.ok(m.state.airborne && !m.state.landed);
+    if(action==='cancel') m.cancelJump();
+    if(action==='reset') m.reset();
+    const land=[];
+    for(let j=0;j<150;j++) {
+      const state=m.advance(.01,0,action==='mount',action==='stepDown'?-.5:0,free);
+      if(state.landed) land.push(j);
+      if(state.airborne) assert.ok(!state.step);
+    }
+    if(action==='repeat') {
+      assert.equal(land.length,2);
+      assert.ok(land[1]-land[0]>=78);
+    } else assert.equal(land.length,['cancel','stepDown'].includes(action)?1:0);
+  }
+});
+
+test('桥沿高差只能在跳到足够高度后通过，直接走下桥沿时会自然下落',()=>{
+  const m=create();
+  m.advance(.01,0,false,0,free);
+  assert.ok(m.jump());
+  m.advance(.03,3,false,0,free);
+  assert.ok(m.clearsRise(.141));
+  assert.equal(m.clearsRise(.4),false);
+  m.advance(.15,3,false,0,free);
+  assert.ok(m.clearsRise(.4));
+  assert.ok(!m.clearsRise(.68));
+  const s=m.advance(.02,3,false,.4,free);
+  assert.ok(s.airborne && s.offset>.07 && s.offset<.11);
+  m.reset();
+  m.advance(.016,0,false,.4,free);
+  const geo={height:()=>0},pos=new T.Vector3();
+  window.PixelMotion.fitGround(m.state,{height:()=>.4},new T.Vector3(0,.4,0),0,.016,false);
+  let previous=.4,landings=0;
+  for(let i=0;i<50;i++) {
+    const state=m.advance(.016,2,false,0,free);
+    window.PixelMotion.fitGround(state,geo,pos,0,.016,false);
+    if(i===0) assert.ok(state.airborne && state.offset>.39 && state.followLevel>.32);
+    assert.ok(state.offset<=previous && state.offset>=0);
+    if(state.landed) landings++;
+    previous=state.offset;
+  }
+  assert.equal(landings,1);
+});
