@@ -326,3 +326,48 @@ test('桥沿高差只能在跳到足够高度后通过，直接走下桥沿时�
   }
   assert.equal(landings,1);
 });
+
+test('传送后第一帧前可以按空格，使用目的地高度，清除旧位置的惯性和接跳',()=>{
+  const m=create();
+  for(const y of [0,1.41,.735,0,.4017]) {
+    m.reset(y);
+    assert.equal(m.requestJump(),true);
+    assert.equal(m.requestJump(),false);
+    assert.ok(!m.clearsRise(y+.4));
+    let peak=0,touch=0;
+    for(let i=0;i<78;i++) {
+      const s=m.advance(.01,0,false,y,free);
+      if(s.landed) touch++;
+      peak=Math.max(peak,s.offset);
+    }
+    assert.ok(peak>.57 && peak<.58);
+    assert.equal(touch,1);
+    m.drive(3,1,.4);
+    m.requestJump();
+    m.advance(.60,0,false,y,free);
+    m.requestJump();
+    m.reset(y+2);
+    assert.deepEqual(m.drive(0,0,.01),[0,0]);
+    assert.ok(!m.advance(.04,0,false,y+2,free).airborne);
+  }
+  m.reset();
+  assert.equal(m.requestJump(),false);
+});
+
+test('荟萃苑连续两级上跳，第二级不能在起跳前几帧抵消整个抛物线',()=>{
+  const m=create();
+  m.reset(1.58);
+  assert.ok(m.requestJump());
+  assert.ok(m.clearsRise(1.738));
+  for(const dt of [.016,.016,.06]) {
+    assert.ok(!m.clearsRise(1.896));
+    const s=m.advance(dt,4.35,false,1.738,free);
+    assert.ok(s.airborne && !s.landed);
+  }
+  assert.ok(m.state.offset>.09);
+  m.advance(.04,4.35,false,1.738,free);
+  assert.ok(m.clearsRise(1.896));
+  let touches=0;
+  for(let i=0;i<80;i++) if(m.advance(.01,4.35,false,1.896,free).landed) touches++;
+  assert.equal(touches,1);
+});

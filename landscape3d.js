@@ -301,10 +301,12 @@
     scene.add(mesh);
     const prev=new T.Vector3(Infinity,0,Infinity),matrix=new T.Matrix4(),size=new T.Vector3();
     const col=new T.Color(),trunks=treeTiles();
-    function push(x,z,base,height,width,color,angle,kind,shrub) {
-      trunks.push({x,z,base,height,width,phase:crownPhase(x,z),r:color.r,g:color.g,b:color.b,angle,kind,shrub});
+    function push(x,z,base,height,width,color,angle,kind,shrub,bare) {
+      trunks.push({x,z,base,height,width,phase:crownPhase(x,z),r:color.r,g:color.g,b:color.b,angle,kind,shrub,bare});
     }
-    function update(anchor,quality,aerial) {
+    let dormant=false;
+    function update(anchor,quality,aerial,winter) {
+      if(dormant!==winter) { dormant=winter;range.value=0; }
       const next=quality==='low'?0:quality==='high'?69:48;
       mesh.visible=next>0 && !aerial;
       if(!mesh.visible){range.value=0;return;}
@@ -313,6 +315,7 @@
       prev.copy(anchor);
       mesh.count=0;
       for(const tree of trunks.near(anchor,next+13)) {
+        if(dormant && tree.bare) continue;
         const {x,z,base,height:h,width:w,angle,shrub,kind}=tree;
         const reach=next*(shrub?.57:1)+13;
         if((x-anchor.x)**2+(z-anchor.z)**2>reach*reach) continue;
@@ -498,6 +501,7 @@
   // Crossed, slightly inclined branch layers share a real 3D trunk. Their
   // offsets stay fixed in world space, so walking around a tree reveals depth.
   function grove(T, scene, trees, textures, sky, wind, strength) {
+    const bareTrees=[];
     const cells = new Map();
     const hue = { value: new T.Color() };
     const petals = {value:1};
@@ -558,7 +562,8 @@
     const color=new T.Color();
     for (const tree of trees) {
       const {x,z,base,length} = tree;
-      const id = Math.floor(x/84)*4096+Math.floor(z/84);
+      const id = Math.floor(x/84)*4096+Math.floor(z/84)+(tree.winterBare?1e7:0);
+      if(tree.winterBare) bareTrees.push(tree);
       if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[],centers:[],phases:[]});
       const {p,uv,c,idx,centers,phases} = cells.get(id);
       const shrub=tree.kind==='hedge' || tree.kind==='flowers';
@@ -570,7 +575,7 @@
       if (tree.kind==='blossom') color.set(random()<.54 ? 0xe99b96 : 0xffc1b4);
       if (tree.kind==='flowers') color.set(random()<.54 ? 0xa64934 : 0x86452c);
       const angle = random()*Math.PI;
-      sprays.push(x,z,base,height,width,leafColor,angle,tree.kind,shrub);
+      sprays.push(x,z,base,height,width,leafColor,angle,tree.kind,shrub,tree.winterBare);
       if (!shrub) limbs.push({x,z,base,length,angle,radius:tree.radius||.18});
       for (let k=0;k<(shrub ? 3 : 6);k++) {
         const twig=k>=3;
@@ -596,7 +601,7 @@
       }
     }
     const groups=[];
-    for (const {p,uv,c,idx,centers,phases} of cells.values()) {
+    for (const [id,{p,uv,c,idx,centers,phases}] of cells) {
       const g=new T.BufferGeometry();
       for (const [name,values,size] of [['position',p,3],['uv',uv,2],['color',c,3],['crown',centers,4],['phaseColor',phases,1]])
         g.setAttribute(name,new T.Float32BufferAttribute(values,size));
@@ -605,9 +610,12 @@
       const mesh=new T.Mesh(g,mat);
       mesh.castShadow=true;
       mesh.customDepthMaterial=depth;
+      mesh.userData.winterBare=id>5e6;
       scene.add(mesh);
       groups.push(mesh);
     }
+    const twigs=bareTrees.length?bareBranches(T,bareTrees):null;
+    if(twigs) scene.add(twigs);
     const wood=new T.InstancedMesh(fork(T),
       new T.MeshLambertMaterial({color:0x554337}),limbs.capacity(90)*3);
     bark(wood.material,textures);
@@ -661,19 +669,67 @@
     }
     return (anchor,reach,season,quality,aerial) => {
       updateLimbs(anchor,quality,aerial);
-      sprays.update(anchor,quality,aerial);
+      const winter=season==='winter';
+      if(twigs) twigs.visible=winter;
+      if(textures.whitewash) textures.whitewash.value=winter?1:0;
+      sprays.update(anchor,quality,aerial,winter);
       petals.value=season==='spring' ? 1 : 0;
       autumn.value=season==='autumn' ? 1 : 0;
       if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
       else if (season==='winter') hue.value.setRGB(1.98,1.48,2.7);
       else hue.value.setRGB(1,1,1);
-      for (const mesh of groups) mesh.visible=mesh.geometry.boundingBox.distanceToPoint(anchor)<reach;
+      for (const mesh of groups) mesh.visible=!(winter && mesh.userData.winterBare) && mesh.geometry.boundingBox.distanceToPoint(anchor)<reach;
     };
   }
 
+  // A shared forked crown replaces deciduous leaves along the photographed
+  // winter walk. Small twigs taper in 3D and cast their own shadow.
+  function bareBranches(T,trees) {
+    let seed=3137;
+    const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const vertices=[],indices=[];
+    function stem(a,b,r,tip) {
+      const axis=b.clone().sub(a).normalize();
+      const u=new T.Vector3(0,0,1).cross(axis).normalize(),v=axis.clone().cross(u);
+      const k=vertices.length/3;
+      for(let i=0;i<4;i++) {
+        const cross=u.clone().multiplyScalar(Math.cos(i*Math.PI/2)).addScaledVector(v,Math.sin(i*Math.PI/2));
+        for(const p of [a.clone().addScaledVector(cross,r),b.clone().addScaledVector(cross,tip)])
+          vertices.push(p.x,p.y,p.z);
+        const j=k+2*i,l=k+2*((i+1)%4);
+        indices.push(j,l,l+1,j,l+1,j+1);
+      }
+    }
+    function fork(a,az,length,r,depth) {
+      const gap=.22+.22*rand(),turn=az+1.41*(rand()-.5);
+      const b=a.clone().add(new T.Vector3(Math.cos(turn)*gap,.29+rand()*.31,Math.sin(turn)*gap).multiplyScalar(length));
+      const end=b.clone().add(new T.Vector3(Math.cos(az+.54)*.24,.27+rand()*.25,Math.sin(az+.54)*.24).multiplyScalar(length));
+      stem(a,b,r,r*.73);stem(b,end,r*.73,r*.46);
+      if(depth>0) {
+        fork(b,az-1.6+rand()*.47,length*.74,r*.49,depth-1);
+        fork(end,az+.67+rand()*.6,length*.68,r*.47,depth-1);
+        if(depth>1) fork(end,az-.77,length*.6,r*.42,depth-1);
+      }
+    }
+    for(let j=0;j<6;j++) fork(new T.Vector3(0,.7+j*.047,0),j*2.4,.68+rand()*.33,.015,3);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    g.setIndex(indices);g.computeVertexNormals();
+    const layer=new T.InstancedMesh(g,new T.MeshLambertMaterial({color:0x4e4039}),trees.length);
+    layer.name='荟萃路 · 冬季落叶树枝';
+    layer.castShadow=layer.receiveShadow=true;
+    trees.forEach(({x,z,base,length},i)=>{
+      const w=length*(.86+.48*rand());
+      layer.setMatrixAt(i,new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,w)).setPosition(x,base,z));
+    });
+    return layer;
+  }
+
   function bark(mat,textures) {
+    textures.whitewash ??= {value:0};
     mat.customProgramCacheKey=()=>'bark';
     mat.onBeforeCompile=shader=>{
+      shader.uniforms.whitewash=textures.whitewash;
       shader.uniforms.woodGrain={value:textures.stone};
       shader.vertexShader='varying vec3 barkSite;\n'+shader.vertexShader.replace(
         '#include <begin_vertex>',`
@@ -684,7 +740,7 @@
           barkSite=(modelMatrix*vec4(position,1.)).xyz;
         #endif
         `);
-      shader.fragmentShader='varying vec3 barkSite; uniform sampler2D woodGrain;\n'+shader.fragmentShader.replace(
+      shader.fragmentShader='varying vec3 barkSite; uniform sampler2D woodGrain; uniform float whitewash;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
         #include <color_fragment>
         float bend=sin(barkSite.y*4.+barkSite.x)*.009;
@@ -694,6 +750,9 @@
         float fissures=texture2D(woodGrain,st*vec2(12.3,.76)+.12*fleck).r;
         float shade=.37+.97*ridges+.32*fleck-.18*(1.-smoothstep(.31,.51,fissures));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.098,.071,.047),.48)*shade;
+        float lime=whitewash*(1.-smoothstep(1.03,1.08,barkSite.y+.056*(fleck-.5)));
+        float chips=smoothstep(.28,.43,ridges+.32*(fissures-.48));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.86,.78)*(.73+.49*fleck),lime*(.46+.54*chips));
         diffuseColor.rgb*=.57+.43*smoothstep(.005,.73,barkSite.y);
         `);
     };

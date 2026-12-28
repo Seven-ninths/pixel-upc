@@ -108,8 +108,8 @@
     const triangle = new THREE.Triangle();
     const { a, b, c: d } = triangle;
 
-    function indexPost(x,z,low,high,radius,turns) {
-      const trunk = { x, z, low, high, turns, radiusSq: radius * radius };
+    function indexPost(x,z,low,high,radius,turns,car) {
+      const trunk = { x, z, low, high, turns, car, radiusSq: radius * radius };
       for (let i = tile(x - radius); i <= tile(x + radius); i++) {
         for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
       }
@@ -127,10 +127,53 @@
       }
     }
 
+    // Parked vehicles need a rectangular footprint. Use the same rounded
+    // corners for a player, a leading bicycle wheel and a route connector.
+    function hitsPost(post,x,z) {
+      const dx=x-post.x,dz=z-post.z;
+      if(dx*dx+dz*dz>=post.radiusSq) return false;
+      if(!post.car) return true;
+      const {c,s}=post.car;
+      const edge=Math.max(0,Math.abs(c*dx-s*dz)-.96);
+      const end=Math.max(0,Math.abs(s*dx+c*dz)-2.05);
+      return edge*edge+end*end<clearance*clearance;
+    }
     // Use the render poses in the same spatial grid as the original trunks.
     // Three overlapping circles cover each bike from hub to hub, keeping
     // the narrow ends walkable and leaving all routes in the map unchanged.
     function indexCourts(plan) {
+      const front=window.PixelFrontages;
+      for(const [x,n,r,h] of front?.junctionPosts || []) {
+        const p=window.PixelAvenue.point(THREE,world,x,0,n);
+        const turns=[-1,1].flatMap(i=>[-1,1].map(j=>window.PixelAvenue.point(THREE,world,x+.85*i,0,n+.85*j)));
+        indexPost(p.x,p.z,0,h,r+clearance,turns);
+        indexCameraBox(p.x,p.z,world.northAngle,r,r,0,h);
+      }
+      // The side colonnade and the rail in the middle separate two flights.
+      if(front?.approach) for(const s of [-7.39,0,7.39]) {
+        const turns=[-1,1].map(i=>front.approach(THREE,world,s+i*.92,9.35));
+        for(let i=0;i<=28;i++) {
+          const d=1.05+i*.26,p=front.approach(THREE,world,s,d);
+          const y=s?0:Math.min(3.95,(8.75-d)*.545);
+          indexPost(p.x,p.z,y,s?11:y+.93,clearance+(s?.18:.045),turns);
+        }
+      }
+      for(const {u,post} of window.PixelGrounds?.westFrames || []) {
+        const p=window.PixelAvenue.point(THREE,world,u,0,post);
+        const turns=[];
+        for(const side of [-.73,.73]) for(const d of [-.73,.73])
+          turns.push(window.PixelAvenue.point(THREE,world,u+side,0,post+d));
+        indexPost(p.x,p.z,0,3.46,clearance+.173,turns);
+        indexCameraBox(p.x,p.z,world.northAngle,.16,.16,0,3.46);
+      }
+      for(const {x,z,yaw} of plan.cars || []) {
+        const c=Math.cos(yaw),s=Math.sin(yaw),turns=[];
+        for(const side of [-1.45,1.45]) for(const d of [-2.65,2.65])
+          turns.push(new THREE.Vector3(x+side*c+d*s,0,z-side*s+d*c));
+        indexPost(x,z,0,1.56,2.61,turns,{c,s});
+        indexCameraBox(x,z,yaw,.95,2.05,.16,1.01);
+        indexCameraBox(x-.16*s,z-.16*c,yaw,.84,1.38,.96,1.56);
+      }
       for(const tree of plan.plants) {
         if(tree.kind!=='alley' && tree.kind!=='blossom') continue;
         const p=toMap(tree.x,tree.z);
@@ -174,7 +217,7 @@
           if(collect) {
             const posts=cells.get(key(tile(x),tile(z)))?.trunks;
             if(posts) for(const b of posts) {
-              if(b.turns && (x-b.x)**2+(z-b.z)**2<b.radiusSq) bypass.add(b.turns);
+              if(b.turns && hitsPost(b,x,z)) bypass.add(b.turns);
             }
           } else {
             const map=toMap(x,z);
@@ -275,7 +318,7 @@
         // Only upward-facing, nonvertical triangles can support feet.
         const det = (b.x - a.x) * (d.z - a.z) - (d.x - a.x) * (b.z - a.z);
         const walkable = floor && (terrain ? Math.abs(det) > 1e-8 : det < -1e-8);
-        const surface = walkable ? { k, inv: 1 / det, terrain } : null;
+        const surface = walkable ? { k, inv: 1 / det, terrain, solidStair:mesh.material.name.includes('混凝土阶梯') } : null;
         const x0 = tile(Math.min(a.x, b.x, d.x) - clearance);
         const z0 = tile(Math.min(a.z, b.z, d.z) - clearance);
         const x1 = tile(Math.max(a.x, b.x, d.x) + clearance);
@@ -302,7 +345,7 @@
       // ground level unless the overhead deck is too low to stand beneath it.
       const ceiling = Number.isFinite(previousY) ? previousY + 0.62 : 2.2;
       let elevation = -Infinity;
-      for (const { k, inv, terrain } of floors) {
+      for (const { k, inv, terrain, solidStair } of floors) {
         if (data[k + 10] <= elevation) continue;
         readTriangle(k);
         const u = ((x - a.x) * (d.z - a.z) - (z - a.z) * (d.x - a.x)) * inv;
@@ -310,7 +353,9 @@
         const v = ((z - a.z) * (b.x - a.x) - (x - a.x) * (b.z - a.z)) * inv;
         if (v < -1e-6 || u + v > 1.000001) continue;
         const y = a.y + u * (b.y - a.y) + v * (d.y - a.y);
-        if (terrain || y <= ceiling) elevation = Math.max(elevation, y);
+        // Re-entering 3D on a solid staircase must not place the player
+        // below the upper flight. Bridge decks still need the ceiling test.
+        if (terrain || y <= ceiling || (solidStair && !Number.isFinite(previousY))) elevation = Math.max(elevation, y);
       }
       return Number.isFinite(elevation) ? elevation : 0;
     }
@@ -333,7 +378,7 @@
       if (!entry) return false;
       if (entry.trunks) for (const trunk of entry.trunks) {
         if (y > trunk.high || y + 1.7 < trunk.low) continue;
-        if ((x - trunk.x) ** 2 + (z - trunk.z) ** 2 < trunk.radiusSq) return true;
+        if (hitsPost(trunk,x,z)) return true;
       }
       // Retain the game's polygon collision. Test additional mesh obstacles
       // at torso and head height (e.g. gate stone, lamp posts and overhangs).
@@ -348,6 +393,16 @@
       return false;
     }
 
+    // Local boxes avoid an oversized axis-aligned camera barrier when
+    // a car is diagonal. The glass roof is narrower than the body.
+    function indexCameraBox(x,z,yaw,w,d,bottom,top) {
+      const r=Math.hypot(w,d)+.2;
+      const item={worldToLocal:new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0,z).invert(),
+        box:new THREE.Box3(new THREE.Vector3(-w-.13,bottom-.1,-d-.13),new THREE.Vector3(w+.13,top+.1,d+.13))};
+      for(let i=tile(x-r);i<=tile(x+r);i++) for(let j=tile(z-r);j<=tile(z+r);j++)
+        (cell(i,j).cameraBoxes ??= []).push(item);
+    }
+    const localRay=new THREE.Ray();
     const ray = new THREE.Ray();
     const right = new THREE.Vector3(), up = new THREE.Vector3();
     const corners = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -368,7 +423,14 @@
       let distance = desired;
       for (let ix = tile(Math.min(origin.x, ex)); ix <= tile(Math.max(origin.x, ex)); ix++) {
         for (let iz = tile(Math.min(origin.z, ez)); iz <= tile(Math.max(origin.z, ez)); iz++) {
-          const faces = cells.get(key(ix, iz))?.faces;
+          const entry=cells.get(key(ix,iz));
+          if(entry?.cameraBoxes) for(const {box,worldToLocal} of entry.cameraBoxes) {
+            if(low>box.max.y || high<box.min.y) continue;
+            localRay.set(origin,direction).applyMatrix4(worldToLocal);
+            if(localRay.intersectBox(box,hit))
+              distance=Math.min(distance,hit.distanceTo(localRay.origin)-.19);
+          }
+          const faces=entry?.faces;
           if (!faces) continue;
           for (const k of faces) {
             if (data[k + 11]) continue; // thin bridge rails only block walking

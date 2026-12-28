@@ -468,6 +468,7 @@
     }
     message.textContent = '';
     mapDialog.close();
+    if (three) canvas3d.focus({preventScroll:true});
   }
 
   function planRoute(target) {
@@ -533,6 +534,7 @@
     if (three) spatial.reset(player, target);
     activities.resetPosition?.(player);
     mapDialog.close();
+    if (three) canvas3d.focus({preventScroll:true});
     showLandmark(null);
     nearby = null;
     arrival = null;
@@ -1063,7 +1065,11 @@
     updateCampusHud();
     sceneDirty = true;
   });
-  modeButton.addEventListener('click', () => three ? switchView(false) : enter3D());
+  modeButton.addEventListener('click', async event => {
+    if (three) return switchView(false);
+    await enter3D();
+    if (three && event.detail && document.activeElement===modeButton) canvas3d.focus({preventScroll:true});
+  });
   byId('load-cancel').addEventListener('click', () => switchView(false));
   // Give the scene focus before showModal saves the opener. Otherwise
   // Space reopens a dismissed panel instead of starting the next jump.

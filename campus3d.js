@@ -447,6 +447,7 @@
     const layout = window.PixelLandscape.bayLayout(geo,world);
     const shade = window.PixelShade3D?.create(T,scene,root,geo,world,layout);
     const courts=shade?.courts ?? window.PixelAvenue.precincts(T,world,geo,[]);
+    const parkedBounds=new T.Sphere(new T.Vector3(),2.6);
     const updateBikes=window.PixelAvenue.bicycleSites(T,scene,world,geo,courts);
     geo.indexCourts(shade ? courts : {...courts,plants:[]});
     const traffic = window.PixelTraffic3D?.create(world,(x,y)=>{
@@ -559,8 +560,11 @@
       heading = bearing = player.bearing ?? playerDir[player.dir] ?? 0;
       pitch = aerial ? .26 : firstPerson ? .04 : .153;
       if (target) face(target,player);
-      last = null;
-      motion.reset();
+      // A map jump or a view switch can be followed by Space and a
+      // movement key before the next animation frame. Seed both the
+      // flight origin and the collision probe from the arrival surface.
+      last = geo.to3D(player);
+      motion.reset(last.y);
       showArms=false;
       speed = 0;
       lastDrag = -10;
@@ -823,7 +827,7 @@
         sleeves??=window.PixelSleeves.create(T);
         sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);
       }
-      shade?.update(focus,details.minutes,details.weather,preset,dt);
+      shade?.update(focus,details.minutes,details.weather,preset,dt,details.season);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);
       beacon.visible = !!details.goal && $('markers3d').checked;
@@ -897,7 +901,14 @@
       traffic?.vehicles.forEach((car,i)=>add(car,'car','campus-car-'+i));
       for (const id of actorState.keys()) if (!used.has(id)) actorState.delete(id);
       walkers(actors,focus,elapsed,details.minutes);
-      cast.update({actors,dt,time:elapsed,camera,frustum:preset === 'low' ? env.frustum : null});
+      const parkingRange=preset==='low'?115:185;
+      for(const car of courts.cars) {
+        const dist=(car.x-focus.x)**2+(car.z-focus.z)**2;
+        if(dist>=parkingRange**2) continue;
+        parkedBounds.center.set(car.x,.78,car.z);
+        if(dist<42**2 || env.frustum.intersectsSphere(parkedBounds)) actors.push(car);
+      }
+      cast.update({actors,dt,time:elapsed,camera,season:details.season,frustum:preset === 'low' ? env.frustum : null});
       audio?.update({dt,speed,cycling:player.cycling,gait:stride,minutes:details.minutes,weather:details.weather,nearby:$('location-name').textContent,paused:!!conversation});
       labels.hidden = aerial;
       if (aerial) clickable = [];

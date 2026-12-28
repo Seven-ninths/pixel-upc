@@ -86,7 +86,7 @@ test('地图经纬度落在真实 GLB 屋顶顶点，校准钟塔后四角贴合
   });
 });
 
-test('从出生点沿 83 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
+test('从出生点沿 85 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
   let count=0;
   for(const dest of [...world.labels,...world.cycleParking]) {
     const line=geo.correctRoute(nav.route(world.spawn,dest,geo.approach));
@@ -106,7 +106,7 @@ test('从出生点沿 83 条道路导航，每 15 厘米检查三维、二维碰
       }
     }
   }
-  assert.equal(count,83);
+  assert.equal(count,85);
 });
 
 test('校外建筑保留地图编号和已知层数，场地与外部道路分层',()=>{
@@ -194,7 +194,7 @@ test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
 
 test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
   const shots=window.PixelAvenue.viewpoints(T,world);
-  assert.equal(shots.length,34);
+  assert.equal(shots.length,38);
   const {shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
   for(const {name,focus,bearing,pitch,distance} of shots.slice(12,-2)) {
     const a=bearing-world.northAngle;
@@ -340,23 +340,27 @@ test('逸夫楼两级屋面、钟塔、采光院和外阶与碰撞表一致',()=
   }
 });
 
-test('五个店铺落点可达且均附有校方资料和地图来源',()=>{
+test('五个店铺和两个服务点的入口可达且均附有校方资料和地图来源',()=>{
   assert.deepEqual(world.shops.map(s=>s.name),['肯德基（石油大学店）','超市（11 号公寓）','超市（15 号公寓）',
-    '超市（17 号公寓）','超市（研 2 公寓）']);
+    '超市（17 号公寓）','超市（研 2 公寓）','中国邮政营业厅','后勤服务大厅']);
   const ids=new Set();
   for(const shop of world.shops){
     const {id,east,north,u,v,width}=shop.shop;
     assert.ok(shop.sources.some(link=>new URL(link.url).hostname.endsWith('.upc.edu.cn')));
-    assert.ok(shop.sources.some(link=>link.url==='https://www.openstreetmap.org/node/'+id));
+    const type=shop.shop.kind==='service'?'way':'node';
+    assert.ok(shop.sources.some(link=>link.url==='https://www.openstreetmap.org/'+type+'/'+id));
     assert.ok(!ids.has(id));
     ids.add(id);
     const point=window.PixelAvenue.point(T,world,east,1.3,north);
     const dest=geo.to3D(nav.landing(shop));
     assert.ok(dest.distanceTo(geo.to3D(shop.entrance))<.001,shop.name);
     dest.y=point.y;
-    assert.ok(Math.abs(dest.distanceTo(point)-2.65)<.001);
-    const ray=new T.Raycaster(dest,point.clone().sub(dest).normalize(),0,2.79);
-    assert.ok(ray.intersectObject(root,true).some(hit=>Math.abs(hit.distance-2.65)<.19),shop.name);
+    const stop=shop.shop.kind==='service'?4.65:2.65;
+    if(id===924350817) assert.ok(v>.99);
+    if(id===932310170) assert.ok(u<-.99);
+    assert.ok(Math.abs(dest.distanceTo(point)-stop)<.001);
+    const ray=new T.Raycaster(dest,point.clone().sub(dest).normalize(),0,stop+.14);
+    assert.ok(ray.intersectObject(root,true).some(hit=>Math.abs(hit.distance-stop)<.19),shop.name);
     for(const other of world.shops){
       if(other===shop || other.shop.u!==u || other.shop.v!==v)continue;
       const d=Math.hypot(other.shop.east-east,other.shop.north-north);
@@ -531,20 +535,7 @@ test('四个停车点互相通行，最后一段和反向离开时避开车列�
     const start=nav.landing(site);
     for(const dest of world.cycleParking) {
       if(site===dest) continue;
-      const route=geo.correctRoute(nav.route(start,dest,geo.approach));
-      assert.ok(route?.length);
-      assert.deepEqual(route.at(-1),geo.landing(nav.landing(dest)));
-      let p=geo.to3D(start);
-      for(const waypoint of route) {
-        const q=geo.to3D(waypoint,p.y);
-        const steps=Math.ceil(p.distanceTo(q)/.12);
-        for(let j=0;j<steps;j++) {
-          const v=p.clone().lerp(q,j/steps);
-          const m=geo.toMap(v.x,v.z);
-          assert.ok(!geo.blocked(v.x,v.z,v.y) && !collisionAt(m.x,m.y),site.name+' → '+dest.name);
-        }
-        p=q;
-      }
+      verifyWalk(start,dest);
     }
   }
 });
@@ -646,4 +637,141 @@ test('中心绿地、主轴花树和运动场旁的步道共用可通行边界�
     }
   }
   assert.ok(grass>2000);
+});
+
+function verifyWalk(start,dest) {
+  const route=geo.correctRoute(nav.route(start,dest,geo.approach));
+  assert.ok(route?.length,dest.name);
+  assert.deepEqual(route.at(-1),geo.landing(nav.landing(dest)));
+  let p=geo.to3D(start);
+  for(const waypoint of route) {
+    const q=geo.to3D(waypoint,p.y),n=Math.max(1,Math.ceil(p.distanceTo(q)/.12));
+    for(let j=0;j<=n;j++) {
+      const v=p.clone().lerp(q,j/n),m=geo.toMap(v.x,v.z);
+      assert.ok(!geo.blocked(v.x,v.z,v.y) && !collisionAt(m.x,m.y),dest.name+' '+v.x+' '+v.z);
+    }
+    p=q;
+  }
+}
+
+test('邮政和后勤服务点能往返对应的公寓，也可跨区导航',()=>{
+  for(const pair of [['中国邮政营业厅','13号学生公寓'],['后勤服务大厅','18号学生公寓'],['后勤服务大厅','中国邮政营业厅']]) {
+    const [a,b]=pair.map(name=>world.labels.find(t=>t.name===name));
+    verifyWalk(nav.landing(a),b);
+    verifyWalk(nav.landing(b),a);
+  }
+});
+
+test('五处停车区沿地图边界划线，车身、跳跃和自行车前轮共用碰撞范围',()=>{
+  assert.deepEqual(courts.lots.map(l=>l.id),[935425213,935425214,982163075,930702747,924350924]);
+  assert.equal(courts.lots.find(l=>l.id===982163075).bays.length,20);
+  for(const lot of courts.lots) {
+    const ring=lot.ring.map(([e,n])=>window.PixelAvenue.point(T,world,e,0,n));
+    function inside(p) {
+      let odd=false;
+      for(let i=0;i<ring.length;i++) {
+        const a=ring[i],b=ring[(i+1)%ring.length];
+        if((a.z>p.z)!==(b.z>p.z) && p.x<a.x+(p.z-a.z)*(b.x-a.x)/(b.z-a.z)) odd=!odd;
+      }
+      return odd;
+    }
+    for(const bay of lot.bays) assert.ok(bay.every(inside));
+    const cars=courts.cars.filter(t=>t.lot===lot.id);
+    assert.ok(cars.length>0);
+    for(const {x,z,yaw} of cars) {
+      const at=(side,d)=>new T.Vector3(x+side*Math.cos(yaw)+d*Math.sin(yaw),0,z-side*Math.sin(yaw)+d*Math.cos(yaw));
+      for(const side of [-.94,.94]) for(const d of [-2,2]) {
+        const p=at(side,d);
+        assert.ok(inside(p) && geo.blocked(p.x,p.z,0) && geo.blocked(p.x,p.z,.57));
+      }
+      for(const dir of [-1,1]) {
+        const p=at(0,2.78*dir),q=at(0,2.72*dir),m=geo.toMap(p.x,p.z);
+        assert.ok(!geo.blocked(q.x,q.z,0));
+        assert.ok(!geo.wheelClear(m,q));
+        assert.ok(geo.wheelClear(m,at(0,2.84*dir)));
+      }
+      assert.ok(trunksInModel.concat(courts.plants).every(t=>(t.x-x)**2+(t.z-z)**2>2.5**2));
+    }
+  }
+});
+
+test('从车头、车尾和车侧起步，自动导航能绕过停放车辆到达附近入口',()=>{
+  const names={935425213:'逸夫实验楼',935425214:'逸夫实验楼',982163075:'工科楼C',
+    930702747:'12号学生公寓',924350924:'唐岛湾餐厅'};
+  for(const {x,z,yaw,lot} of courts.cars) {
+    const dest=world.labels.find(t=>t.name===names[lot]);
+    for(const [side,d] of [[0,2.7],[0,-2.7],[-1.39,0],[1.39,0]]) {
+      const a=x+side*Math.cos(yaw)+d*Math.sin(yaw),b=z-side*Math.sin(yaw)+d*Math.cos(yaw);
+      const start=geo.toMap(a,b);
+      if(geo.blocked(a,b,0) || collisionAt(start.x,start.y)) continue;
+      verifyWalk(start,dest);
+    }
+  }
+});
+
+test('荟萃苑南阶两侧可上下，切回三维仍在踏面，廊柱和中间栏杆不可穿过',()=>{
+  const step=(x,d)=>window.PixelFrontages.approach(T,world,x,d);
+  for(const x of [-5.2,-2.1,2.1,5.2]) {
+    let y=0;
+    for(const dir of [1,-1]) for(let j=0;j<=30;j++) {
+      const i=dir>0?j:30-j,p=step(x,9.295-i*.29),q=geo.toMap(p.x,p.z);
+      y=geo.height(p.x,p.z,y);
+      assert.ok(Math.abs(y-.158*Math.min(25,Math.max(0,i-2)))<.002);
+      assert.ok(Math.abs(geo.to3D(q).y-y)<.002);
+      assert.ok(!geo.blocked(p.x,p.z,y));
+      // The final two samples are within the building clearance, beyond
+      // the landing at 1.175 m. The wall must still stop the walker.
+      if(i<=28) assert.ok(!collisionAt(q.x,q.y));
+      else assert.equal(collisionAt(q.x,q.y).name,'荟萃苑餐厅');
+    }
+  }
+  for(const x of [-7.39,0,7.39]) {
+    const p=step(x,5);
+    assert.ok(geo.blocked(p.x,p.z,geo.height(p.x,p.z)+.57));
+  }
+});
+
+test('路口街景四个机位映射到实体，华东路步行和骑车均避开绿化、门廊与树池',()=>{
+  const shots=window.PixelAvenue.viewpoints(T,world);
+  assert.deepEqual(shots.slice(-6,-2).map(t=>t.name),['十八号公寓街角','华东路人行道','九号公寓街角','荟萃苑南阶']);
+  const walk=window.PixelAvenue.pedestrians(T,world);
+  const center=window.PixelAvenue.point(T,world,-227,1,343);
+  for(let i=0;i<360;i++) {
+    const actors=[];
+    walk(actors,center,.17*i,522);
+    const here=actors.filter(a=>a.cycling || a.id.startsWith('path-2-'));
+    assert.equal(here.length,12);
+    for(const t of here) {
+      const q=geo.toMap(t.x,t.z);
+      assert.ok(!geo.blocked(t.x,t.z,0) && !collisionAt(q.x,q.y),t.id+' '+i);
+    }
+  }
+});
+
+test('西区篮球架的篮圈、立柱、镜头遮挡和篮网可见距离一致',()=>{
+  const scene=new T.Scene();
+  const update=window.PixelGrounds.westEquipment(T,scene,world);
+  const rims=scene.getObjectByName('西区 · 篮圈'),nets=scene.getObjectByName('西区 · 篮网');
+  const frames=window.PixelGrounds.westFrames;
+  assert.equal(rims.count,16);
+  const coords=window.PixelDistrict.pitches.find(([id])=>id===924350848)[2];
+  const polygon=new T.Shape();
+  for(let k=0;k<coords.length;k+=2) {
+    if(!k) polygon.moveTo(coords[k],coords[k+1]);
+    else polygon.lineTo(coords[k],coords[k+1]);
+  }
+  const field=new T.Mesh(new T.ShapeGeometry(polygon),new T.MeshBasicMaterial({side:T.DoubleSide}));
+  scene.updateMatrixWorld();
+  for(const [i,{u,n,post,side}] of frames.entries()) {
+    const m=new T.Matrix4();rims.getMatrixAt(i,m);
+    const center=new T.Vector3().setFromMatrixPosition(m).applyMatrix4(rims.matrixWorld);
+    assert.ok(center.distanceTo(window.PixelAvenue.point(T,world,u,3.05,n-side*.43))<.001);
+    const p=window.PixelAvenue.point(T,world,u,1.3,post);
+    assert.ok(geo.blocked(p.x,p.z,.57));
+    assert.ok(new T.Raycaster(new T.Vector3(p.x,p.z,2),new T.Vector3(0,0,-1)).intersectObject(field).length);
+    const eye=window.PixelAvenue.point(T,world,u+2,1.3,post);
+    assert.ok(geo.cameraDistance(eye,p.clone().sub(eye).normalize(),4)<2);
+    update({position:eye});assert.ok(nets.visible);
+  }
+  update({position:new T.Vector3(0,500,0)});assert.ok(!nets.visible);
 });

@@ -87,7 +87,8 @@ test('三十四个取景点与南门共用地图坐标，环绕镜头还原眼�
     [.2,5.65,-21],[-8,14,154],[-8,99,679],[-207,60,717],[196,128,684],[-10,24,106],[168,172,270],[289,78,376],
     [-419,17,578],[-281,25,646],[-261,71,269],[216,44,390],[-12,65,150],[-153,48,-58],[126,69,-102],[447,124,-123],[-137,75,58],[161,82,803],[-48,33,350],
     [-248,6.3,646],[-21,27,40],[12,21,25],[.8,20,102],
-    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-435,132,162],[155,960,355]];
+    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-231,1.69,289],[-220,1.68,353.32],[-230.1,1.67,331.4],[-225.4,1.69,328.5],
+    [-435,132,162],[155,960,355]];
   assert.equal(views.length,eyes.length);
   views.forEach(({bearing,pitch,distance,focus,fov},i)=>{
     const [east,height,north]=eyes[i];
@@ -287,7 +288,7 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   t.after(()=>{delete global.document;});
   const scene=new T.Scene();
   const update=window.PixelLandscape.grove(T,scene,[
-    {x:2,z:1,base:0,length:3,radius:.16},
+    {x:2,z:1,base:0,length:3,radius:.16,winterBare:true},
     {x:3,z:0,base:0,length:.6,kind:'hedge'},
     {x:120,z:80,base:0,length:4}
   ],{crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
@@ -310,6 +311,14 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   assert.ok(!roots.visible && !limbs.visible);
   update(eye,110,'autumn','high',false);
   assert.ok(roots.visible && limbs.visible);
+  const bare=scene.getObjectByName('荟萃路 · 冬季落叶树枝');
+  assert.equal(bare.count,1);
+  assert.ok(!bare.visible);
+  update(eye,110,'winter','high',false);
+  assert.ok(bare.visible);
+  assert.ok(crowns.some(c=>c.userData.winterBare && !c.visible));
+  update(eye,110,'spring','high',false);
+  assert.ok(!bare.visible && crowns.some(c=>c.userData.winterBare && c.visible));
 });
 
 test('近树落叶与花瓣由季节和树位决定，回看位置稳定，雪天、航拍和流畅模式不绘制',()=>{

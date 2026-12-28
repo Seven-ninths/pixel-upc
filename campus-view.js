@@ -137,7 +137,26 @@
       summary:address+'。'+note,details:['入口与外观为示意，价格仅用于游戏。实际营业情况请以现场为准。'],
       sources:[school,{name:'地图点位',url:'https://www.openstreetmap.org/node/'+id}]};
   }
-  const shops=outlets.map(outlet);
+  // The school identifies the side of each residence, not a surveyed
+  // doorway. Use that facade for the marker and a separate walkable stop.
+  function service(id,name,address,wall,width,color) {
+    const [a,b,c,d]=wall,len=Math.hypot(c-a,d-b);
+    const u=(c-a)/len,v=(d-b)/len,east=(a+c)/2,north=(b+d)/2;
+    const at=out=>{
+      const e=east+out*v,n=north-out*u;
+      const [x,y]=toMap(120.1708+(235.5+cos*e-sin*n)/90228.8108,
+        35.94275-(435-sin*e-cos*n)/110957.9395);
+      return {x,y};
+    };
+    return {...at(0),name,rank:3,entrance:at(4.65),shop:{kind:'service',id,east,north,u,v,width,color,address},
+      summary:address+'。',details:['校方指南标注了楼栋和方位。门面与到达点为示意，具体位置和办理时间请以现场为准。'],
+      sources:[{name:'学校后勤服务指南',url:'https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm'},
+        {name:'公寓地图轮廓',url:'https://www.openstreetmap.org/way/'+id}]};
+  }
+  const shops=outlets.map(outlet).concat([
+    service(924350817,'中国邮政营业厅','13号学生公寓东侧',[-317.71,493.99,-319.02,527.46],8.2,0x156049),
+    service(932310170,'后勤服务大厅','18号学生公寓北侧',[-125.49,326.67,-219,328.38],9.6,0x215578),
+  ]);
 
   window.PixelCampusView = {
     ...source,

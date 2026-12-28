@@ -486,7 +486,7 @@
       }
       ctx.restore();
     }
-    for(let j=0;j<2;j++) for(let i=0;i<4;i++) court(10.5+i*16.6,-23+j*31,16.6,30.7,true);
+    for(let j=0;j<2;j++) for(let i=0;i<4;i++) court(10.5+i*16.6,j?8:-21.87,16.6,j?30.7:29,true);
     for(let j=0;j<3;j++) for(let i=j===0?1:0;i<3;i++) court(-59+i*15.85,-24+j*23.2,15.8,22.3,false);
     rect(-12,-40,3.6,80,'#cfc4ad');
   }
@@ -510,6 +510,14 @@
 
   // Use local metres for the two sand nets and the western court hardware.
   // The model already supplies the north complex's goals, nets and boards.
+  const westFrames=[];
+  for(let i=0;i<4;i++) for(let j=0;j<2;j++) for(const side of [-1,1]) {
+    const u=-429.01+i*16.7+j*.6-side*.23;
+    // The northern survey edge slopes south. Keep the post and its
+    // base inside the parcel at the north-east corner.
+    const n=(j?177.13:207.54)+i*.317+side*(j?12.35:11.76);
+    westFrames.push({u,n,side,post:n+side*1.9});
+  }
   function westEquipment(T,scene,world) {
     const bars=[];
     function add(u,n,h,w,d,y,color,yaw=0) {
@@ -525,13 +533,43 @@
       for(let j=0;j<=9;j++) add(u,n,1.44+j*.106,10,.024,j===9 ? .07 : .019,j===9?white:0x374854,a);
       for(let j=-40;j<=40;j++) add(u+j*.12*c,n+j*.12*s,1.91,.019,.019,.96,0x405054,a);
     }
-    for(let i=0;i<4;i++) for(let j=0;j<2;j++) for(const side of [-1,1]) {
-      const u=-429.01+i*16.7+j*.6-side*.23;
-      const n=208.69+i*.317-j*31.56+side*12.35;
-      add(u,n+side*1.9,1.73,.17,.18,3.46,blue);
+    const rims=new T.InstancedMesh(new T.TorusGeometry(.235,.012,6,32),
+      new T.MeshLambertMaterial({color:0xe35b2e}),westFrames.length);
+    const thread=[];
+    for(const [i,{u,n,side,post}] of westFrames.entries()) {
+      add(u,post,1.73,.17,.18,3.46,blue);
+      add(u,post,.104,.43,.46,.18,0x606869);
+      add(u,post,.904,.258,.265,1.5,blue);
       add(u,n+side*.94,3.27,.14,1.88,.16,blue);
       add(u,n,3.45,1.8,.09,1.04,white);
-      add(u,n-side*.06,3.28,.62,.06,.43,0xaf4836);
+      for(const k of [-1,1]) {
+        add(u+k*.885,n,3.45,.042,.117,1.06,blue);
+        add(u,n,3.45+k*.51,1.8,.112,.039,blue);
+        add(u+k*.29,n-side*.055,3.28,.041,.024,.45,0xae4730);
+        add(u,n-side*.055,3.28+k*.207,.62,.024,.041,0xae4730);
+      }
+      add(u,n-side*.14,3.05,.145,.21,.048,0xc84c21);
+      const center=n-side*.43;
+      rims.setMatrixAt(i,new T.Matrix4().makeRotationX(-Math.PI/2).setPosition(u,3.05,-center));
+      // Stagger the knots by half a mesh per tier to form diamonds.
+      const knot=(k,t)=>{
+        const a=(k+.5*(t%2))*Math.PI/6,r=.23-.032*Math.min(3,t);
+        return [u+r*Math.cos(a),3.047-t*.091,-center+r*Math.sin(a)];
+      };
+      for(let k=0;k<12;k++) for(let t=0;t<5;t++) {
+        const a=knot(k,t);
+        thread.push(...a,...knot(k,t+1),...a,...knot(k+(t%2?1:-1),t+1));
+      }
+    }
+    const cords=new T.BufferGeometry();
+    cords.setAttribute('position',new T.Float32BufferAttribute(thread,3));
+    const nets=new T.LineSegments(cords,new T.LineBasicMaterial({color:0xe3dfcd}));
+    rims.name='西区 · 篮圈';
+    nets.name='西区 · 篮网';
+    for(const obj of [rims,nets]) {
+      obj.position.copy(window.PixelAvenue.point(T,world,0,0,0));
+      obj.rotation.y=world.northAngle;
+      scene.add(obj);
     }
     const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),bars.length);
     bars.forEach(([m,color],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(color));});
@@ -540,10 +578,13 @@
     mesh.name='西区 · 沙排球网与篮板';
     mesh.castShadow=true;
     scene.add(mesh);
+    cords.computeBoundingSphere();
+    const center=cords.boundingSphere.center.clone().applyQuaternion(nets.quaternion).add(nets.position);
+    return camera=>{ nets.visible=camera.position.distanceToSquared(center)<95**2; };
   }
 
   function pitches(T,scene,world,root) {
-    westEquipment(T,scene,world);
+    const updateNets=westEquipment(T,scene,world);
     const materials=new Map();
     function surface(key,w,h,draw) {
       if(!materials.has(key)) materials.set(key,paint(T,w,h,draw));
@@ -624,6 +665,7 @@
         court.rotation.set(-Math.PI/2,world.northAngle-.004,0,'YXZ');
       }
     });
+    return updateNets;
   }
 
   function stand(T,root,scene) {
@@ -791,12 +833,13 @@
     landmarks(T,scene,root,world,sky);
     const clock=clockFace(T,root);
     district(T,scene,sky);
-    pitches(T,scene,world,root);
+    const updateNets=pitches(T,scene,world,root);
     const seats=stand(T,root,scene);
     return (minutes,camera,quality)=>{
       clock(minutes);
+      updateNets(camera);
       if(seats) seats.visible=camera.position.distanceToSquared(seats.boundingSphere.center)<(quality==='low'?150:370)**2;
     };
   }
-  window.PixelGrounds={alignClock,prepareStone,planting,build};
+  window.PixelGrounds={alignClock,prepareStone,planting,westFrames,westEquipment,build};
 })();
