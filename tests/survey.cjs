@@ -925,3 +925,39 @@ test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、�
   const sight=p(eastWalk.wall.x,eastWalk.wall.n);
   assert.ok(geo.blocked(sight.x,sight.z,.57));
 });
+
+test('两处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
+  const names=['南堂','图书馆总馆','图书馆东馆','基础实验楼群','基础实验楼群D区',
+    '荟萃苑餐厅','后勤服务大厅','中国石油大学警务室'];
+  for(const key of ['plaza','nantang']) {
+    const start=window.PixelAvenue.walkStart(T,world,geo,key);
+    for(const name of names) verifyWalk(start,world.labels.find(label=>label.name===name));
+  }
+});
+
+test('光华大道和图书馆周边行人绕树行走，转弯不瞬间掉头，街景落点留出空间',()=>{
+  const {walkStart,point,pedestrians}=window.PixelAvenue;
+  const walk=pedestrians(T,world);
+  const eyes=['plaza','nantang'].map(key=>geo.to3D(walkStart(T,world,geo,key)));
+  const observed=new Set();
+  for(const focus of [point(T,world,0,0,165),...eyes]) {
+    const last=new Map();
+    // The 139 m forecourt path takes just under 240 s at the slowest pace.
+    for(let step=0;step<=1920;step++) {
+      const actors=[];
+      walk(actors,focus,step/8,576);
+      for(const t of actors) {
+        const q=geo.toMap(t.x,t.z),old=last.get(t.id);
+        assert.ok(!geo.blocked(t.x,t.z,0) && !collisionAt(q.x,q.y),t.id+' at '+step);
+        if(old) {
+          assert.ok(Math.cos(t.yaw-old.yaw)>.76,t.id+' turn at '+step);
+          assert.ok(Math.hypot(t.x-old.x,t.z-old.z)<.25,t.id+' step at '+step);
+        }
+        for(const eye of eyes) assert.ok(Math.hypot(t.x-eye.x,t.z-eye.z)>.74,t.id+' at spawn');
+        last.set(t.id,t);
+        observed.add(t.id);
+      }
+    }
+  }
+  assert.ok(observed.size>=32);
+});
