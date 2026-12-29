@@ -80,6 +80,28 @@
     return { ...feature, points: feature.points.map(project) };
   }
 
+  // A mapped footway (924350863) crosses the east end of 18. The arcade
+  // is open at ground level, with a glazed corridor above. Intersect that
+  // centreline with the two original wall edges; retain the roof outline.
+  const roads=source.roads.map(projectFeature);
+  const buildings=source.buildings.map(projectFeature);
+  const hall18=buildings.find(t=>t.name==='18号学生公寓');
+  const [start,end]=roads.find(t=>t.osmWay===924350863).points.slice(-2);
+  const passageHalf=3.05;
+  const opening=edge=>{
+    const a=hall18.points[edge],b=hall18.points[edge+1];
+    const dx=b[0]-a[0],dy=b[1]-a[1],px=end[0]-start[0],py=end[1]-start[1];
+    const t=((start[0]-a[0])*py-(start[1]-a[1])*px)/(dx*py-dy*px);
+    const r=passageHalf*unitsPerMeter/Math.hypot(dx,dy);
+    const at=u=>[a[0]+u*dx,a[1]+u*dy];
+    return {edge,lo:t-r,hi:t+r,first:at(t-r),last:at(t+r),center:at(t)};
+  };
+  const northDoor=opening(0),southDoor=opening(3);
+  const passage18={half:passageHalf,northDoor,southDoor};
+  const [ne,nw,sw,mid,se]=hall18.points;
+  hall18.collisionParts=[[northDoor.last,nw,sw,mid,southDoor.first],
+    [ne,northDoor.first,southDoor.last,se]];
+
   const { rows, origin, step } = details.woodland;
   const woodland = rows.flatMap((row, iy) => [...row].flatMap((coverage, ix) => {
     if (coverage === '0') return [];
@@ -139,7 +161,7 @@
   }
   // The school identifies the side of each residence, not a surveyed
   // doorway. Use that facade for the marker and a separate walkable stop.
-  function service(id,name,address,wall,width,color) {
+  function service(id,name,address,wall,width,color,photo=false) {
     const [a,b,c,d]=wall,len=Math.hypot(c-a,d-b);
     const u=(c-a)/len,v=(d-b)/len,east=(a+c)/2,north=(b+d)/2;
     const at=out=>{
@@ -149,13 +171,14 @@
       return {x,y};
     };
     return {...at(0),name,rank:3,entrance:at(4.65),shop:{kind:'service',id,east,north,u,v,width,color,address},
-      summary:address+'。',details:['校方指南标注了楼栋和方位。门面与到达点为示意，具体位置和办理时间请以现场为准。'],
-      sources:[{name:'学校后勤服务指南',url:'https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm'},
+      summary:address+'。',details:photo?['按实拍和地图圈注定位，具体门面位置为估算。']:['校方指南标注了楼栋和方位。门面与到达点为示意，具体位置和办理时间请以现场为准。'],
+      sources:[{name:photo?'学校后勤指南（快递点方位）':'学校后勤服务指南',url:'https://hqc.upc.edu.cn/2026/0626/c22148a496051/page.htm'},
         {name:'公寓地图轮廓',url:'https://www.openstreetmap.org/way/'+id}]};
   }
   const shops=outlets.map(outlet).concat([
     service(924350817,'中国邮政营业厅','13号学生公寓东侧',[-317.71,493.99,-319.02,527.46],8.2,0x156049),
-    service(932310170,'后勤服务大厅','18号学生公寓北侧',[-125.49,326.67,-219,328.38],9.6,0x215578),
+    service(932310170,'后勤服务大厅','18号学生公寓北侧',[-125.49,326.67,-219,328.38],9.6,0x453349),
+    service(924350829,'中国石油大学警务室','3号学生公寓风华路一侧',[-107.84,380.32,-107.78,387.84],7.52,0x14294e,true),
   ]);
 
   window.PixelCampusView = {
@@ -164,8 +187,7 @@
     height: viewBottom - viewTop,
     spawn: projectPosition(source.spawn),
     boundary: source.boundary.map(project),
-    buildings: source.buildings.map(projectFeature),
-    roads: source.roads.map(projectFeature),
+    buildings, roads, passage18,
     areas: source.areas.map(projectFeature),
     labels: [...source.labels, ...modelLandmarks].map(projectLabel).concat(shops),
     shops, cycleParking,

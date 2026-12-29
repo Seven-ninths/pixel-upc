@@ -459,11 +459,33 @@
             if(!landings.has(hallNo)) landings.set(hallNo,[]);
             landings.get(hallNo).push({x:x+dx*.5,z:z+dz*.5,y:bottom+level*2});
           }
+          // Bespoke corner bays replace this repeated balcony kit. Keep the
+          // original camera bounds, wall geometry and entrance indices.
+          const eastMid=(x+dx*.5-235.5)*.805-(z+dz*.5-435)*.593;
+          if(south && !core && ((hallNo===18 && eastMid<-204.91) || (hallNo===9 && eastMid<-205.29))) continue;
           residenceFace({band,trim,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
           continue;
         }
         if(profile) {
           teachingFace(kind,profile,band,trim,width,bays,top,bottom,floors);
+          if(kind==='foundation' && node.parent.name==='基础实验楼群D区' && south && width>60 && floors>1) {
+            // Paired white returns and inset green sun screens seen across
+            // the library walk. Align with the existing upper gallery bays.
+            for(let j=2;j<bays-1;j+=4) {
+              const pos=j/bays,steel=0x406259,white=0xeeeae0;
+              const lo=bottom-2.41,hi=top+.88;
+              for(const sign of [-1,1]) {
+                band((lo+hi)*.5,.21,hi-lo,.52,pos+sign*.72/width,1.55,white);
+                band(hi-.1,.21,.2,1.72,pos+sign*.72/width,.73,white);
+              }
+              for(const y of [lo,hi]) band(y,1.66,.23,.52,pos,1.55,white);
+              for(let row=0;row<=floors;row++) {
+                const y=bottom+row*level-1.46;
+                band(y,1.25,1.37,.12,pos,1.43,0x304346);
+                for(let k=-2;k<=2;k++) trim(y+k*.278,1.26,.13,.25,pos,1.61,steel);
+              }
+            }
+          }
           if(kind==='eng_abc' && ((south && width>38 && width<46) ||
             (east>.8 && width>20 && width<25))) {
             engineeringEnd(band,trim,width,bottom,top,level,side);
@@ -860,6 +882,11 @@
       vec3 lit=roomLight(windowPoint,rayRoom,room,variant,.64+.66*variant);
       indoors=mix(indoors,lit,highDetail);
     }
+    // Most occupied residence rooms in the night views have cool white tubes.
+    float whiteTube=housing*smoothstep(.13,.22,variant);
+    float luminance=dot(indoors,vec3(.28,.59,.13));
+    vec3 fluorescent=mix(vec3(.29,.68,1.39),vec3(.89,1.,1.08),roomHash(id.yx+4.));
+    indoors=mix(indoors,fluorescent*luminance*(.47+.71*room),whiteTube);
     indoors*=1.-.62*curtain;
     vec2 windowUV=abs(uv);
     float mullion=1.-smoothstep(.005-aa.x,.008+aa.x,windowUV.x);
@@ -878,7 +905,7 @@
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
     float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
     vec3 light=reflected*(.32+paneShade*.113+fresnel*.37+bayPanel.w)*day+indoors*on;
-    light=mix(light,reflected*.53*day+vec3(.22,.202,.143)*(.7-.63*day),stair);
+    light=mix(light,reflected*.53*day+mix(vec3(.22,.202,.143),vec3(.21,.365,.49),housing)*(.7-.63*day),stair);
     light*=mix(1.,.85+.15*surround,curtain);
     light+=vec3(.037,.078,.097)*booth*day;
     light+=vec3(.022,.037,.051)*curtain*day*surround;

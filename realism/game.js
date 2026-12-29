@@ -168,13 +168,14 @@
 
   function failed3D(error) {
     console.warn('3D 校园未能显示', error);
-    spatial?.dispose();
+    try { spatial?.dispose(); }
+    catch (cleanupError) { console.warn('三维场景清理未完成', cleanupError); }
     pending = spatial = null;
     switchView(false, false);
     announce(error.message + '。已切换 2D，可点「进入 3D」重试。', 11000);
   }
 
-  async function enter3D(remember = true) {
+  async function enter3D(remember = true, walk = null) {
     if (three || loading) return;
     loading = true;
     clearInput();
@@ -195,6 +196,16 @@
       spatial = await pending;
       if (!loading) return;
       spatial.quality(byId('quality').value);
+      const start=walk && !studentUi.active && !travel && spatial.walkStart(walk);
+      if (start && !blocked(start.x,start.y)) {
+        Object.assign(player,start);
+        activities.resetPosition?.(player);
+        changeSeason('winter');
+        life.setWeather('clear');
+        life.seek(576);
+        spatial.toggleCamera();
+        updateLocation();
+      }
       switchView(true, remember);
     } catch (error) {
       pending = null;
@@ -1438,7 +1449,8 @@
   resize();
   updateLocation();
   changeSeason(activities.season);
-  const preferredView = new URLSearchParams(location.search).get('view') || readPref('view');
-  if (preferredView !== '2d') enter3D(false);
+  const query = new URLSearchParams(location.search);
+  const preferredView = query.get('view') || readPref('view');
+  if (preferredView !== '2d') enter3D(false, query.get('walk'));
   requestAnimationFrame(frame);
 })();

@@ -76,8 +76,9 @@
     const extra=window.PixelAvenue.planting(T,world,trees).concat(window.PixelGrounds.planting(T,world));
     const courts=window.PixelAvenue.precincts(T,world,geo,trees,extra);
     trees.push(...courts.plants);
-    const illuminate=window.PixelAvenue.paths(T,world,scene,lamps);
-    const stems=new T.InstancedMesh(new T.CylinderGeometry(.08,.18,1,5),
+    const illuminate=window.PixelAvenue.paths(T,world,scene,lamps,courts.forecourtBeds);
+    lamps.push(...window.PixelFrontages.lights(T,world));
+    const stems=new T.InstancedMesh(new T.CylinderGeometry(.084,.18,1,9),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);
     const stem=new T.Matrix4();
     stems.count=0;
@@ -87,6 +88,7 @@
       stems.setMatrixAt(stems.count++,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
     }
     stems.material.name='树干';
+    stems.castShadow=stems.receiveShadow=true;
     scene.add(stems);
     const hash=(x,y)=>{
       const k=Math.imul(x,374761393)+Math.imul(y,668265263);
@@ -104,7 +106,7 @@
       return clamp((edge-r+.24*(clump-.5))/.27)*(.15+.85*broken);
     });
     const pool = mask(T, (_x, _y, r) => clamp(1 - r * r) ** 3);
-    const glow = mask(T, (_x, _y, r) => Math.exp(-7 * r) + Math.exp(-150 * r * r) + 0.75 * Math.exp(-900 * r * r));
+    const glow = mask(T, (_x, _y, r) => 0.48 * Math.exp(-6 * r) + Math.exp(-250 * r * r) + 0.75 * Math.exp(-900 * r * r));
     const plane = new T.PlaneGeometry(2, 2);
     const projected = (color, map, count, blending) => {
       const mat = new T.MeshBasicMaterial({
@@ -136,20 +138,62 @@
         float phase=wind+dot(instanceMatrix[3].xz,vec2(.34,.21));
         vMapUv+=sway*smoothstep(.3,.98,width)*vec2(sin(phase+uv.y*3.),.46*cos(phase+uv.x*4.));`);
     };
-    const pools = projected(0xffc676, pool, lamps.length, T.AdditiveBlending);
+    const pools = projected(0xffd59c, pool, lamps.length, T.AdditiveBlending);
     const halos = new T.Points(new T.BufferGeometry().setFromPoints(lamps), new T.PointsMaterial({
-      color: 0xffdc9a, map: glow, size: 5.4, transparent: true,
+      color: 0xffecd2, map: glow, size: 7.3, transparent: true,
       depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, fog: false,
     }));
     halos.visible = false;
     scene.add(halos);
     const m = new T.Matrix4();
     for (const lamp of lamps) {
-      m.makeRotationX(-Math.PI / 2).scale(v.set(5.9, 5.9, 1));
+      m.makeRotationX(-Math.PI / 2).scale(v.set(9.6, 9.6, 1));
       m.setPosition(lamp.x, geo.height(lamp.x, lamp.z) + 0.08, lamp.z);
       pools.setMatrixAt(pools.count++, m);
     }
     pools.instanceMatrix.needsUpdate = true;
+
+    // Keep the number of real lights independent of campus size. Distant
+    // lamps use only the shared batched pools. Cross-fade as the eye moves.
+    const sources=lamps.map(p=>({p,color:0xffd49e,intensity:p.y>6?95:42,range:17}));
+    const hall=world.shops.find(t=>t.shop.id===932310170)?.shop;
+    if(hall) sources.push({p:window.PixelAvenue.point(T,world,hall.east,2.38,hall.north+1.52),
+      color:0x75caff,intensity:17,range:7});
+    sources.push({p:window.PixelAvenue.point(T,world,-105.86,1.91,383.95),
+      color:0xb3dcff,intensity:6,range:7});
+    // Cool light from the corridor fades towards the street and the courtyard.
+    sources.push({p:window.PixelAvenue.point(T,world,-131.83,4.67,331.54),
+      color:0xffbc72,intensity:27,range:12});
+    for(const n of [321.2,306.5]) sources.push({
+      p:window.PixelAvenue.point(T,world,-129.42+(n-326.76)*.05,1.91,n),
+      color:0x7bd8ff,intensity:10,range:10});
+    const lights=[new T.PointLight(),new T.PointLight()];
+    for(const light of lights) {
+      light.intensity=0;
+      scene.add(light);
+    }
+    function nearbyLights(eye,night) {
+      let first,second,third=32*32;
+      if(night>0) for(const site of sources) {
+        const d=site.d=site.p.distanceToSquared(eye);
+        if(d>=third) continue;
+        if(!first || d<first.d) {
+          if(second) third=second.d;
+          second=first; first=site;
+        } else if(!second || d<second.d) {
+          if(second) third=second.d;
+          second=site;
+        } else third=d;
+      }
+      for(let i=0;i<2;i++) {
+        const light=lights[i],site=i?second:first;
+        if(!site) { light.intensity=0; continue; }
+        light.position.copy(site.p);
+        light.distance=site.range;
+        light.color.set(site.color);
+        light.intensity=site.intensity*night*clamp((third-site.d)/115);
+      }
+    }
 
     // Fit each shadow to the local terrain tangent, using the trunk's height
     // as the sampling level so trees underneath the walkway stay underneath.
@@ -169,16 +213,16 @@
     const previous = new T.Vector3(Infinity, 0, Infinity);
     const contactCenter=previous.clone();
     let lastSun = -Infinity, lastQuality, lastSeason;
-    function update(anchor, minutes, weather, quality,dt=0,season) {
+    function update(anchor, minutes, weather, quality,dt=0,season,eye=anchor) {
       wind.value+=dt*(weather==='wind'?3.1:1.5);
       sway.value=weather==='wind'?.045:weather==='rain'?.021:.008;
-      const angle = (minutes / 60 - 6) * Math.PI / 12;
-      const altitude = Math.sin(angle);
+      const {east,south,up:altitude}=window.PixelLandscape.sunlight(minutes,season);
       const cloud = weather === 'rain' || weather === 'snow' || weather === 'fog';
       const night = clamp((0.24 - altitude) / 0.21);
       illuminate(night);
+      nearbyLights(eye,night);
       pools.visible = halos.visible = lamps.length > 0 && night > 0;
-      pools.material.opacity = 0.43 * night;
+      pools.material.opacity = 0.24 * night;
       halos.material.opacity = (cloud ? 1 : 0.88) * night;
       const direct = clamp((altitude + 0.04) / 0.19) * (cloud ? 0.42 : 1);
       shadows.visible = direct > 0 && trees.length > 0;
@@ -205,8 +249,8 @@
       lastQuality = quality;
       lastSeason=season;
       const reach = quality === 'low' ? 74 : 145;
-      const sunX = Math.cos(angle), horizontal = Math.hypot(sunX, 0.47);
-      const ux = -sunX / horizontal, uz = -0.47 / horizontal;
+      const horizontal=Math.hypot(east,south);
+      const ux = -east / horizontal, uz = -south / horizontal;
       const slope = Math.min(2.25, horizontal / Math.max(0.075, altitude));
       shadows.count = 0;
       for (const tree of nearby.near(anchor,reach)) {
@@ -225,7 +269,7 @@
     }
 
     function dispose() {
-      scene.remove(shadows, pools, halos, contacts);
+      scene.remove(shadows, pools, halos, contacts,...lights);
       contacts.dispose();
       shadows.dispose();
       pools.dispose();

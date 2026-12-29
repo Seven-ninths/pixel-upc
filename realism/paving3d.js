@@ -127,13 +127,27 @@
         '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(mat3(viewMatrix)*vec3(0.,1.,0.));');
     };
     const groups=[],matrix=new T.Matrix4(),size=new T.Vector3(),color=new T.Color();
-    for(const patch of patches.values()) {
+    // A single grass patch behind the stone seat shares the existing
+    // tuft geometry and view-distance fade. Keep the path and paving bare.
+    if(courts?.eastWalk) {
+      const {seat,wall}=courts.eastWalk,strip=[];
+      const end=seat.n-seat.halfLength-.12;
+      for(let i=0;i<1650;i++) {
+        const x=wall.x+wall.halfWidth+.18+9.4*rnd(),n=end-5.86*rnd();
+        const clump=Math.sin(x*1.14+n)*Math.sin(n*2.7);
+        const tall=((x-seat.x)/2.39)**2+((n-end+1.86)/1.19)**2<1;
+        strip.push({p:at(x,-.008,n),angle:6.283*rnd(),size:(tall?2.6:1.12)+rnd()*.71+clump*.41,
+          tone:.71+.43*rnd(),straw:tall?.81:.47});
+      }
+      patches.set('seat',strip);
+    }
+    for(const [key,patch] of patches) {
       const grass=new T.InstancedMesh(tuft,leaf,patch.length);
-      patch.forEach(({p,angle,size:h,tone},i)=>{
+      patch.forEach(({p,angle,size:h,tone,straw=0},i)=>{
         grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(h,h,h)).setPosition(p));
-        grass.setColorAt(i,color.setRGB(.19*tone,.32*tone,.083*tone));
+        grass.setColorAt(i,color.setRGB((.19+straw)*tone,(.32+.24*straw)*tone,(.083+.105*straw)*tone));
       });
-      grass.name='校园绿地 · 近景草叶';
+      grass.name=key==='seat'?'南堂方向 · 座后草丛':'校园绿地 · 近景草叶';
       grass.receiveShadow=true;
       grass.computeBoundingSphere();
       scene.add(grass);
@@ -303,6 +317,222 @@
     return mesh;
   }
 
+  // Use the same projected joints on the baked terrain and on the
+  // raised, batched footways. The asphalt and tactile strips remain separate.
+  const graniteWalk=`
+    uniform sampler2D paverGrain;
+    vec3 graniteWalk(vec2 uv,vec3 original,float ao) {
+      vec2 a=mat2(.99906,-.04326,.04326,.99906)*(uv-vec2(-205.85,353.92));
+      vec2 b=mat2(-.04332,-.99906,.99906,-.04332)*(uv-vec2(-224.79,321.));
+      vec2 court=uv-vec2(9.3,407.94);
+      bool plaza=abs(court.x)<6.75 && ((uv.y>404. && uv.y<459.) || (uv.y>489.5 && uv.y<550.5));
+      bool east=abs(a.y)<2.04 && abs(a.x)<20.85;
+      bool south=abs(b.y)<2.05 && abs(b.x)<18.05;
+      vec2 lab=vec2(uv.x-81.7,uv.y-(572.88+(uv.x-50.79)*.02229));
+      bool sidewalk=abs(lab.y)<1.32 && uv.x>51. && uv.x<133.9;
+      bool landing=uv.x>76.5 && uv.x<86.12 && uv.y>562.4 && lab.y<=-1.28;
+      bool link=abs(lab.x)<1.55 && lab.y>1.29 && lab.y<5.6;
+      bool shoulder=uv.x>131.45 && uv.x<285.32 && abs(uv.y-579.54-(uv.x-155.33)*.043)<1.25;
+      vec2 q=(sidewalk||link||shoulder)?lab:landing?uv-vec2(76.5,562.4):plaza?court:(east?a:b);
+      vec2 pitch=plaza?vec2(.5625):vec2(.625,.49);
+      if(landing) pitch=vec2(.74,.555);
+      if(sidewalk||link||shoulder) pitch=vec2(.62,.43);
+      if(plaza && uv.y>480.) q.y-=85.13;
+      vec2 tile=q/pitch;
+      if(east||south) tile.x+=.5*mod(floor(tile.y),2.);
+      vec2 stamp=max(vec2(.001),fwidth(uv)/pitch);
+      if(!plaza && !east && !south && !sidewalk && !landing && !link && !shoulder) return original;
+      vec2 edges=.5-abs(fract(tile)-.5);
+      vec2 seam=(1.-smoothstep(vec2(.001),.56*stamp+.007,edges))*min(vec2(1.),.032/stamp);
+      float seed=fract(52.982*fract(dot(floor(tile),vec2(.06711056,.00583715))));
+      float fleck=texture2D(paverGrain,q*1.67).r;
+      float wear=texture2D(paverGrain,q*.107).r;
+      vec3 slab=mix(vec3(.29,.289,.28),vec3(.436,.433,.404),seed*.62+.38*wear);
+      if(plaza) {
+        float dark=max(1.-step(.51,abs(mod(tile.y,12.)-6.5)),1.-step(.5,abs(abs(tile.x)-4.5)));
+        slab=mix(slab,vec3(.158,.122,.115)*(.82+.37*seed),dark*.88);
+        slab*=.76+.24*smoothstep(0.,.64,abs(abs(q.x)-3.05));
+      }
+      if(landing) {
+        float chess=mod(floor(tile.x)+floor(tile.y),2.);
+        slab*=mix(.69,1.04,chess);
+        if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
+      }
+      if(sidewalk) slab*=.81+.19*smoothstep(0.,.25,1.32-abs(lab.y));
+      slab*=.48+fleck*.77+.26*wear;
+      return slab*ao*(1.-.55*max(seam.x,seam.y));
+    }
+  `;
+
+  // One section repeated along the path. The wide stone on the square
+  // has a sloping face, while the narrow kerb dips at pedestrian openings.
+  function kerbStones(T,scene,world,courts,textures,sky) {
+    const profile=[[-.5,0,.36],[-.5,.48,.72],[-.27,.95,.99],[-.2,1,1.05],
+      [.43,1,1],[.5,.9,.85],[.5,0,.47]];
+    const pos=[],rgb=[],index=[],blocks=[],up=new T.Vector3(0,1,0);
+    for(const end of [-.5,-.481,.481,.5]) for(const [k,y,value] of profile) {
+      const lip=Math.abs(end)>.49;
+      pos.push(end,y*(lip?.92:1),k);
+      const c=value*(lip?.49:1);
+      rgb.push(c,c,c);
+    }
+    const stride=profile.length;
+    for(let i=0;i<3;i++) for(let j=0;j<stride-1;j++) {
+      const a=i*stride+j,b=a+stride;
+      index.push(a,a+1,b,b,a+1,b+1);
+    }
+    for(const i of [0,3*stride]) {
+      for(let j=1;j<stride-1;j++) {
+        if(i) index.push(i,i+j+1,i+j);
+        else index.push(i,i+j,i+j+1);
+      }
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    geometry.setIndex(index);geometry.computeVertexNormals();
+    const ground=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+    function row(a,b,width,height,raised=false) {
+      const delta=b.clone().sub(a),length=delta.length();
+      const count=Math.max(1,Math.round(length/.92));
+      const angle=Math.atan2(-delta.z,delta.x);
+      for(let i=0;i<count;i++) {
+        const p=a.clone().lerp(b,(i+.5)/count);
+        const h=raised?height:height*Math.min(1,.53+.47*Math.min(i,count-1-i));
+        const m=new T.Matrix4().makeRotationAxis(up,angle)
+          .scale(new T.Vector3(length/count,h,width)).setPosition(p);
+        const tint=new T.Color(raised?0xd2c4b2:0xaaa9a4).multiplyScalar(.945+.056*Math.sin(i*4.37+p.z));
+        blocks.push([m,tint]);
+      }
+    }
+    const junction=ground(-231.4,343.22);
+    for(const [x,n,end,side] of [[-229.49,299.17,41,1],[-181.51,345.38,46.8,-1],[-181.51,345.38,46.8,1]]) {
+      const axis=ground(x,n).sub(junction).normalize();
+      const across=new T.Vector3(axis.z,0,-axis.x);
+      const at=d=>junction.clone().addScaledVector(axis,d).addScaledVector(across,side*3.69);
+      row(at(9.25),at(end),.175,.115);
+    }
+    const path=(x,k)=>ground(x,352.81+(x+231.4)*.0433+k);
+    for(const [a,b] of [[-222.4,-210.4],[-205,-185.3]]) {
+      row(path(a,-2.02),path(b,-2.02),.16,.096);
+    }
+    const beds=courts?.forecourtBeds||[];
+    for(const {x,n,halfWidth:w,halfLength:l} of beds) {
+      for(const sign of [-1,1]) {
+        row(ground(x+sign*(w-.11),n+sign*l),ground(x+sign*(w-.11),n-sign*l),.22,.194,true);
+        row(ground(x-sign*(w-.22),n+sign*(l-.11)),ground(x+sign*(w-.22),n+sign*(l-.11)),.22,.194,true);
+      }
+    }
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{paver:{value:textures.stone},wet:sky.wet});
+      shader.vertexShader='varying vec3 stonePos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nstonePos=(instanceMatrix*vec4(position,1.)).xyz;');
+      shader.fragmentShader='varying vec3 stonePos; uniform sampler2D paver; uniform float wet;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float grain=texture2D(paver,stonePos.xz*1.17+stonePos.y).r;
+          diffuseColor.rgb*=(.57+.85*grain)*(1.-.22*wet);`);
+    };
+    const mesh=new T.InstancedMesh(geometry,mat,blocks.length);
+    mesh.name='人行道 · 分段花岗岩路缘';
+    blocks.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
+    mesh.castShadow=mesh.receiveShadow=true;
+    scene.add(mesh);
+    if(beds.length) {
+      const soil=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial({color:0x453825}),beds.length);
+      soil.name='主楼前 · 树池土层';
+      beds.forEach(({x,n,halfWidth:w,halfLength:l},i)=>soil.setMatrixAt(i,
+        new T.Matrix4().makeRotationY(world.northAngle).scale(new T.Vector3(w*2-.31,.164,l*2-.31)).setPosition(ground(x,n).setY(.082))));
+      soil.receiveShadow=true;scene.add(soil);
+    }
+    return mesh;
+  }
+
+  // On the library–Nantang walk the wall is faced in irregular stones.
+  // Clip a jittered grid into individual facets at load time. The joints
+  // are recessed to catch the grazing winter light from both directions.
+  function seatWall(T,scene,world,plan,textures) {
+    const {wall,seat}=plan,frame=new T.Group();
+    frame.name='图书馆往南堂 · 拼石矮墙与木座';
+    frame.position.copy(window.PixelAvenue.point(T,world,0,0,0));
+    frame.rotation.y=world.northAngle;
+    scene.add(frame);
+    let seed=450;
+    const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const points=[],rgb=[],faces=[];
+    function facing(width,height,loc) {
+      const nx=Math.ceil(width/.41),ny=Math.ceil(height/.37),sites=[];
+      for(let y=0;y<ny;y++) for(let x=0;x<nx;x++)
+        sites.push([(x+.12+.76*rand())*width/nx,(y+.14+.72*rand())*height/ny]);
+      for(const a of sites) {
+        let ring=[[0,0],[width,0],[width,height],[0,height]];
+        for(const b of sites) {
+          if(a===b) continue;
+          const dx=b[0]-a[0],dy=b[1]-a[1];
+          if(dx*dx+dy*dy>1.6) continue;
+          const cut=([x,y])=>dx*(x-(a[0]+b[0])*.5)+dy*(y-(a[1]+b[1])*.5);
+          const next=[];
+          for(let j=0;j<ring.length;j++) {
+            const p=ring[j],q=ring[(j+1)%ring.length],f=cut(p),g=cut(q);
+            if(f<=0) next.push(p);
+            if((f<=0)!==(g<=0)) next.push([p[0]+(q[0]-p[0])*f/(f-g),p[1]+(q[1]-p[1])*f/(f-g)]);
+          }
+          ring=next;
+        }
+        const color=new T.Color([0xceae84,0xafa597,0xd0b897,0xc3a781,0xaea997,0xddc6a5][Math.floor(rand()*6)]);
+        const k=points.length/3,h=.013+rand()*.012;
+        for(const [x,y] of ring) for(const r of [1,.956]) {
+          points.push(...loc(a[0]+r*(x-a[0]),a[1]+r*(y-a[1]),r===1?0:h));
+          const v=(r===1?.36:1)*(.92+.14*rand());
+          rgb.push(v*color.r,v*color.g,v*color.b);
+        }
+        for(let j=0;j<ring.length;j++) {
+          const i=k+2*j,m=k+2*((j+1)%ring.length);
+          faces.push(i,m,i+1,m,m+1,i+1);
+          if(j>0 && j<ring.length-1) faces.push(k+1,i+1,m+1);
+        }
+      }
+    }
+    const boxes=[];
+    for(const b of [wall,seat]) {
+      const {x,n,halfWidth:w,halfLength:l}=b,top=b===wall?b.height:b.height-.069;
+      boxes.push([x,top*.5,n,2*w,top,2*l,0x756956]);
+      for(const sign of [1,-1]) {
+        facing(2*l,top,(q,y,h)=>[x+sign*(w+h),y,-n+sign*(l-q)]);
+        facing(2*w,top,(q,y,h)=>[x+sign*(q-w),y,-n+sign*(l+h)]);
+      }
+      if(b===wall) boxes.push([x,top,n,2*w+.03,.028,2*l+.02,0xc5b092]);
+      else for(let j=0;j<5;j++) for(let k=0;k<3;k++)
+        boxes.push([x+(k-1)*2*w/3,top+.033,n+(j-2)*.127,2*w/3-.009,.066,.12,j%2?0x704033:0x824834]);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    g.setIndex(faces);g.computeVertexNormals();g.computeBoundingBox();
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.grain={value:textures.stone};
+      shader.vertexShader='varying vec3 rock;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nrock=position;');
+      shader.fragmentShader='varying vec3 rock;uniform sampler2D grain;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 st=vec2(rock.x+rock.z,rock.y);
+        diffuseColor.rgb*=(.48+.7*texture2D(grain,st*1.76).r+.36*texture2D(grain,st*.49).r)
+          *(.53+.47*smoothstep(.0,.36,rock.y));`);
+    };
+    const facets=new T.Mesh(g,mat);
+    const core=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),boxes.length);
+    boxes.forEach(([x,y,n,w,h,d,tint],i)=>{
+      core.setMatrixAt(i,new T.Matrix4().makeScale(w,h,d).setPosition(x,y,-n));
+      core.setColorAt(i,new T.Color(tint));
+    });
+    core.castShadow=core.receiveShadow=facets.receiveShadow=true;
+    frame.add(core,facets);
+    return frame;
+  }
+
   function build(T, scene, root, geo, world, textures, trees=[],sky,courts) {
     const gardenMap=textures.gardens=gardenMask(T,courts);
     const scale = world.geo.unitsPerMeter;
@@ -385,6 +615,8 @@
       if (!mesh.isMesh || !mesh.material.name.includes('校内道路')) return;
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
+        shader.uniforms.winterSky=sky.winterSky;
+        shader.uniforms.paverGrain={value:textures.stone};
         shader.uniforms.gardenMap={value:gardenMap};
         shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
         shader.uniforms.grain={value:textures.turf};
@@ -394,7 +626,7 @@
         shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = graniteWalk+'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ; uniform float winterSky;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -475,6 +707,19 @@
           // Xueyuan. No unverified lines, equipment, signs or colliders.
           vec3 track=vec3(.295,.134,.084)*(.76+.32*noiseValue+.15*lawn);
           diffuseColor.rgb=mix(diffuseColor.rgb,track*contactAO,smoothstep(.35,.65,plot.b));
+          vec3 straw=vec3(.253,.18,.107)*(.53+1.04*noiseValue+.69*(lawn-.5));
+          float district=(1.-smoothstep(55.,87.,abs(uv.x+230.)))*(1.-smoothstep(62.,84.,abs(uv.y-354.)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*green*district*.81);
+          vec2 winterBed=abs(uv-vec2(93.,567.));
+          float dry=(1.-smoothstep(37.,60.,winterBed.x))*(1.-smoothstep(10.,28.,winterBed.y));
+          dry=max(dry,green*(1.-smoothstep(126.,168.,abs(uv.x-160.)))*(1.-smoothstep(16.,39.,abs(uv.y-569.))));
+          // The grass behind the seat is straw coloured even under the
+          // cool blue winter skylight. Use the same extent as the tufts.
+          vec2 patchDist=abs(uv-vec2(92.78,568.27));
+          float seatGrass=(1.-smoothstep(4.44,4.84,patchDist.x))*(1.-smoothstep(2.7,3.13,patchDist.y));
+          straw*=1.+seatGrass*(.41+.47*noiseValue);
+          diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*dry*.88);
+          diffuseColor.rgb=graniteWalk(uv,diffuseColor.rgb,contactAO);
 `);
       };
     });
@@ -585,9 +830,17 @@
         }
       }
     }
+    if(courts?.eastWalk) {
+      const line=courts.eastWalk.shoulder.map(([x,n])=>localPoint(x,n));
+      for(let i=1;i<line.length;i++) {
+        strip('service',line[i-1],line[i],.907);
+        cap('service',line[i],.906);
+      }
+    }
     // Keep openings around existing trunks where the courtyard is paved.
     const wells=[];
     for (const tree of trees) {
+      if (tree.inBed) continue;
       if (tree.row) {
         wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
         continue;
@@ -722,23 +975,28 @@
       if (style.texture===brick) {
         surface.material.customProgramCacheKey=()=>'stoneWalk';
         surface.material.onBeforeCompile=shader=>{
-          Object.assign(shader.uniforms,{contact:{value:ao},mapUV:{value:mapUV},wet:sky.wet,stone:{value:textures.stone}});
+          Object.assign(shader.uniforms,{contact:{value:ao},mapUV:{value:mapUV},wet:sky.wet,
+            gateXZ:{value:new T.Vector2(cos(235.5,435),sin(235.5,435))},paverGrain:{value:textures.stone}});
           shader.vertexShader='uniform mat3 mapUV; varying vec2 contactUV;\n'+shader.vertexShader.replace(
             '#include <begin_vertex>', '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy;');
-          shader.fragmentShader='varying vec2 contactUV; uniform float wet; uniform sampler2D contact,stone;\n'+shader.fragmentShader.replace(
+          shader.fragmentShader=graniteWalk+'varying vec2 contactUV; uniform vec2 gateXZ; uniform float wet; uniform sampler2D contact;\n'+shader.fragmentShader.replace(
             '#include <map_fragment>', `
             #include <map_fragment>
-            float grain=texture2D(stone,vMapUv*1.92).r;
-            float weathering=texture2D(stone,vMapUv*.21).r;
+            float grain=texture2D(paverGrain,vMapUv*1.92).r;
+            float weathering=texture2D(paverGrain,vMapUv*.21).r;
             float occlusion=texture2D(contact,contactUV).r;
-            diffuseColor.rgb*=occlusion*(.54+.29*grain+.275*weathering)*(1.-.23*wet);
+            diffuseColor.rgb*=occlusion*(.54+.29*grain+.275*weathering);
+            vec2 en=(vMapUv/.18-gateXZ)*vec2(1.,-1.);
+            diffuseColor.rgb=graniteWalk(en,diffuseColor.rgb,occlusion)*(1.-.23*wet);
             `);
         };
       }
       surface.receiveShadow = true;
       scene.add(surface);
     }
+    if(courts?.eastWalk) seatWall(T,scene,world,courts.eastWalk,textures);
+    kerbStones(T,scene,world,courts,textures,sky);
     return avenueDetail(T,scene,world,sky,textures,courts);
   }
-  window.PixelPaving3D = {build,avenueDetail,treeWells,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,treeWells,medians,vergeAt};
 })();

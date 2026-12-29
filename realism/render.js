@@ -333,6 +333,20 @@
       if (surface.kind === 'east-footbridge') drawModelSurface(ctx, surface, unit);
     }
     for (const building of world.buildings) drawRoof(ctx, building, unit);
+    // A covered walk needs to remain visible over the roof on both maps.
+    if(world.passage18) {
+      const {northDoor:n,southDoor:s}=world.passage18;
+      ctx.save();
+      path(ctx,[n.first,n.last,s.first,s.last]);
+      ctx.fillStyle='#f5ead1';
+      ctx.fill();
+      path(ctx,[n.center,s.center],false);
+      ctx.lineWidth=unit*.97;
+      ctx.strokeStyle='#546960';
+      ctx.setLineDash([unit*2,unit*1.55]);
+      ctx.stroke();
+      ctx.restore();
+    }
     for (const surface of world.details) {
       if (surface !== track && surface !== pitch && surface.kind !== 'east-footbridge') drawModelSurface(ctx, surface, unit);
     }
