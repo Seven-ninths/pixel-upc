@@ -81,7 +81,7 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=43f024a', window.PixelArchitecture], ['avenue3d.js?v=43f024a', window.PixelAvenue],
+      ['architecture3d.js?v=43f024a', window.PixelArchitecture], ['avenue3d.js?v=4207edc', window.PixelAvenue],
       ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=43f024a', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
       ['landscape3d.js?v=43f024a', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],

@@ -848,45 +848,69 @@
   function pedestrians(T,world) {
     const clothes=[0xe2d9c2,0x465c74,0x7d3b44,0x354243,0x456c69,0xdfbf88,0x908e95];
     // The main avenue has two outer pavements. Leave the junctions clear.
-    const sidewalks=[];
-    for (const x of [-17.56,22.1]) {
-      for (const [start,end] of [[36,81],[102,156],[236,311]]) {
-        sidewalks.push([x,start,x,end]);
-      }
-    }
+    // At the seven obstructions in the model the route either splits
+    // around the trunk or both lanes bend to the wider side. Each entry
+    // gives northing, lateral centre shift and half spacing in metres.
+    const sidewalks=[
+      [-17.56,36,-17.56,81],
+      [-17.56,102,-17.56,156,[[126.2,0,.68]]],
+      [-17.56,236,-17.56,311,[[262.44,.55,.31],[296.4,-.36,.37]]],
+      [22.1,36,22.1,81,[[46.3,0,.68],[80.2,-.37,.37]]],
+      [22.1,102,22.1,156],
+      [22.1,236,22.1,311,[[250.36,.32,.42],[284.37,.27,.42]]],
+    ];
     // At the Huadong Road junction the old route ran through the asphalt.
     // Pedestrians take the north pavement. Two-way bicycle traffic stays
     // beside the kerb on the approach to the marked intersection.
     const bikeLane=[-229.83,308,-231.34,342.3];
-    const routes=[...walks,...sidewalks,[9.3,410,9.3,549],[55,eastWalk.centre(55),131,eastWalk.centre(131)],bikeLane].map((line,i)=>{
+    const plaza=[9.3,410,9.3,549],lab=[55,eastWalk.centre(55),131,eastWalk.centre(131)];
+    const routes=[...walks,...sidewalks,plaza,lab,bikeLane].map((line,i)=>{
       const walk=i===2?[-186.1,354.77,-224.93,353.09]:line;
-      const [x,y,u,v]=walk;
+      const [x,y,u,v,bends=[]]=walk;
       const start=point(T,world,x,.04,y),end=point(T,world,u,.04,v);
       const tangent=end.clone().sub(start),span=tangent.length();
       tangent.normalize();
       const side=new T.Vector3(-tangent.z,0,tangent.x);
       const centre=start.clone().lerp(end,.5);
-      return {start,tangent,span,side,centre};
+      return {start,tangent,span,side,centre,bends,north:y,
+        spacing:line===plaza?.92:line===lab?.89:.42,phaseShift:line===lab?7:0};
     });
     const loopPos=new T.Vector3();
     return (actors,focus,elapsed,minutes)=>{
       if (minutes<360 || minutes>1340) return;
       for (let row=0;row<routes.length;row++) {
-        const {start,tangent,span,side,centre}=routes[row];
+        const {start,tangent,span,side,centre,bends,north,spacing,phaseShift}=routes[row];
         if (focus.distanceToSquared(centre)>155*155) continue;
         const residential=row<walks.length;
         const cycling=row===routes.length-1;
         const count=cycling ? 3 : residential ? 9 : 4;
         for(let i=0;i<count;i++) {
           const speed=cycling?3.15+i*.19:1.18+(i%3)*.11;
-          const phase=(elapsed*speed+(i*17.41+row*9.13))%(2*span);
-          const forward=phase<span ? 1 : -1;
-          const along=span-Math.abs(phase-span);
-          const lane=(cycling ? 2.36 : residential ? .49+.19*(i%3) : .42)*forward;
-          const nearEnd=Math.min(along,span-along);
-          const offset=lane*Math.min(1,nearEnd/1.5);
+          // Two straight lanes joined by half circles. Measure phase in
+          // metres of arc length so the walkers turn without reversing in place.
+          const radius=cycling?2.36:residential?.49+.19*(i%3):spacing;
+          const arc=radius*Math.PI/2,half=span+2*(arc-radius);
+          const phase=(elapsed*speed+i*17.41+row*9.13+phaseShift)%(2*half);
+          const forward=phase<half ? 1 : -1;
+          const progress=half-Math.abs(phase-half);
+          const end=progress>half*.5;
+          const gap=end?half-progress:progress;
+          const turn=gap<arc?gap/radius:Math.PI*.5;
+          const run=Math.sin(turn),across=(end?-1:1)*Math.cos(turn);
+          const distance=gap<arc?radius*(1.-Math.cos(turn)):gap-arc+radius;
+          const along=end?span-distance:distance;
+          let offset=forward*radius*run,drift=across;
+          for(const [n,shift,width] of bends) {
+            const delta=north+along-n,t=(Math.abs(delta)-.65)/2.4;
+            if(t>=1) continue;
+            const weight=t<=0?1:1-t*t*(3-2*t);
+            const slope=t<=0?0:-6*t*(1-t)*Math.sign(delta)/2.4;
+            const amount=shift+forward*(width-radius)*run;
+            offset+=weight*amount;
+            drift+=slope*forward*run*amount+weight*across*(width-radius)/radius;
+          }
           loopPos.copy(start).addScaledVector(tangent,along).addScaledVector(side,offset);
-          const yaw=Math.atan2(tangent.x*forward,tangent.z*forward);
+          const yaw=Math.atan2(tangent.x*forward*run+side.x*drift,tangent.z*forward*run+side.z*drift);
           actors.push({kind:'passerby',id:'path-'+row+'-'+i,x:loopPos.x,y:loopPos.y,z:loopPos.z,
             moving:true,cycling,speed,yaw,entity:{color:clothes[(i+row)%clothes.length]}});
         }
