@@ -133,7 +133,7 @@ window.PixelEngine = { THREE, GLTFLoader };
 
 ## 荟萃路与华东路交叉口
 
-[荟萃苑](https://www.openstreetmap.org/way/924350765)、[9 号公寓](https://www.openstreetmap.org/way/924350831)和 [18 号公寓](https://www.openstreetmap.org/way/932310170)以模型和地图轮廓为准。南阶、白色廊架、路牌、斑马线、树池、冬季树干涂白、盲道、阳台外挑和晾衣参考项目提供的街景照片。台阶数量、栏杆高度和细部位置为估计。中国银行的指示牌根据照片和[校方网点资料](https://gzc.upc.edu.cn/2025/1210/c22664a479551/page.htm)还原，不标记实际入口。没有使用街景原图或照片中的车牌。按 Shift + G 反向浏览，第 33 至 39 个机位为街景。
+[荟萃苑](https://www.openstreetmap.org/way/924350765)、[9 号公寓](https://www.openstreetmap.org/way/924350831)和 [18 号公寓](https://www.openstreetmap.org/way/932310170)以模型和地图轮廓为准。南阶、白色廊架、路牌、斑马线、树池、冬季树干涂白、盲道、阳台外挑和晾衣参考项目提供的街景照片。台阶数量、栏杆高度和细部位置为估计。中国银行的指示牌根据照片和[校方网点资料](https://gzc.upc.edu.cn/2025/1210/c22664a479551/page.htm)还原，不标记实际入口。没有使用街景原图或照片中的车牌。从地面按住 Shift 反向切换 G，第 3 至 11 次为街景。
 
 ### 风华路和 18 号公寓
 
@@ -142,3 +142,7 @@ window.PixelEngine = { THREE, GLTFLoader };
 18 号公寓的 [楼下步道](https://www.openstreetmap.org/way/924350863)穿过靠 19 号公寓的一端。沿地图步道与墙面的交点开口，保留上层，按实拍放置四根短柱。通行宽度和净高为估计，实景中不能据此判断净空。楼顶轮廓仍用于地图，地面碰撞按通道分开。冬季日照取校区纬度和近冬至的近似太阳赤纬，游戏时间以正午为太阳过中天时刻。
 
 [逸夫楼前东侧](https://www.openstreetmap.org/way/935425213)与[西侧](https://www.openstreetmap.org/way/935425214)、[工科楼与西区球场之间](https://www.openstreetmap.org/way/982163075)、[西区公寓旁](https://www.openstreetmap.org/way/930702747)、[唐岛湾餐厅南侧](https://www.openstreetmap.org/way/924350924)使用地图停车区域边界。工科楼旁按记录的 20 个车位绘制，其他标线、停放车辆、车流和人流为模拟。[西区运动场](https://www.openstreetmap.org/way/924350848)内沿用模型原有球场排布，篮架尺寸和位置未实测。
+
+### 图书馆与南堂步道
+
+主楼前树池跟随原有行道树位置，保留横向通道和旗台。图书馆往南堂段沿基础实验楼群 D 区南侧道路，向东衔接原有步道。灰色花岗岩、深色分带、球灯挂旗、白色窗框、绿色百叶、拼石矮墙和木座参考冬季实拍制作。墙座位置、铺装尺寸和树距为估计，未加入照片原图或新的实测地图点。

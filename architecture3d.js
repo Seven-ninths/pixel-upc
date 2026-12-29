@@ -468,6 +468,24 @@
         }
         if(profile) {
           teachingFace(kind,profile,band,trim,width,bays,top,bottom,floors);
+          if(kind==='foundation' && node.parent.name==='基础实验楼群D区' && south && width>60 && floors>1) {
+            // Paired white returns and inset green sun screens seen across
+            // the library walk. Align with the existing upper gallery bays.
+            for(let j=2;j<bays-1;j+=4) {
+              const pos=j/bays,steel=0x406259,white=0xeeeae0;
+              const lo=bottom-2.41,hi=top+.88;
+              for(const sign of [-1,1]) {
+                band((lo+hi)*.5,.21,hi-lo,.52,pos+sign*.72/width,1.55,white);
+                band(hi-.1,.21,.2,1.72,pos+sign*.72/width,.73,white);
+              }
+              for(const y of [lo,hi]) band(y,1.66,.23,.52,pos,1.55,white);
+              for(let row=0;row<=floors;row++) {
+                const y=bottom+row*level-1.46;
+                band(y,1.25,1.37,.12,pos,1.43,0x304346);
+                for(let k=-2;k<=2;k++) trim(y+k*.278,1.26,.13,.25,pos,1.61,steel);
+              }
+            }
+          }
           if(kind==='eng_abc' && ((south && width>38 && width<46) ||
             (east>.8 && width>20 && width<25))) {
             engineeringEnd(band,trim,width,bottom,top,level,side);

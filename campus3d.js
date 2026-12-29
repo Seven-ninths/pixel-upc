@@ -993,6 +993,7 @@
     return {
       drive:motion.drive, brake:motion.brake, cancelJump:motion.cancelJump,
       draw, jump, relative, clear, resize, recenter, toggleCamera, toggleAerial, nextComposition, quality, reset, face,
+      walkStart:key=>window.PixelAvenue.walkStart(T,world,geo,key),
       correctRoute: geo.correctRoute, landing: geo.landing, approach:geo.approach,
       sound(value) { audio?.sound(value); },
       mute() { audio?.update({dt:0,paused:true}); },
@@ -1008,21 +1009,29 @@
         sleeves?.dispose();
         shade?.dispose();
         geo.dispose();
-        const resources=new Set(Object.values(textures));
-        scene.traverse(node=>{
-          if (node.geometry) resources.add(node.geometry);
-          if (node.material) {
-            resources.add(node.material);
-            if (node.material.map) resources.add(node.material.map);
-          }
-          if (node.customDepthMaterial) resources.add(node.customDepthMaterial);
-          if (node.shadow) node.shadow.dispose();
-          if (node.isInstancedMesh) node.dispose();
-        });
-        for (const item of resources) item.dispose();
+        disposeScene(scene,textures);
         renderer.dispose();
       },
     };
   }
-  window.PixelScene3D = { create };
+  // The landscape cache also contains scalar shader uniforms, such as
+  // the winter whitewash strength. Only actual textures own GPU storage.
+  function disposeScene(scene,textures) {
+    const resources=new Set(Object.values(textures).filter(value=>value?.isTexture));
+    function material(mat) {
+      if(!mat || resources.has(mat)) return;
+      resources.add(mat);
+      for(const value of Object.values(mat)) if(value?.isTexture) resources.add(value);
+    }
+    scene.traverse(node=>{
+      if(node.geometry) resources.add(node.geometry);
+      if(Array.isArray(node.material)) node.material.forEach(material);
+      else material(node.material);
+      material(node.customDepthMaterial);
+      if(node.shadow) resources.add(node.shadow);
+      if(node.isInstancedMesh) resources.add(node);
+    });
+    for(const item of resources) item.dispose();
+  }
+  window.PixelScene3D = { create, disposeScene };
 })();

@@ -194,7 +194,7 @@ test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
 
 test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
   const shots=window.PixelAvenue.viewpoints(T,world);
-  assert.equal(shots.length,41);
+  assert.equal(shots.length,43);
   const {shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
   for(const {name,focus,bearing,pitch,distance} of shots.slice(12,-2)) {
     const a=bearing-world.northAngle;
@@ -830,4 +830,98 @@ test('街角弯臂灯的光源在灯头下方，住宅区域路口和通道可�
   }
   const shots=window.PixelAvenue.viewpoints(T,world);
   assert.deepEqual(shots.slice(-9,-6).map(t=>t.name),['风华路警务室','十八号楼下通道','后勤服务大厅']);
+});
+
+test('主楼前的铺装、冬季树位和碰撞对齐，行人和自行车能纵穿步道并从树池间横穿',()=>{
+  const beds=courts.forecourtBeds;
+  const site=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+  const free=(x,n)=>{
+    const p=site(x,n);
+    assert.ok(!geo.blocked(p.x,p.z,0),x+' / '+n);
+  };
+  assert.ok(beds.length>=24 && beds.filter(b=>b.lamp).length>=4);
+  const trunks=trunksInModel.concat(courts.plants).filter(t=>t.inBed && t.winterBare);
+  assert.equal(trunks.length,beds.length);
+  for(const {x,n,halfWidth:w,halfLength:l} of beds) {
+    const p=site(x,n);
+    assert.ok(trunks.some(t=>Math.hypot(t.x-p.x,t.z-p.z)<.85));
+    const edge=site(x+w-.05,n-l+.1);
+    assert.ok(geo.blocked(edge.x,edge.z,0));
+    assert.ok(geo.blocked(edge.x,edge.z,.56));
+    for(let offset=-2;offset<=2;offset+=.2) free(x+offset,n+3.375);
+  }
+  for(let n=406;n<=550;n+=.2) for(const x of [8.3,9.3,11.45]) {
+    // The original oval at the flag extends to x=7.7, inside the line
+    // of the western beds. Stay on the paved side of that island.
+    free(x,n);
+    const p=site(x,n),m=geo.toMap(p.x,p.z);
+    assert.ok(!collisionAt(m.x,m.y));
+    assert.ok(geo.wheelClear(m,site(x,n+.13)));
+  }
+  const kerb=window.PixelPaving3D.kerbStones(T,new T.Scene(),world,courts,{},{});
+  assert.ok(kerb.count>beds.length*12);
+  const matrix=new T.Matrix4(),p=new T.Vector3();
+  for(let i=0;i<kerb.count;i++) {
+    kerb.getMatrixAt(i,matrix);
+    p.setFromMatrixPosition(matrix);
+    assert.ok(p.distanceTo(site(-231.4,343.22))>9);
+    assert.ok(p.distanceTo(site(-207.7,353.84))>2.5);
+  }
+});
+
+test('木座后的草丛留在石墙内侧，切到低画质、航拍或离开步道时隐藏',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const draw=window.PixelPaving3D.avenueDetail(T,scene,world,{}, {},courts);
+  const patch=scene.getObjectByName('南堂方向 · 座后草丛');
+  const {wall,seat}=courts.eastWalk;
+  const m=new T.Matrix4(),p=new T.Vector3();
+  const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+  for(let i=0;i<patch.count;i++) {
+    patch.getMatrixAt(i,m);
+    p.setFromMatrixPosition(m);
+    const x=(p.x-235.5)*c-(p.z-435)*s,n=-(p.x-235.5)*s-(p.z-435)*c;
+    assert.ok(x>wall.x+wall.halfWidth && n<seat.n-seat.halfLength);
+  }
+  camera.position.copy(window.PixelAvenue.point(T,world,seat.x,1.61,seat.n+1.6));
+  for(const [quality,aerial,visible] of [['high',false,true],['medium',false,true],['low',false,false],['high',true,false]]) {
+    draw(camera,quality,aerial,.016,'clear','winter');
+    assert.equal(patch.visible,visible);
+  }
+  camera.position.x+=60;
+  draw(camera,'high',false,.016,'clear','winter');
+  assert.ok(!patch.visible);
+});
+
+test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、前轮与镜头',()=>{
+  const {eastWalk,point,walkStart}=window.PixelAvenue;
+  const p=(x,n)=>point(T,world,x,0,n);
+  for(const name of ['nantang','plaza']) {
+    const spawn=walkStart(T,world,geo,name);
+    assert.ok(spawn && !collisionAt(spawn.x,spawn.y));
+  }
+  assert.equal(walkStart(T,world,geo,'constructor'),null);
+  const path=[[55,eastWalk.centre(55)],...eastWalk.shoulder];
+  for(let j=1;j<path.length;j++) {
+    const a=p(...path[j-1]),b=p(...path[j]),len=a.distanceTo(b);
+    for(let i=0;i<len;i+=.15) {
+      const q=a.clone().lerp(b,i/len),m=geo.toMap(q.x,q.z);
+      assert.ok(!collisionAt(m.x,m.y) && !geo.blocked(q.x,q.z,0),'segment '+j+' at '+i);
+      for(const d of [-.1,.1])
+        assert.ok(geo.wheelClear(m,a.clone().lerp(b,(i+d)/len)),'wheel '+j+' at '+i);
+    }
+  }
+  const wall=window.PixelPaving3D.seatWall(T,new T.Scene(),world,eastWalk,{});
+  const surface=wall.children[1].geometry;
+  assert.ok(surface.attributes.position.count>400);
+  assert.ok(surface.attributes.normal.array.every(Number.isFinite));
+  for(const b of [eastWalk.wall,eastWalk.seat]) {
+    const q=p(b.x,b.n),edge=p(b.x,b.n+b.halfLength+.71);
+    assert.ok(geo.blocked(q.x,q.z,0));
+    assert.ok(!geo.blocked(edge.x,edge.z,0));
+    assert.ok(!geo.wheelClear(geo.toMap(edge.x,edge.z),p(b.x,b.n+b.halfLength+.65)));
+    edge.y=q.y=b.height*.78;
+    assert.ok(geo.cameraDistance(edge,q.clone().sub(edge).normalize(),3)<1);
+  }
+  const sight=p(eastWalk.wall.x,eastWalk.wall.n);
+  assert.ok(geo.blocked(sight.x,sight.z,.57));
 });

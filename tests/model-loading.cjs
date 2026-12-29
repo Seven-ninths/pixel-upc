@@ -48,3 +48,19 @@ test('兼容旧网页和没有流式接口的浏览器', async () => {
   assert.deepEqual((await download('2',fallback)).received,[6,7]);
   assert.deepEqual((await download(undefined,new Response(Uint8Array.of(8)))).received,[8]);
 });
+
+test('3D 中断后跳过树干涂白参数，贴图、材质数组与共享模型均只释放一次',()=>{
+  const window={};
+  vm.runInNewContext(source,{window});
+  const freed=[];
+  const resource=name=>({dispose(){freed.push(name);}});
+  const map={...resource('bark'),isTexture:true};
+  const gloss={...resource('gloss'),isTexture:true};
+  const geometry=resource('stem'),material={...resource('wood'),map,roughnessMap:gloss};
+  const objects=[{geometry,material,isInstancedMesh:true,...resource('tree')},
+    {geometry,material:[material,resource('bench')],customDepthMaterial:material},
+    {shadow:resource('sun')}];
+  window.PixelScene3D.disposeScene({traverse:visit=>objects.forEach(visit)},
+    {stone:map,whitewash:{value:1},sky:{...resource('sky'),isTexture:true}});
+  assert.deepEqual(freed.sort(),['bark','bench','gloss','sky','stem','sun','tree','wood']);
+});

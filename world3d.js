@@ -108,8 +108,8 @@
     const triangle = new THREE.Triangle();
     const { a, b, c: d } = triangle;
 
-    function indexPost(x,z,low,high,radius,turns,car) {
-      const trunk = { x, z, low, high, turns, car, radiusSq: radius * radius };
+    function indexPost(x,z,low,high,radius,turns,rect) {
+      const trunk = { x, z, low, high, turns, rect, radiusSq: radius * radius };
       for (let i = tile(x - radius); i <= tile(x + radius); i++) {
         for (let j = tile(z - radius); j <= tile(z + radius); j++) (cell(i, j).trunks ??= []).push(trunk);
       }
@@ -127,15 +127,15 @@
       }
     }
 
-    // Parked vehicles need a rectangular footprint. Use the same rounded
+    // Parked vehicles and planters use rectangular footprints. Use the same
     // corners for a player, a leading bicycle wheel and a route connector.
     function hitsPost(post,x,z) {
       const dx=x-post.x,dz=z-post.z;
       if(dx*dx+dz*dz>=post.radiusSq) return false;
-      if(!post.car) return true;
-      const {c,s}=post.car;
-      const edge=Math.max(0,Math.abs(c*dx-s*dz)-.96);
-      const end=Math.max(0,Math.abs(s*dx+c*dz)-2.05);
+      if(!post.rect) return true;
+      const {c,s,w,h}=post.rect;
+      const edge=Math.max(0,Math.abs(c*dx-s*dz)-w);
+      const end=Math.max(0,Math.abs(s*dx+c*dz)-h);
       return edge*edge+end*end<clearance*clearance;
     }
     // Use the render poses in the same spatial grid as the original trunks.
@@ -166,11 +166,25 @@
         indexPost(p.x,p.z,0,3.46,clearance+.173,turns);
         indexCameraBox(p.x,p.z,world.northAngle,.16,.16,0,3.46);
       }
+      const walls=plan.eastWalk?[plan.eastWalk.wall,plan.eastWalk.seat]:[];
+      for(const {x,n,halfWidth:w,halfLength:h,lamp,height:top=.74} of [...(plan.forecourtBeds||[]),...walls]) {
+        const site=(u,v)=>window.PixelAvenue.point(THREE,world,x+u,0,n+v);
+        const p=site(0,0), angle=world.northAngle;
+        const turns=[-1,1].flatMap(i=>[-1,1].map(j=>site(i*(w+.62),j*(h+.62))));
+        indexPost(p.x,p.z,0,top,Math.hypot(w,h)+clearance,turns,
+          {c:Math.cos(angle),s:Math.sin(angle),w,h});
+        indexCameraBox(p.x,p.z,angle,w,h,0,top);
+        if(lamp) {
+          const q=site(-.78,-1.53);
+          indexPost(q.x,q.z,0,5.9,clearance+.09,turns);
+          indexCameraBox(q.x,q.z,angle,.09,.09,0,5.9);
+        }
+      }
       for(const {x,z,yaw} of plan.cars || []) {
         const c=Math.cos(yaw),s=Math.sin(yaw),turns=[];
         for(const side of [-1.45,1.45]) for(const d of [-2.65,2.65])
           turns.push(new THREE.Vector3(x+side*c+d*s,0,z-side*s+d*c));
-        indexPost(x,z,0,1.56,2.61,turns,{c,s});
+        indexPost(x,z,0,1.56,2.61,turns,{c,s,w:.96,h:2.05});
         indexCameraBox(x,z,yaw,.95,2.05,.16,1.01);
         indexCameraBox(x-.16*s,z-.16*c,yaw,.84,1.38,.96,1.56);
       }

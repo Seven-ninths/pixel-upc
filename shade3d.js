@@ -76,7 +76,7 @@
     const extra=window.PixelAvenue.planting(T,world,trees).concat(window.PixelGrounds.planting(T,world));
     const courts=window.PixelAvenue.precincts(T,world,geo,trees,extra);
     trees.push(...courts.plants);
-    const illuminate=window.PixelAvenue.paths(T,world,scene,lamps);
+    const illuminate=window.PixelAvenue.paths(T,world,scene,lamps,courts.forecourtBeds);
     lamps.push(...window.PixelFrontages.lights(T,world));
     const stems=new T.InstancedMesh(new T.CylinderGeometry(.084,.18,1,9),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);

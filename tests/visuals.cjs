@@ -79,7 +79,7 @@ test('幕墙按楼层和墙宽分窗，保留原轮廓',()=>{
   assert.deepEqual([...g.attributes.position.array],positions);
 });
 
-test('四十一个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
+test('四十三个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
   const geo=window.PixelWorld3D.create(T,new T.Group(),world);
   const {point}=window.PixelAvenue;
   const views=window.PixelAvenue.viewpoints(T,world);
@@ -87,7 +87,7 @@ test('四十一个取景点与南门共用地图坐标，环绕镜头还原眼�
     [.2,5.65,-21],[-8,14,154],[-8,99,679],[-207,60,717],[196,128,684],[-10,24,106],[168,172,270],[289,78,376],
     [-419,17,578],[-281,25,646],[-261,71,269],[216,44,390],[-12,65,150],[-153,48,-58],[126,69,-102],[447,124,-123],[-137,75,58],[161,82,803],[-48,33,350],
     [-248,6.3,646],[-21,27,40],[12,21,25],[.8,20,102],
-    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-101.85,1.63,389.9],[-129.87,1.62,335.07],[-165.1,1.62,338.51],[-226.8,1.66,288.48],[-220,1.68,353.32],[-232.2,1.64,331.18],[-226.7,1.63,316.86],
+    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[78.72,1.63,572.52],[9.3,1.62,413],[-101.85,1.63,389.9],[-129.87,1.62,335.07],[-165.1,1.62,338.51],[-226.8,1.66,288.48],[-220,1.68,353.32],[-232.2,1.64,331.18],[-226.7,1.63,316.86],
     [-435,132,162],[155,960,355]];
   assert.equal(views.length,eyes.length);
   views.forEach(({bearing,pitch,distance,focus,fov},i)=>{
@@ -290,11 +290,23 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   const update=window.PixelLandscape.grove(T,scene,[
     {x:2,z:1,base:0,length:3,radius:.16,winterBare:true},
     {x:3,z:0,base:0,length:.6,kind:'hedge'},
+    ...[3,19,52].map(x=>({x,z:2,base:0,length:.5,kind:'hedge',hedgeAngle:0})),
     {x:120,z:80,base:0,length:4}
   ],{crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
   const eye=new T.Vector3(1,1.6,2);
   update(eye,110,'summer','high',false);
   const roots=scene.getObjectByName('近景树根'),limbs=scene.getObjectByName('树干分叉');
+  const tips=scene.getObjectByName('华东路 · 近景叶片');
+  const mid=scene.getObjectByName(tips.name+' · 中景');
+  assert.equal(tips.count,1);
+  assert.equal(mid.count,1);
+  assert.equal(mid.geometry.index.count*3,tips.geometry.index.count);
+  assert.equal(mid.geometry.attributes.position,tips.geometry.attributes.position);
+  assert.equal(mid.material,tips.material);
+  update(eye,110,'winter','low',false);
+  assert.ok(!tips.visible && !mid.visible);
+  update(eye,110,'summer','high',false);
+  assert.ok(tips.visible && mid.visible);
   assert.equal(roots.count,1);
   assert.equal(limbs.count,3);
   const m=new T.Matrix4();
@@ -322,8 +334,14 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   update(new T.Vector3(80,1.6,2),110,'winter','high',false);
   assert.ok(!bare.visible && far.visible && far.count===1);
   assert.ok(crowns.some(c=>c.userData.winterBare && !c.visible));
+  const outline=scene.getObjectByName(bare.name+' · 轮廓');
+  update(new T.Vector3(155,1.6,2),220,'winter','high',false);
+  assert.ok(outline.visible && outline.count===1 && !bare.visible && !far.visible);
+  assert.ok(outline.geometry.index.count>0 && outline.geometry.index.count<far.geometry.index.count);
+  assert.equal(outline.geometry.attributes.position,bare.geometry.attributes.position);
+  assert.ok(bare.geometry.attributes.normal.array.every(Number.isFinite));
   update(eye,110,'spring','high',false);
-  assert.ok(!bare.visible && !far.visible && crowns.some(c=>c.userData.winterBare && c.visible));
+  assert.ok(!outline.visible && !bare.visible && !far.visible && crowns.some(c=>c.userData.winterBare && c.visible));
 });
 
 test('近树落叶与花瓣由季节和树位决定，回看位置稳定，雪天、航拍和流畅模式不绘制',()=>{

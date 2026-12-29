@@ -263,6 +263,18 @@
     {id:924350924,ring:[[184.25,197.66],[268.97,196.36],[269.77,160.04],[184.16,160.9]],
       rows:[[0,26,[0,3,6,7,10,15,19,22,23]],[2,26,[1,2,6,9,16,20,24]]]},
   ];
+  // Local east from the main library toward Nantang. The south edge
+  // parallels the surveyed road (50.79,582.02) to (155.33,584.35).
+  // Small features are photo estimates, not additional surveyed POIs.
+  const eastWalk={
+    centre:x=>572.88+(x-50.79)*.02229,
+    // Taper onto the south shoulder of the existing road, ending at
+    // the mapped footway to the hall, with breaks for its side paths.
+    shoulder:[[131.5,574.68],[133.1,575.46],[135.5,579.05],[155.33,579.54],
+      [213.34,581.89],[284.4,585.09]],
+    wall:{x:87.7,n:568.21,halfWidth:.205,halfLength:3.52,height:1.29},
+    seat:{x:91.55,n:571.62,halfWidth:3.28,halfLength:.305,height:.48}
+  };
   function precincts(T,world,geo,existing,candidates=[]) {
     const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
     const local=({x,z})=>[(x-X)*c-(z-Z)*s,-(x-X)*s-(z-Z)*c];
@@ -429,10 +441,61 @@
         plants.push({x:p.x,z:p.z,base:0,length:.84+.15*Math.cos(i*1.23),kind:'hedge',foundation:true});
       }
     }
+    // Keep the two accesses and the crosswalk on the laboratory side
+    // clear. Halfway stems fill in the measured 13.5 m gaps.
+    for(let j=0;j<6;j++) {
+      const x=63.86+j*13.49;
+      tree(x,eastWalk.centre(x)+2.27,3.19+.25*Math.sin(j));
+    }
+    for(let j=0;j<112;j++) {
+      const x=55.24+j*.682;
+      if(Math.abs(x-81.93)<1.94 || Math.abs(x-114.22)<2.12) continue;
+      const n=eastWalk.centre(x)+2.36,p=point(T,world,x,0,n);
+      if(!free(x,n,.75)) continue;
+      plants.push({x:p.x,z:p.z,base:0,length:.34,kind:'hedge',rust:true,hedgeAngle:world.northAngle+.02229});
+    }
+    for(let j=0;j<12;j++) {
+      const p=point(T,world,86.79,0,564.5+.683*j);
+      plants.push({x:p.x,z:p.z,base:0,length:.36,kind:'hedge',rust:true,hedgeAngle:world.northAngle+Math.PI/2});
+    }
+    // Along the east side of the forecourt the photographs show two
+    // interrupted rows of dressed stone beds. Fit to existing stems, in
+    // particular the 13.5 m repeat at 421.43 / 434.93. Keep the transverse
+    // walk, flag court, entrance and map routes clear of the new geometry.
+    const forecourtBeds=[];
+    for(const start of [407.94,493.07]) for(let j=0;j<9;j++) {
+      const n=start+6.75*j;
+      for(const x of [5.05,13.55]) {
+        const p=point(T,world,x,0,n);
+        const stem=existing.find(t=>{
+          if(t.length<1) return false;
+          const [e,v]=local(t);
+          return Math.abs(e-x)<.61 && Math.abs(v-n)<.76;
+        });
+        if(!free(x,n,2.7) || Math.abs(geo.height(p.x,p.z,0))>.065) continue;
+        if(!stem) {
+          const count=plants.length;
+          tree(x,n,3.72+.41*Math.sin(n*1.81+x));
+          if(plants.length===count) continue;
+        }
+        const trunk=stem||plants.at(-1);
+        trunk.winterBare=true;
+        trunk.inBed=true;
+        const lamp=x>10 && j%2===1;
+        forecourtBeds.push({x,n,halfWidth:1.23,halfLength:2.21,lamp});
+        for(let k=0;k<6;k++) {
+          const h=point(T,world,x,0,n+(k-2.5)*.69);
+          plants.push({x:h.x,z:h.z,base:0,length:.53,kind:'hedge',inBed:true,
+            hedgeAngle:world.northAngle+Math.PI/2});
+        }
+      }
+    }
     for(const t of existing.concat(plants)) {
       if(t.length<1) continue;
       const [x,n]=local(t);
-      if((x>-109 && x<-78 && n>342 && n<435) ||
+      if((x>40 && x<291 && n>535 && n<604 && (n>550 || Math.cos(x+n)>.03)) ||
+        (x>-12 && x<49 && n>404 && n<554 && (x<20 || Math.cos(x*4+n)>.01)) ||
+        (x>-109 && x<-78 && n>342 && n<435) ||
         (Math.abs(x+231)<12 && n>=392 && n<468) || x>-285 && x<-119 && n>267 && n<392 &&
         (Math.abs(x+231)<10 || Math.abs(n-344)<10 || Math.sin(x*5+n)>.08))
         t.winterBare=true;
@@ -470,7 +533,7 @@
         }
       }
     }
-    return {plants:extra.concat(plants),zones,roads,walls,cycles,grass,pitch,lots,cars};
+    return {plants:extra.concat(plants),forecourtBeds,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come
@@ -621,7 +684,80 @@
     };
   }
 
-  function paths(T,world,scene,lamps) {
+  // The walk has white multi-globe standards and alternating vertical
+  // banners. Draw the readable lettering once, without importing photographs.
+  function plazaLights(T,scene,world,lamps,beds) {
+    const sites=beds.filter(b=>b.lamp);
+    if(!sites.length) return ()=>{};
+    const frame=new T.Group(),posts=[],bulbs=[],flags=[[],[]];
+    frame.name='主楼前 · 白色庭院灯';
+    frame.position.set(X,0,Z);frame.rotation.y=world.northAngle;
+    scene.add(frame);
+    const up=new T.Vector3(0,1,0);
+    function rod(a,b,r) {
+      const d=b.clone().sub(a),len=d.length();
+      posts.push(new T.Matrix4().compose(a.clone().lerp(b,.5),
+        new T.Quaternion().setFromUnitVectors(up,d.normalize()),new T.Vector3(r,len,r)));
+    }
+    sites.forEach(({x,n},i)=>{
+      const at=(u,y,v=0)=>new T.Vector3(x-.78+u,y,-n+1.53+v);
+      rod(at(0,.17),at(0,5.69),.058);
+      for(const [a,b,r] of [[.18,.59,.14],[.58,.67,.11],[5.02,5.23,.11],[5.23,5.5,.082]])
+        rod(at(0,a),at(0,b),r);
+      for(let j=0;j<6;j++) {
+        const a=j*Math.PI/3;
+        let last=at(0,5.27);
+        for(let k=1;k<=6;k++) {
+          const t=k/6,r=.52*t,q=at(Math.cos(a)*r,5.27-.21*Math.sin(t*3.14)+.24*t*t,Math.sin(a)*r);
+          rod(last,q,.022);last=q;
+        }
+        bulbs.push(new T.Matrix4().makeScale(.13,.174,.13).setPosition(last.addScaledVector(up,.15)));
+      }
+      bulbs.push(new T.Matrix4().makeScale(.19,.25,.19).setPosition(at(0,5.87)));
+      for(const y of [2.37,4.21]) rod(at(.05,y),at(-.88,y),.017);
+      flags[i%2].push(new T.Matrix4().makeTranslation(x-1.25,3.29,-n+1.53));
+      lamps.push(point(T,world,x-.78,5.52,n-1.53));
+    });
+    function batch(geometry,material,list) {
+      const mesh=new T.InstancedMesh(geometry,material,list.length);
+      list.forEach((m,i)=>mesh.setMatrixAt(i,m));
+      mesh.castShadow=true;mesh.receiveShadow=true;
+      frame.add(mesh);
+    }
+    batch(new T.CylinderGeometry(.91,1,1,9),new T.MeshLambertMaterial({color:0xeeeae1}),posts);
+    const glass=new T.MeshLambertMaterial({color:0xfff9ed});
+    batch(new T.SphereGeometry(1,10,7),glass,bulbs);
+    flags.forEach((list,i)=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=256;canvas.height=640;
+      const ctx=canvas.getContext('2d');
+      const grad=ctx.createLinearGradient(85,0,165,640);
+      grad.addColorStop(0,i?'#951731':'#03337d');
+      grad.addColorStop(.65,i?'#cc2028':'#0051aa');
+      grad.addColorStop(1,i?'#f6a232':'#21a4df');
+      ctx.fillStyle=grad;ctx.fillRect(0,0,256,640);
+      ctx.fillStyle='#fffbef';ctx.textAlign='center';
+      ctx.font='bold 19px "Microsoft YaHei",sans-serif';
+      ctx.fillText('中国石油大学',128,57);
+      ctx.fillRect(28,83,200,2);
+      ctx.font='bold 42px "Microsoft YaHei",sans-serif';
+      ['关爱学生','尊重学者','崇尚学术'].forEach((words,col)=>
+        [...words].forEach((letter,j)=>ctx.fillText(letter,63+col*65,162+col*76+j*54)));
+      const texture=new T.CanvasTexture(canvas);
+      texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+      const material=new T.MeshLambertMaterial({map:texture,side:T.DoubleSide});
+      // Legible in both walking directions.
+      material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+          'diffuseColor*=texture2D(map,vec2(gl_FrontFacing?vMapUv.x:1.-vMapUv.x,vMapUv.y));');
+      };
+      batch(new T.PlaneGeometry(.765,1.82),material,list);
+    });
+    return night=>glass.emissive.set(0xffe9c7).multiplyScalar(night*2.7);
+  }
+
+  function paths(T,world,scene,lamps,forecourtBeds=[]) {
+    const lightWalk=plazaLights(T,scene,world,lamps,forecourtBeds);
     const frame=new T.Group(), parts=[],lights=[];
     frame.name='公寓步道 · 绿地、长椅和照明';
     frame.position.set(X,0,Z);
@@ -701,7 +837,10 @@
       mesh.receiveShadow=mesh.castShadow=list===parts;
       frame.add(mesh);
     }
-    return brightness=>panels.emissive.set(0xffe3ba).multiplyScalar(brightness*3.15);
+    return brightness=>{
+      panels.emissive.set(0xffe3ba).multiplyScalar(brightness*3.15);
+      lightWalk(brightness);
+    };
   }
 
   // Background walkers shuttle along a narrow loop on each footpath.
@@ -719,7 +858,7 @@
     // Pedestrians take the north pavement. Two-way bicycle traffic stays
     // beside the kerb on the approach to the marked intersection.
     const bikeLane=[-229.83,308,-231.34,342.3];
-    const routes=[...walks,...sidewalks,bikeLane].map((line,i)=>{
+    const routes=[...walks,...sidewalks,[9.3,410,9.3,549],[55,eastWalk.centre(55),131,eastWalk.centre(131)],bikeLane].map((line,i)=>{
       const walk=i===2?[-186.1,354.77,-224.93,353.09]:line;
       const [x,y,u,v]=walk;
       const start=point(T,world,x,.04,y),end=point(T,world,u,.04,v);
@@ -859,6 +998,16 @@
     }
     return plants;
   }
+  // Named walk links are fixed, tested positions. A link cannot inject
+  // arbitrary world coordinates or start a student session.
+  function walkStart(T,world,geo,key) {
+    const pose=key==='nantang'?[79.1,573.39,1.79]:
+      key==='plaza'?[9.3,411.6,0]:null;
+    if(!pose) return null;
+    const p=point(T,world,pose[0],0,pose[1]);
+    if(geo.blocked(p.x,p.z,geo.height(p.x,p.z,0))) return null;
+    return {...geo.toMap(p.x,p.z),bearing:pose[2],moving:false};
+  }
   // Shots use the same datum as the tower. A fixed orbit centre lets users
   // reframe the scene without moving the student or changing the game clock.
   function viewpoints(T,world) {
@@ -895,6 +1044,8 @@
       ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],
       ['训练馆',[-304,36,658],[-345,25,759],43],
       ['讲堂群',[158,84,486],[275,32,694],42],
+      ['图书馆往南堂',[78.72,1.63,572.52],[86.21,1.39,570.98],56],
+      ['主楼前林荫步道',[9.3,1.62,413],[9.3,6.72,451],53],
       ['风华路警务室',[-101.85,1.63,389.9],[-105.52,2.21,387.42],63],
       ['十八号楼下通道',[-129.87,1.62,335.07],[-129.45,2.68,323.4],53],
       ['后勤服务大厅',[-165.1,1.62,338.51],[-170.9,3.18,330.52],46],
@@ -911,5 +1062,5 @@
         bearing:Math.atan2(target[0]-eye[0],target[2]-eye[2])};
     });
   }
-  window.PixelAvenue={canopy,point,precincts,bicycleSites,paths,pedestrians,viewpoints,towerBase,build,planting};
+  window.PixelAvenue={eastWalk,walkStart,canopy,point,precincts,bicycleSites,paths,pedestrians,viewpoints,towerBase,build,planting};
 })();
