@@ -385,6 +385,8 @@
       if (!mesh.isMesh || !mesh.material.name.includes('校内道路')) return;
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
+        shader.uniforms.winterSky=sky.winterSky;
+        shader.uniforms.paverGrain={value:textures.stone};
         shader.uniforms.gardenMap={value:gardenMap};
         shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
         shader.uniforms.grain={value:textures.turf};
@@ -394,7 +396,7 @@
         shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = 'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap,paverGrain; uniform vec2 gateXZ; uniform float winterSky;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -475,6 +477,28 @@
           // Xueyuan. No unverified lines, equipment, signs or colliders.
           vec3 track=vec3(.295,.134,.084)*(.76+.32*noiseValue+.15*lawn);
           diffuseColor.rgb=mix(diffuseColor.rgb,track*contactAO,smoothstep(.35,.65,plot.b));
+          // Granite walks on Huadong and Huicui roads. Use the tangent of
+          // each mapped path, so the joints line up with the tactile strip.
+          vec2 pathEN=uv-vec2(-205.85,353.92);
+          vec2 walkA=mat2(.99906,-.04326,.04326,.99906)*pathEN;
+          vec2 pathNS=uv-vec2(-224.6,321.);
+          vec2 walkB=mat2(.043,-.999,.999,.043)*pathNS;
+          vec2 q=abs(walkA.y)<2. ? walkA : walkB;
+          float a=step(abs(walkA.y),1.975)*step(abs(walkA.x),20.59);
+          float b=step(abs(walkB.y),2.)*step(abs(walkB.x),18.);
+          vec2 tile=q/vec2(.625,.49);
+          vec2 edges=.5-abs(fract(tile)-.5);
+          vec2 stamp=max(vec2(.001),fwidth(tile));
+          vec2 seam=(1.-smoothstep(vec2(.001),.56*stamp+.007,edges))*min(vec2(1.),.036/stamp);
+          float stoneSeed=fract(52.982*fract(dot(floor(tile),vec2(.06711056,.00583715))));
+          float fleck=texture2D(paverGrain,q*1.67).r;
+          vec3 slab=mix(vec3(.292,.282,.265),vec3(.451,.439,.409),stoneSeed*.65+.35*lawn);
+          slab*=.57+fleck*.52+stone*.25+.28*(mottling-.5);
+          slab*=1.-.62*max(seam.x,seam.y);
+          vec3 straw=vec3(.253,.18,.107)*(.53+1.04*noiseValue+.69*(lawn-.5));
+          float district=(1.-smoothstep(55.,87.,abs(uv.x+230.)))*(1.-smoothstep(62.,84.,abs(uv.y-354.)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*green*district*.81);
+          diffuseColor.rgb=mix(diffuseColor.rgb,slab*contactAO,max(a,b)*.93);
 `);
       };
     });

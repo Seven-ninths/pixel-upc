@@ -79,7 +79,7 @@ test('幕墙按楼层和墙宽分窗，保留原轮廓',()=>{
   assert.deepEqual([...g.attributes.position.array],positions);
 });
 
-test('三十四个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
+test('四十一个取景点与南门共用地图坐标，环绕镜头还原眼位',()=>{
   const geo=window.PixelWorld3D.create(T,new T.Group(),world);
   const {point}=window.PixelAvenue;
   const views=window.PixelAvenue.viewpoints(T,world);
@@ -87,7 +87,7 @@ test('三十四个取景点与南门共用地图坐标，环绕镜头还原眼�
     [.2,5.65,-21],[-8,14,154],[-8,99,679],[-207,60,717],[196,128,684],[-10,24,106],[168,172,270],[289,78,376],
     [-419,17,578],[-281,25,646],[-261,71,269],[216,44,390],[-12,65,150],[-153,48,-58],[126,69,-102],[447,124,-123],[-137,75,58],[161,82,803],[-48,33,350],
     [-248,6.3,646],[-21,27,40],[12,21,25],[.8,20,102],
-    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-231,1.69,289],[-220,1.68,353.32],[-230.1,1.67,331.4],[-225.4,1.69,328.5],
+    [2.1,1.85,-45],[1,56,-226],[-104,115,456],[-304,36,658],[158,84,486],[-101.85,1.63,389.9],[-129.87,1.62,335.07],[-165.1,1.62,338.51],[-226.8,1.66,288.48],[-220,1.68,353.32],[-232.2,1.64,331.18],[-226.7,1.63,316.86],
     [-435,132,162],[155,960,355]];
   assert.equal(views.length,eyes.length);
   views.forEach(({bearing,pitch,distance,focus,fov},i)=>{
@@ -312,13 +312,18 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   update(eye,110,'autumn','high',false);
   assert.ok(roots.visible && limbs.visible);
   const bare=scene.getObjectByName('荟萃路 · 冬季落叶树枝');
-  assert.equal(bare.count,1);
+  assert.equal(bare.instanceMatrix.count,1);
   assert.ok(!bare.visible);
   update(eye,110,'winter','high',false);
   assert.ok(bare.visible);
+  assert.equal(bare.count,1);
+  const far=scene.getObjectByName(bare.name+' · 远景');
+  assert.ok(!far.visible && far.geometry.index.count<bare.geometry.index.count);
+  update(new T.Vector3(80,1.6,2),110,'winter','high',false);
+  assert.ok(!bare.visible && far.visible && far.count===1);
   assert.ok(crowns.some(c=>c.userData.winterBare && !c.visible));
   update(eye,110,'spring','high',false);
-  assert.ok(!bare.visible && crowns.some(c=>c.userData.winterBare && c.visible));
+  assert.ok(!bare.visible && !far.visible && crowns.some(c=>c.userData.winterBare && c.visible));
 });
 
 test('近树落叶与花瓣由季节和树位决定，回看位置稳定，雪天、航拍和流畅模式不绘制',()=>{
@@ -389,4 +394,13 @@ test('树木分区跨过原点、负坐标及格线时与全量筛选相同，�
       assert.deepEqual(near.filter(inView).map(t=>t.id).sort((a,b)=>a-b),stems.filter(inView).map(t=>t.id));
     }
   }
+});
+
+test('唐岛湾冬季日照从东南移向西南，午后投影变长，夜间太阳落到地平线下',()=>{
+  const at=m=>window.PixelLandscape.sunlight(m,'winter');
+  const morning=at(500),noon=at(720),later=at(940);
+  assert.ok(morning.east>.7 && later.east<-.7 && morning.south>0 && later.south>0);
+  assert.ok(noon.up>.49 && noon.up<.58 && later.up>0 && later.up<noon.up*.5);
+  assert.ok(at(1220).up<0);
+  for(const p of [morning,noon,later]) assert.ok(Math.abs(Math.hypot(p.east,p.south,p.up)-1)<1e-6);
 });

@@ -110,7 +110,7 @@
     const skyColors = {
       crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[])},
       clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0}, wet:{value:0},
-      horizon: { value: fog.color }, rainTime: { value: -1 },
+      horizon: { value: fog.color }, rainTime: { value: -1 }, winterSky:{value:0},
       sunDir: { value: new T.Vector3() }, dusk: { value: 0 }, day: { value: 1 }
     };
     const sky = new T.Mesh(new T.SphereGeometry(850, 32, 18), new T.ShaderMaterial({
@@ -288,9 +288,11 @@
     const summer = new T.Color(0xffffff), spring = new T.Color(1.14,1.16,.76);
     const autumn = new T.Color(2.2,.78,.34), snow = new T.Color(0xd3e3e8);
     const evening = new T.Color(0xffa962), pale = new T.Color(0xc6d8e5);
-    const night = new T.Color(0x493d62);
+    const night = new T.Color(0x303441);
     const gray = new T.Color(0x97aabb);
-    let lastSeason, lastLight, lastSetting, lastAerial;
+    const huicui=window.PixelAvenue.point(T,world,-229,0,343);
+    const lightX=new T.Vector3(),lightY=new T.Vector3(),target=new T.Vector3(),up=new T.Vector3(0,1,0);
+    let lastSeason, lastLight, lastSetting, shadowRadius;
     function update(camera, anchor, dt, { season, minutes, weather }, quality, aerial, sight=0) {
       sky.position.copy(camera.position);
       wind.value += dt * (weather==='wind' ? 3.1 : 1.5);
@@ -305,13 +307,22 @@
       const reach=Math.max(baseReach,sight);
       fog.far = weather === 'fog' ? 105 : reach;
       fog.near = weather === 'fog' ? 8 : Math.min(reach*.74,reach*.071+altitudeGain*.92);
-      trees?.(anchor,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial);
-      if (aerial !== lastAerial) {
-        lastAerial = aerial;
-        const size = aerial ? 170 : 45;
-        Object.assign(sun.shadow.camera, {left:-size,right:size,top:size,bottom:-size,far:aerial?680:240});
+      if(season==='winter' && weather==='clear' && !aerial && !sight) {
+        const haze=clamp((184-camera.position.distanceTo(huicui))/92,0,1);
+        fog.near+=haze*(6-fog.near);
+        fog.far-=haze*Math.max(0, fog.far-483);
+      }
+      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial);
+      // Street-level film views share the pedestrian shadow footprint.
+      const wide=aerial && camera.position.y>13;
+      const size=wide?170:high?34:43;
+      if (size!==shadowRadius) {
+        shadowRadius=size;
+        Object.assign(sun.shadow.camera, {left:-size,right:size,top:size,bottom:-size,far:wide?680:240});
         sun.shadow.camera.updateProjectionMatrix();
-        sun.shadow.normalBias = aerial ? .16 : .055;
+        sun.shadow.normalBias=wide?.16:.028;
+        sun.shadow.bias=wide?-.00028:-.000084;
+        sun.shadow.radius=wide?1:1.23;
       }
       if (lastSetting !== quality) {
         renderer.shadowMap.enabled = sun.castShadow = !low;
@@ -326,25 +337,35 @@
         }
         lastSeason = season;
       }
-      const key = [Math.floor(minutes), weather, quality].join('/');
+      const key = [Math.floor(minutes), weather, quality, season].join('/');
       if (lastLight !== key) {
         lastLight = key;
-        const angle = (minutes/60-6)*Math.PI/12;
-        const altitude = Math.sin(angle);
-        const day = clamp((altitude+.20)*2.86, 0, 1);
-        const dusk = clamp(1.4-Math.abs(altitude)*3.35,0,1);
+        const winter=season==='winter';
+        const {east,up:altitude,south}=window.PixelLandscape.sunlight(minutes,season);
+        const day=clamp((altitude+(winter?.13:.20))*(winter?5:2.86),0,1);
+        const dusk=winter ? clamp(1.05-Math.abs(altitude)*4.2,0,1) : clamp(1.4-Math.abs(altitude)*3.35,0,1);
+        skyColors.winterSky.value=winter?1:0;
         const overcast = weather === 'rain' || weather === 'fog' || weather === 'snow';
         skyColors.wet.value=weather==='rain'?1:0;
         skyColors.day.value = day;
         frontages.setDaylight(day);
         skyColors.dusk.value = dusk;
-        skyColors.sunDir.value.set(Math.cos(angle),Math.max(.075,altitude),.47).normalize();
+        skyColors.sunDir.value.set(east,Math.max(.05,altitude),south).normalize();
         skyColors.cloudCover.value=overcast ? .85 : 0;
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
         light.intensity = .72+day*(.81-.46*dusk+.29*Number(overcast));
         light.color.set(0x849eda).lerp(new T.Color(0xcbdffa),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
         sun.intensity = (.30+day*(2.48+.98*dusk))*(overcast ? .46 : 1);
         sun.color.set(0xffefd1).lerp(evening,dusk);
+        if(winter && !overcast && day>0) {
+          const lowSun=clamp((.49-altitude)*2.45,0,1);
+          // Warm direct light and cool scattered skylight separate the two sides of a facade.
+          light.color.set(0xb0cdff).lerp(night,1-day);
+          light.intensity=.72+day*(.71-.17*lowSun);
+          sun.color.set(0xffefd6).lerp(new T.Color(0xffbe7e),lowSun);
+          sun.intensity=.30+day*(3.28+.47*lowSun);
+          fog.color.lerp(new T.Color(0xd4e4ed),day*.62);
+        }
         if (day < .05) sun.color.set(0x9bcaff);
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
@@ -353,8 +374,22 @@
       terraces(camera,quality);
       grounds(minutes,camera,quality);
       plaza.update(camera);
-      sun.target.position.copy(anchor);
-      sun.position.copy(anchor).addScaledVector(skyColors.sunDir.value,aerial ? 338 : 119);
+      const axis=skyColors.sunDir.value;
+      target.copy(anchor);
+      if(!wide) {
+        camera.getWorldDirection(lightX);
+        target.copy(camera.position).addScaledVector(lightX,Math.min(size*.34,12));
+        // Quantize in light space to avoid a crawling shadow pattern on the paving.
+        lightX.crossVectors(up,axis).normalize();
+        lightY.crossVectors(axis,lightX);
+        const step=2*size/sun.shadow.mapSize.x;
+        for(const dir of [lightX,lightY]) {
+          const d=target.dot(dir);
+          target.addScaledVector(dir,Math.round(d/step)*step-d);
+        }
+      }
+      sun.target.position.copy(target);
+      sun.position.copy(target).addScaledVector(axis,wide ? 338 : 119);
       frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       const projection = camera.projectionMatrix.elements;
       const farCorner = fog.far * Math.hypot(1, 1 / projection[0], 1 / projection[5]) + 20;
@@ -845,15 +880,16 @@
       showArms=firstPerson && !aerial && !player.cycling && !conversation;
       setCamera(pos,dt,travel);
       const focus = composition?.focus ?? (seaView ? env.bayFocus : pos);
-      env.update(camera,focus,dt,details,preset,aerial,composition?.sight);
-      updateVerge(camera,preset,aerial,dt,details.weather,details.season);
-      updateBikes(camera,preset==='low',aerial);
-      updateLitter(camera,preset,aerial,dt,details.weather,details.season);
+      const highView=aerial && (!composition || camera.position.y>13);
+      env.update(camera,focus,dt,details,preset,highView,composition?.sight);
+      updateVerge(camera,preset,highView,dt,details.weather,details.season);
+      updateBikes(camera,preset==='low',highView);
+      updateLitter(camera,preset,highView,dt,details.weather,details.season);
       if(showArms) {
         sleeves??=window.PixelSleeves.create(T);
         sleeves.update(camera.aspect,stride,player,elapsed,details.minutes,camera,env);
       }
-      shade?.update(focus,details.minutes,details.weather,preset,dt,details.season);
+      shade?.update(focus,details.minutes,details.weather,preset,dt,details.season,camera.position);
       traffic?.update(dt,player,details.students);
       drawRoute(travel,pos,elapsed);
       beacon.visible = !!details.goal && $('markers3d').checked;

@@ -47,7 +47,8 @@
     const obstacles = [
       ...world.buildings.filter(building => building.kind !== 'gate' && !building.walkable),
       ...world.areas.filter(area => area.kind === 'water' || area.solid),
-    ].map(feature => ({ ...outline(feature.points), name: feature.name }));
+    ].flatMap(feature => (feature.collisionParts || [feature.points])
+      .map(points => ({ ...outline(points), name: feature.name })));
 
     function enclosing(shape, x, y, margin) {
       return x >= shape.left - margin && x <= shape.right + margin &&

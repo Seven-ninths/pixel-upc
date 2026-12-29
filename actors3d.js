@@ -160,7 +160,8 @@
       shape(type, parent, color, x, y + dy / 2, z + dz / 2, width, Math.hypot(dy, dz) + 0.009, depth, Math.atan2(dz, dy));
     }
     function shadow(parent, width, depth, offset = 0) {
-      shape(contacts, parent, 0x17263a, 0, 0.026, offset, width, depth, 1, -Math.PI / 2);
+      // The zebra paint is 58 mm above the ground collision surface.
+      shape(contacts, parent, 0x151b26, 0, .064, offset, width, depth, 1, -Math.PI / 2);
     }
 
     function bicycle(base, pose) {

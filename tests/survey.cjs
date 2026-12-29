@@ -86,7 +86,7 @@ test('地图经纬度落在真实 GLB 屋顶顶点，校准钟塔后四角贴合
   });
 });
 
-test('从出生点沿 85 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
+test('从出生点沿 86 条道路导航，每 15 厘米检查三维、二维碰撞和传送落点',()=>{
   let count=0;
   for(const dest of [...world.labels,...world.cycleParking]) {
     const line=geo.correctRoute(nav.route(world.spawn,dest,geo.approach));
@@ -106,7 +106,7 @@ test('从出生点沿 85 条道路导航，每 15 厘米检查三维、二维碰
       }
     }
   }
-  assert.equal(count,85);
+  assert.equal(count,86);
 });
 
 test('校外建筑保留地图编号和已知层数，场地与外部道路分层',()=>{
@@ -194,7 +194,7 @@ test('两个屋盖洞口竖直通透，洞间和外圈仍有实体屋面',()=>{
 
 test('新增航拍视线避开建筑、台阶和树干，不被相机碰撞强制拉近',()=>{
   const shots=window.PixelAvenue.viewpoints(T,world);
-  assert.equal(shots.length,38);
+  assert.equal(shots.length,41);
   const {shotLimit}=window.PixelArchitecture.prepare(T,new T.Scene(),root);
   for(const {name,focus,bearing,pitch,distance} of shots.slice(12,-2)) {
     const a=bearing-world.northAngle;
@@ -340,9 +340,9 @@ test('逸夫楼两级屋面、钟塔、采光院和外阶与碰撞表一致',()=
   }
 });
 
-test('五个店铺和两个服务点的入口可达且均附有校方资料和地图来源',()=>{
+test('五个店铺和三个服务点的入口可达，附有位置参考和地图来源',()=>{
   assert.deepEqual(world.shops.map(s=>s.name),['肯德基（石油大学店）','超市（11 号公寓）','超市（15 号公寓）',
-    '超市（17 号公寓）','超市（研 2 公寓）','中国邮政营业厅','后勤服务大厅']);
+    '超市（17 号公寓）','超市（研 2 公寓）','中国邮政营业厅','后勤服务大厅','中国石油大学警务室']);
   const ids=new Set();
   for(const shop of world.shops){
     const {id,east,north,u,v,width}=shop.shop;
@@ -414,8 +414,8 @@ test('石阶的分块坐标沿模型原边界，雕塑下的重叠树干和碰�
     assert.ok(a.stoneLevel.array.every(Number.isFinite));
     widths.push(a.stoneUV.getZ(0)*2);
   });
-  assert.equal(widths.length,4);
-  for(const w of [18.2,14.42,13.92,16.6]) assert.ok(widths.some(v=>Math.abs(v-w)<.02));
+  assert.equal(widths.length,5);
+  for(const w of [18.2,14.42,13.92,16.6,14]) assert.ok(widths.some(v=>Math.abs(v-w)<.02));
   const y=geo.height(131.92,278.08,0);
   assert.ok(Math.abs(y-.19)<.01);
   assert.equal(geo.blocked(131.92,278.08,y),false);
@@ -608,7 +608,7 @@ test('公寓石基与首层墙面按相同端点拼接，未匹配的三级石�
       } else steps.push(Math.round(p.getY(i+2)*100));
     }
   }
-  assert.equal(matched,139);
+  assert.equal(matched,141);
   assert.deepEqual(steps,[15,30,45].flatMap(y=>Array(5).fill(y)));
 });
 
@@ -654,8 +654,8 @@ function verifyWalk(start,dest) {
   }
 }
 
-test('邮政和后勤服务点能往返对应的公寓，也可跨区导航',()=>{
-  for(const pair of [['中国邮政营业厅','13号学生公寓'],['后勤服务大厅','18号学生公寓'],['后勤服务大厅','中国邮政营业厅']]) {
+test('警务室、邮政和后勤服务点可往返公寓并跨区导航',()=>{
+  for(const pair of [['中国邮政营业厅','13号学生公寓'],['后勤服务大厅','18号学生公寓'],['后勤服务大厅','中国邮政营业厅'],['中国石油大学警务室','后勤服务大厅'],['中国石油大学警务室','19号学生公寓']]) {
     const [a,b]=pair.map(name=>world.labels.find(t=>t.name===name));
     verifyWalk(nav.landing(a),b);
     verifyWalk(nav.landing(b),a);
@@ -774,4 +774,60 @@ test('西区篮球架的篮圈、立柱、镜头遮挡和篮网可见距离一�
     update({position:eye});assert.ok(nets.visible);
   }
   update({position:new T.Vector3(0,500,0)});assert.ok(!nets.visible);
+});
+
+test('18号楼下原步道全程双向通行，允许起跳和空中变向，内墙、楼板和四根挡车柱有碰撞',()=>{
+  const [a,b]=world.roads.find(t=>t.osmWay===924350863).points.slice(-2)
+    .map(([x,y])=>geo.to3D({x,y}));
+  const path=b.clone().sub(a).normalize();
+  const side=new T.Vector3(-path.z,0,path.x);
+  const body=window.PixelMotion.create();
+  for(const reverse of [false,true]) {
+    const from=reverse?b:a,dir=reverse?-1:1;
+    body.reset(0);
+    let landings=0;
+    for(let j=0;j<565;j++) {
+      const p=from.clone().addScaledVector(path,j*.087*dir);
+      const q=geo.toMap(p.x,p.z);
+      assert.ok(!collisionAt(q.x,q.y) && !geo.blocked(p.x,p.z,0),'path '+j);
+      if(j%79===0) assert.ok(body.requestJump());
+      if(j%79===10) assert.ok(!body.requestJump());
+      const pose=body.advance(.02,4.35,false,geo.height(p.x,p.z,0),h=>geo.blocked(p.x,p.z,h));
+      if(pose.landed) landings++;
+      assert.ok(pose.offset>=0 && pose.offset<.58);
+      if(j%79===15) {
+        assert.ok(pose.offset>.57);
+        for(const d of [-.21,.21]) {
+          const v=p.clone().addScaledVector(side,d);
+          assert.ok(!geo.blocked(v.x,v.z,pose.offset));
+        }
+      }
+    }
+    assert.equal(landings,7);
+  }
+  const mid=a.clone().lerp(b,.4);
+  assert.ok(geo.cameraDistance(mid,new T.Vector3(0,1,0),8)<3.4);
+  for(const sign of [-1,1]) {
+    const p=mid.clone().addScaledVector(side,3.05*sign);
+    const q=geo.toMap(p.x,p.z);
+    assert.ok(collisionAt(q.x,q.y) && geo.blocked(p.x,p.z,.57));
+  }
+  const stops=window.PixelFrontages.bollards;
+  assert.equal(stops.length,4);
+  for(const [x,n] of stops) {
+    const p=window.PixelAvenue.point(T,world,x,0,n);
+    for(const y of [0,.24,.575]) assert.ok(geo.blocked(p.x,p.z,y));
+  }
+});
+
+test('街角弯臂灯的光源在灯头下方，住宅区域路口和通道可从地面视角查看',()=>{
+  const lights=window.PixelFrontages.lights(T,world);
+  const poles=window.PixelFrontages.junctionPosts.filter(p=>p[2]===.12);
+  assert.equal(lights.length,poles.length);
+  for(const [i,p] of lights.entries()) {
+    const [x,n]=poles[i],base=window.PixelAvenue.point(T,world,x,p.y,n);
+    assert.ok(p.y>7.2 && p.y<7.35 && Math.abs(base.distanceTo(p)-1.62)<1e-5);
+  }
+  const shots=window.PixelAvenue.viewpoints(T,world);
+  assert.deepEqual(shots.slice(-9,-6).map(t=>t.name),['风华路警务室','十八号楼下通道','后勤服务大厅']);
 });

@@ -403,15 +403,37 @@
         const n=343.22+(x+231.4)*.0433+sign*5.12;
         const p=point(T,world,x,0,n);
         if(free(x,n,.8) && !geo.blocked(p.x,p.z,0) && !canopy.some(([e,y])=>(x-e)**2+(y-n)**2<.32))
-          plants.push({x:p.x,z:p.z,base:0,length:.41+.045*Math.sin(i*3.56),kind:'hedge'});
+          plants.push({x:p.x,z:p.z,base:0,length:.41+.045*Math.sin(i*3.56),kind:'hedge',hedgeAngle:world.northAngle+.04326});
       }
     }
     for(const [x,n] of [[-224.76,308],[-225.13,316.25],[-225.68,324.4],[-198.5,351.4],[-191.3,351.73]])
       tree(x,n,3.68+.48*Math.sin(x));
+    // The street photographs show a double row receding past the junction.
+    // Interpolate between existing stems, leaving entrances and paths open.
+    for(let i=0;i<10;i++) {
+      const n=357.6+i*8.03;
+      for(const west of [true,false]) {
+        const x=(west?-237.7:-224.3)+.021*(n-355);
+        if(!cycles.some(b=>Math.hypot(b.x-x,b.n-n)<2.45))
+          tree(x,n,3.82+.44*Math.cos(i*2.7+x));
+      }
+    }
+    // Shrubs seen behind the pavement on the residence side. Keep the
+    // doorways clear, including the bank sign and the walk to the north.
+    for(const [x,n,count,step] of [[-221.3,357.02,10,1.31],[-212.8,301.68,6,1.24]]) {
+      for(let i=0;i<count;i++) {
+        const e=x+i*step,y=n+.21*Math.sin(2.24*i);
+        if(!free(e,y,.59) || inWalk(e,y)) continue;
+        const p=point(T,world,e,0,y);
+        if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.05) continue;
+        plants.push({x:p.x,z:p.z,base:0,length:.84+.15*Math.cos(i*1.23),kind:'hedge',foundation:true});
+      }
+    }
     for(const t of existing.concat(plants)) {
       if(t.length<1) continue;
       const [x,n]=local(t);
-      if(x>-285 && x<-119 && n>267 && n<392 &&
+      if((x>-109 && x<-78 && n>342 && n<435) ||
+        (Math.abs(x+231)<12 && n>=392 && n<468) || x>-285 && x<-119 && n>267 && n<392 &&
         (Math.abs(x+231)<10 || Math.abs(n-344)<10 || Math.sin(x*5+n)>.08))
         t.winterBare=true;
     }
@@ -873,10 +895,13 @@
       ['双圆孔屋盖',[-104,115,456],[-2,40,575],47],
       ['训练馆',[-304,36,658],[-345,25,759],43],
       ['讲堂群',[158,84,486],[275,32,694],42],
-      ['十八号公寓街角',[-231,1.69,289],[-218,5.8,302],52],
+      ['风华路警务室',[-101.85,1.63,389.9],[-105.52,2.21,387.42],63],
+      ['十八号楼下通道',[-129.87,1.62,335.07],[-129.45,2.68,323.4],53],
+      ['后勤服务大厅',[-165.1,1.62,338.51],[-170.9,3.18,330.52],46],
+      ['十八号公寓街角',[-226.8,1.66,288.48],[-219.7,5.47,302.73],54],
       ['华东路人行道',[-220,1.68,353.32],[-201,2.45,354.13],52],
-      ['九号公寓街角',[-230.1,1.67,331.4],[-214,7.39,355.3],49],
-      ['荟萃苑南阶',[-225.4,1.69,328.5],[-243.5,4.65,350.2],48],
+      ['九号公寓街角',[-232.2,1.64,331.18],[-216.3,7.67,355.3],52],
+      ['荟萃苑南阶',[-226.7,1.63,316.86],[-242.9,5.28,351.4],44],
       ['西区球场',[-435,132,162],[-438,8,187],48],
       ['唐岛湾全景',[155,960,355],[155,40,455],60],
     ].map(([name,eye,target,fov,sight=0])=>{
