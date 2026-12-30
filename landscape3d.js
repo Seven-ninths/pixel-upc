@@ -524,7 +524,164 @@
 
   // Crossed, slightly inclined branch layers share a real 3D trunk. Their
   // offsets stay fixed in world space, so walking around a tree reveals depth.
+  // An evergreen shoot in UV space. Mipmaps average the needle gaps
+  // in distant views. A solid centre texel also covers the bare wood.
+  function needles(T) {
+    const size=256,pixels=new Uint8Array(size*size*4);
+    let seed=2591;
+    const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    function stroke(x,y,dx,dy,value,r) {
+      const n=Math.ceil(Math.hypot(dx,dy)*1.6);
+      for(let i=0;i<=n;i++) {
+        const a=Math.round(x+dx*i/n),b=Math.round(y+dy*i/n);
+        for(let u=a-r;u<=a+r;u++) for(let v=b-r;v<=b+r;v++) {
+          if(u<0 || v<0 || u>=size || v>=size) continue;
+          const k=(v*size+u)*4;
+          pixels[k]=pixels[k+1]=pixels[k+2]=value;
+          pixels[k+3]=255;
+        }
+      }
+    }
+    stroke(128,0,0,248,180,2);
+    for(let i=0;i<48;i++) {
+      const y=3+i*4.6,side=i%2?1:-1,h=(.66+.34*rand())*Math.sin((y+14)*.0124);
+      const dx=side*h*98,dy=Math.min(234-y,12+rand()*41);
+      stroke(128,y,dx,dy,153,1);
+      for(let j=0;j<64;j++) {
+        const t=rand(),angle=rand()*2.9-.94,length=5+27*rand();
+        stroke(128+t*dx,y+t*dy,side*length*Math.cos(angle),length*Math.sin(angle),
+          71+rand()*179,j%4?0:1);
+      }
+    }
+    const texture=new T.DataTexture(pixels,size,size);
+    texture.generateMipmaps=true;
+    texture.magFilter=T.LinearFilter;
+    texture.minFilter=T.LinearMipmapLinearFilter;
+    texture.needsUpdate=true;
+    return texture;
+  }
+
+  // One shared mesh per level of detail. The trunk below the first
+  // whorl comes from the same survey and collision data as the other trees.
+  function coniferCrowns(T,scene,trees) {
+    let seed=8162;
+    const rand=()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
+    const pos=[],rgb=[],uv=[],indices=[],outline=[];
+    const wood=new T.Color(0x504035),deep=new T.Color(0x1c3125),sun=new T.Color(0x839456);
+    function vertex(p,c,u=.5,v=.5) {
+      uv.push(u,v);
+      pos.push(p.x,p.y,p.z);
+      rgb.push(c.r,c.g,c.b);
+      return pos.length/3-1;
+    }
+    function branch(a,b,r,s) {
+      const along=b.clone().sub(a).normalize();
+      const u=new T.Vector3(0,0,1).cross(along).normalize(),v=along.cross(u);
+      const k=pos.length/3;
+      for(let i=0;i<5;i++) {
+        const d=u.clone().multiplyScalar(Math.cos(i*1.257)).addScaledVector(v,Math.sin(i*1.257));
+        vertex(a.clone().addScaledVector(d,r),wood);
+        vertex(b.clone().addScaledVector(d,s),wood);
+        const l=k+i*2,h=k+(i+1)%5*2;
+        indices.push(l,h,l+1,l+1,h,h+1);
+        if(r>.01) outline.push(l,h,l+1,l+1,h,h+1);
+      }
+    }
+    branch(new T.Vector3(0,.62,0),new T.Vector3(0,2.34,0),.029,.002);
+    for(let i=0;i<13;i++) {
+      const t=i/13,h=.62+1.67*t,w=.81*(1-.91*t**1.58);
+      const count=8-Math.floor(t*4),spin=rand()*6.28;
+      for(let j=0;j<count;j++) {
+        // Long lower branches sag in the middle. New growth turns up.
+        const a=spin+(j+.39*rand())*6.28/count;
+        const out=new T.Vector3(Math.cos(a),0,Math.sin(a)),side=new T.Vector3(-out.z,0,out.x);
+        const origin=new T.Vector3(0,h+rand()*.09,0),span=w*(.61+.43*rand());
+        const elbow=origin.clone().addScaledVector(out,span*.52);
+        elbow.y+=span*(.26*t-.24*rand());
+        const end=elbow.clone().addScaledVector(out,span*.48).addScaledVector(side,.14*span*(rand()-.5));
+        end.y+=.024+span*(.05+.19*rand());
+        branch(origin,elbow,.009-.005*t,.005);
+        branch(elbow,end,.005,.001);
+        const tone=deep.clone().lerp(sun,.22+.35*rand()+.22*t);
+        for(let k=0;k<15;k++) {
+          const u=.12+k*.062,sign=k%2?1:-1;
+          const root=u<.52?origin.clone().lerp(elbow,u/.52):elbow.clone().lerp(end,(u-.52)/.48);
+          const size=(.106+.107*rand())*(1-.52*t);
+          const tip=root.clone().addScaledVector(out,size*.94).addScaledVector(side,size*sign*(1.14-u*.8));
+          tip.y+=size*(.08+.47*rand()+.41*t);
+          const width=side.clone().multiplyScalar(.3+.19*rand()).addScaledVector(out,-sign*(.40-.26*u));
+          width.y=rand()*.73-.36;
+          width.multiplyScalar(size);
+          const color=tone.clone().multiplyScalar(.75+.46*rand());
+          const top=color.clone().lerp(sun,.48);
+          const middle=root.clone().lerp(tip,.5);
+          middle.y+=size*(rand()-.54)*.18;
+          const b=pos.length/3;
+          for(const v of [-1,1]) {
+            const edge=middle.clone().addScaledVector(width,v);
+            edge.y-=size*.04;
+            vertex(root.clone().addScaledVector(width,.85*v),deep,.5+v*.5,0);
+            vertex(edge,color,.5+v*.5,.5);
+            vertex(tip.clone().addScaledVector(width,.94*v),top,.5+v*.5,1);
+          }
+          indices.push(b,b+3,b+1,b+1,b+3,b+4,b+1,b+4,b+2,b+2,b+4,b+5);
+          outline.push(b,b+3,b+2,b+2,b+3,b+5);
+        }
+      }
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const distant=new T.BufferGeometry();
+    for(const [name,attr] of Object.entries(geometry.attributes)) distant.setAttribute(name,attr);
+    distant.setIndex(outline);
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:needles(T),alphaTest:.42});
+    const layers=[geometry,distant].map(geo=>{
+      const layer=new T.InstancedMesh(geo,mat,trees.length);
+      layer.name='主楼步道 · 常绿针叶树';
+      layer.castShadow=layer.receiveShadow=true;
+      layer.frustumCulled=false;
+      layer.visible=false;
+      scene.add(layer);
+      return layer;
+    });
+    const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0})=>{
+      const w=length*(.83+rand()*.28);
+      const m=new T.Matrix4().makeRotationY(rand()*6.28).scale(new T.Vector3(w,length,w)).setPosition(x,base,z);
+      m.elements[4]=length*leanX;
+      m.elements[6]=length*leanZ;
+      return m;
+    });
+    const last=new Uint8Array(trees.length);
+    return (eye,quality,aerial,reach)=>{
+      const near=aerial||quality==='low'?0:quality==='high'?85:48;
+      let changed=false;
+      for(let i=0;i<trees.length;i++) {
+        const d=(eye.x-trees[i].x)**2+(eye.z-trees[i].z)**2;
+        const level=d>(reach+15)**2?0:d<near*near?1:2;
+        if(level!==last[i]) changed=true;
+        last[i]=level;
+      }
+      if(!changed) return;
+      for(const layer of layers) layer.count=0;
+      for(let i=0;i<trees.length;i++) {
+        if(!last[i]) continue;
+        const layer=layers[last[i]-1];
+        layer.setMatrixAt(layer.count++,matrices[i]);
+      }
+      for(const layer of layers) {
+        layer.visible=layer.count>0;
+        if(layer.visible) layer.instanceMatrix.needsUpdate=true;
+      }
+    };
+  }
+
   function grove(T, scene, trees, textures, sky, wind, strength) {
+    const evergreens=trees.filter(t=>t.conifer);
+    const updatePines=evergreens.length?coniferCrowns(T,scene,evergreens):null;
     const bareTrees=[],clipped=[],shrubs=[],banks=[];
     const cells = new Map();
     const hue = { value: new T.Color() };
@@ -587,6 +744,7 @@
     for (const tree of trees) {
       const {x,z,base,length} = tree;
       const id = Math.floor(x/84)*4096+Math.floor(z/84)+(tree.winterBare?1e7:0);
+      if(tree.conifer) continue;
       if(tree.winterBare) bareTrees.push(tree);
       if(tree.foundation) {shrubs.push(tree);continue;}
       if(tree.hedgeAngle!==undefined) {clipped.push(tree);continue;}
@@ -644,8 +802,12 @@
       groups.push(mesh);
     }
     const crowns=[];
-    for(let k=0;k<Math.min(3,bareTrees.length);k++) {
-      const set=bareTrees.filter((_,i)=>i%3===k);
+    // Keep a shorter, spreading fork for the trees in the residence
+    // squares. The street trees have a longer trunk below the first limb.
+    const habits=[[],[],[],[]];
+    bareTrees.forEach((tree,i)=>habits[tree.yard?3:i%3].push(tree));
+    for(const [k,set] of habits.entries()) {
+      if(!set.length) continue;
       crowns.push(bareBranches(T,scene,set,k,textures));
     }
     const roadside=clipped.filter(t=>!t.inBed&&!t.rust),square=clipped.filter(t=>t.inBed);
@@ -712,6 +874,7 @@
       const winter=season==='winter';
       sky.crownsXZ?.value?.setDormant?.(winter);
       updateLimbs(anchor,quality,aerial,winter);
+      updatePines?.(anchor,quality,aerial,reach);
       for(const update of crowns) update(anchor,winter,quality,aerial,reach);
       hedges?.(anchor,quality,aerial,winter);
       avenue?.(anchor,quality,aerial,winter);
@@ -731,9 +894,10 @@
   }
 
   // Branch dimensions are relative to the surveyed stem, with the first
-  // fork high enough to leave the walk clear. Three different tree habits
+  // fork high enough to leave the walk clear. The different tree habits
   // share their geometry across the campus.
   function bareBranches(T,scene,trees,variant,textures) {
+    const spreading=variant===3;
     let seed=3137+variant*2731;
     const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
     const vertices=[],indices=[],colors=[],backs=[],structure=[],skeleton=[];
@@ -745,9 +909,11 @@
         axis.subVectors(chain[Math.min(i+1,chain.length-1)],chain[Math.max(0,i-1)]).normalize();
         v.crossVectors(axis,u).normalize();u.crossVectors(v,axis);
         const radius=r+(end-r)*i/(chain.length-1);
+        const knot=1+(r>.008?.13:.055)*Math.cos(3.2*i+.5);
+        const span=2*Math.PI/sides;
         for(let j=0;j<sides;j++) {
-          const a=2*Math.PI*j/sides;
-          const q=p.clone().addScaledVector(u,Math.cos(a)*radius).addScaledVector(v,Math.sin(a)*radius);
+          const a=span*j;
+          const q=p.clone().addScaledVector(u,Math.cos(a)*radius*knot).addScaledVector(v,Math.sin(a)*radius);
           vertices.push(q.x,q.y,q.z);
           colors.push(col.r,col.g,col.b);
           if(i===0) continue;
@@ -778,16 +944,30 @@
     }
     function fork(p,az,len,tilt,r,order) {
       const chain=[p],segments=order===0?3:order===1?3:5;
-      const turn=(rand()-.5)*(order===2?.84:1.32);
+      const turn=(rand()-.5)*(order===2?1.39:1.54);
       // Successive bends turn upwards. Laterals start at actual knots.
       for(let j=0;j<segments;j++) {
         const t=j/(segments-1);
         const heading=az+turn*t+(rand()-.5)*.89;
-        const a=tilt*(1-.43*t)+.67*(rand()-.5);
+        // Elbows splay out above head height, then the tips bend up.
+        const lift=spreading && order===2 ? (j===0?-.29:.24*Math.sin(3.5*t)) : 0;
+        let a=tilt*(1-.44*t)+.84*(rand()-.5)+lift;
+        if(chain[j].y<.77) a=Math.min(a,.62);
         const dir=new T.Vector3(Math.cos(heading)*Math.sin(a),Math.cos(a),Math.sin(heading)*Math.sin(a));
         chain.push(chain[j].clone().addScaledVector(dir,len/segments*(.77+.46*rand())));
       }
-      tube(chain,r,order===0?.00095:r*.31,order<2?3:6,order<2?twig:wood);
+      tube(chain,r,order===0?.00107:r*.31,order<2?3:6,order<2?twig:wood);
+      // Short shoots spring off the older wood rather than all growing
+      // from the tips. Reuse existing joints in both shadow and colour.
+      if(order===2) for(let j=1;j<=4;j++) {
+        const a=chain[j],angle=az+j*2.37;
+        const scale=len*(.13+.03*Math.sin(j+az));
+        const b=a.clone().add(new T.Vector3(Math.cos(angle),.65+.4*Math.sin(angle),Math.sin(angle)).multiplyScalar(scale));
+        const c=b.clone().add(new T.Vector3(.45*Math.cos(angle+.61),.96,.53*Math.sin(angle+.61)).multiplyScalar(scale));
+        tube([a,b,c],.0047,.0016,3,twig);
+        const d=b.clone().add(new T.Vector3(.6*Math.cos(angle-.87),.55,.6*Math.sin(angle-.87)).multiplyScalar(scale));
+        tube([b,d],.0026,.00114,3,twig);
+      }
       if(!order) {
         // Lateral twigs at the last fork break up the unnaturally straight
         // tips. A shorter shoot bends away from the terminal bud.
@@ -823,9 +1003,10 @@
     for(let i=0;i<4;i++) leader.push(leader.at(-1).clone().add(new T.Vector3(.07*(rand()-.4),.168,.095*(rand()-.5))));
     tube(leader,.025,.009,7,wood);
     for(let i=0;i<9;i++){
-      const base=i<4?new T.Vector3(0,.59+.052*variant+i*.078,0):leader[i-3];
-      const tilt=i<4?.48+rand()*.64:.27+rand()*.62;
-      fork(base,i*2.4+rand()*.98,(i<4?.93:.68)+rand()*.52,tilt,.023-.00164*i,2);
+      const foot=spreading?.438+.068*i:.59+.052*variant+i*.078;
+      const base=i<4?new T.Vector3(0,foot,0):leader[i-3];
+      const tilt=i<4?(spreading?.86+rand()*.32:.51+rand()*.75):.29+rand()*.69;
+      fork(base,i*2.4+rand()*.98,(i<4?.93:.68)+rand()*.52,tilt,(spreading?.031:.024)-.00164*i,2);
     }
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -849,7 +1030,7 @@
     far.name=near.name+' · 远景';
     outline.name=near.name+' · 轮廓';
     const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0})=>{
-      const w=length*(.93+.42*rand())*(1-.074*variant);
+      const w=length*(.93+.42*rand())*(spreading?1.13:1-.06*variant);
       const m=new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,w)).setPosition(x,base,z);
       m.elements[4]=length*leanX;m.elements[6]=length*leanZ;
       return m;
@@ -984,9 +1165,9 @@
         y-=.051+.04*edge*y;
         x*=taper;z*=taper;
       }
-      const a=rand()*6.283,w=(bank?.73:square?.62:1)*(.014+.014*rand());
+      const a=rand()*6.283,w=(bank?.59:square?.51:.88)*(.014+.014*rand());
       const u=new T.Vector3(Math.cos(a),0,Math.sin(a)).multiplyScalar(w);
-      const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((bank?.77:square?.69:1)*(.033+rand()*.024));
+      const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((bank?.62:square?.54:.89)*(.033+rand()*.024));
       const k=leaf.length/3;
       color.set([0x77902f,0x566825,0x92a543,0x96a23a,0x66752e][Math.floor(rand()*5)]).multiplyScalar(.23+1.52*y);
       if(rust) color.set([0x794433,0x604335,0x7e4538,0x464524,0x6b372a,0x55332a,0x34452c][Math.floor(rand()*7)])
@@ -994,7 +1175,8 @@
       if(round) color.set(0x596e2a).multiplyScalar((.39+rand()*.93)*(.19+y*.89));
       for(const [s,t] of [[0,-1],[-.91,-.31],[-.76,.53],[0,1],[.82,.48],[.92,-.26]]) {
         leaf.push(x+s*u.x+t*v.x,y+t*v.y+.009*Math.abs(s),z+s*u.z+t*v.z);
-        rgb.push(color.r,color.g,color.b);
+        const light=.78+t*.34;
+        rgb.push(color.r*light,color.g*light,color.b*light);
       }
       idx.push(k,k+1,k+2,k,k+2,k+3,k,k+3,k+4,k,k+4,k+5);
     }
@@ -1010,16 +1192,24 @@
       shader.fragmentShader='varying vec3 leafSite; uniform sampler2D sprig;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
           #include <color_fragment>
-          vec2 p=leafSite.xz+vec2(.61,.38)*leafSite.y;
+          // Warp both axes so the sides of clipped beds don't resolve
+          // into parallel hatch marks, especially at grazing angles.
+          vec3 n=abs(cross(dFdx(leafSite),dFdy(leafSite)));
+          vec2 p=n.y>max(n.x,n.z)?leafSite.xz:n.x>n.z?leafSite.zy:leafSite.xy;
+          p+=.018*sin(p.yx*vec2(39.,48.)+leafSite.y*25.);
           float clump=texture2D(sprig,p*.62).r;
           float tip=texture2D(sprig,p*2.87).r;
           vec2 cell=floor(p*78.);
-          float fleck=fract(52.982*fract(dot(cell,vec2(.06711,.005837))));
+          vec3 noiseSeed=fract(cell.xyx*vec3(.1031,.11369,.13787));
+          noiseSeed+=dot(noiseSeed,noiseSeed.yzx+33.33);
+          float fleck=fract((noiseSeed.x+noiseSeed.y)*noiseSeed.z);
           float detail=1.-smoothstep(.45,1.3,fwidth(p.x*78.)+fwidth(p.y*78.));
           diffuseColor.rgb*=(.26+1.37*clump+1.12*tip)*(1.+(fleck-.5)*detail*1.43);
           // Fine interleaved leaves persist when the individual tips fade out.
-          vec2 sprout=p*42.+vec2(3.,2.)*tip;
-          float pocket=fract(52.982*fract(dot(floor(sprout),vec2(.06711,.005837))));
+          vec2 sprout=p*58.+vec2(3.,2.)*tip;
+          vec3 key=fract(floor(sprout).xyx*vec3(.1031,.11369,.13787));
+          key+=dot(key,key.yzx+33.33);
+          float pocket=fract((key.x+key.y)*key.z);
           vec2 tipUV=fract(sprout)-.5;
           float lamina=1.-smoothstep(.13,.31,dot(tipUV,tipUV));
           diffuseColor.rgb*=mix(.81,.27+1.65*lamina*pocket+.43*tip,1.-smoothstep(.46,1.6,fwidth(sprout.y)));`);
@@ -1572,5 +1762,5 @@
     }
     return {water,update,focus:wheel.position};
   }
-  window.PixelLandscape={ load,sunlight,skyShader,treeTiles,grove,litter,facade,waterfront,bayLayout,canopyMap,bark };
+  window.PixelLandscape={ load,sunlight,skyShader,treeTiles,coniferCrowns,grove,litter,facade,waterfront,bayLayout,canopyMap,bark };
 })();

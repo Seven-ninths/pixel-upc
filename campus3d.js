@@ -320,13 +320,21 @@
         shadowRadius=size;
         Object.assign(sun.shadow.camera, {left:-size,right:size,top:size,bottom:-size,far:wide?680:240});
         sun.shadow.camera.updateProjectionMatrix();
-        sun.shadow.normalBias=wide?.16:.044;
-        sun.shadow.bias=wide?-.00028:-.00018;
+        sun.shadow.normalBias=wide?.16:high?.029:.044;
+        sun.shadow.bias=wide?-.00028:high?-.00012:-.00018;
         sun.shadow.radius=wide?1:1.23;
       }
       if (lastSetting !== quality) {
         renderer.shadowMap.enabled = sun.castShadow = !low;
-        renderer.shadowMap.type = T.PCFShadowMap;
+        // Interpolate across texels so the shadows of fine twigs and
+        // mullions don't break into a grid on oblique stone surfaces.
+        const resolution=high?2048:1536;
+        if(sun.shadow.mapSize.x!==resolution) {
+          sun.shadow.map?.dispose();
+          sun.shadow.map=null;
+          sun.shadow.mapSize.set(resolution,resolution);
+        }
+        renderer.shadowMap.type = T.PCFSoftShadowMap;
         for (const mat of materials.values()) mat.needsUpdate = true;
         lastSetting = quality;
       }
@@ -903,7 +911,9 @@
         ring.scale.setScalar(1 + .05 * Math.sin(elapsed * 3));
       }
       const actors = [];
-      if (actual>(distance<1.95 ? .94 : 1.9)) actors.push({id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04+stride.offset,z:pos.z,gait:stride,
+      const showPlayer=actual>(distance<1.95 ? .94 : 1.9);
+      const castPlayer=!showPlayer && !aerial && !composition && env.sun.castShadow && env.skyColors.day.value>.1;
+      if (showPlayer || castPlayer) actors.push({shadowOnly:castPlayer,id:'player',kind:'player',entity:player,x:pos.x,y:pos.y+.04+stride.offset,z:pos.z,gait:stride,
         yaw:Math.PI+north-heading,moving:speed>.05,speed,cycling:player.cycling,highlight:false});
       const reach = preset==='low'?95:180;
       const used = new Set();

@@ -531,11 +531,11 @@
     });
     existing=existing.concat(extra);
     const canopy=existing.filter(t=>t.length>1).map(local);
-    function tree(x,n,h,row=false) {
+    function tree(x,n,h,row=false,yard=false) {
       if(canopy.some(([u,v])=>(u-x)**2+(v-n)**2<23) || !free(x,n,1.28)) return;
       const p=point(T,world,x,0,n);
       if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.08) return;
-      plants.push({x:p.x,z:p.z,base:0,length:h,kind:'alley',row});
+      plants.push({x:p.x,z:p.z,base:0,length:h,kind:'alley',row,yard});
       canopy.push([x,n]);
     }
     // OSM tree_row 981314177 in front of residences 1–3. Respect the
@@ -720,6 +720,34 @@
         }
       }
     }
+    // The east side of the main walk has another narrow paved lane, then
+    // beds of clipped hedge, rounded bushes and taller conifers. Align
+    // the breaks with the gaps in the existing raised tree surrounds.
+    const sideGardens=[];
+    for(const [lo,hi] of [[405.84,423.5],[426.13,443.72],[446.37,457.3],[497.83,539.78]]) {
+      const e=18.86,end=33.64;
+      sideGardens.push({ring:[[e,lo],[end,lo],[end,hi],[e,hi],[e,lo]]});
+      for(let n=lo+.91;n<hi-.48;n+=1.29) {
+        if(Math.sin(.52*n)<-.71) continue;
+        const p=point(T,world,e+.81,0,n);
+        plants.push({kind:'hedge',base:0,x:p.x,z:p.z,length:.43+.032*Math.cos(n),
+          bankAngle:world.northAngle+Math.PI/2,bronze:Math.sin(.27*n)<-.38});
+      }
+      for(let n=lo+2.1;n<hi-1;n+=4.41) {
+        const x=e+3.14+1.28*Math.sin(2*n);
+        for(let j=0;j<3;j++) {
+          const p=point(T,world,x+.85*j,0,n+.44*Math.cos(j*2));
+          if(canopy.some(([a,b])=>Math.hypot(x+.85*j-a,n-b)<1.29)) continue;
+          plants.push({kind:'hedge',base:0,x:p.x,z:p.z,length:.58+.28*Math.cos(j*1.5+n),foundation:true});
+        }
+      }
+      for(let j=0,n=lo+3.85;n<hi-1.9;n+=6.95,j++) {
+        const count=plants.length;
+        const x=(j%2?29.25:24.81)+1.02*Math.cos(n);
+        tree(x,n,4.51+.63*Math.sin(n*4));
+        if(plants.length>count) plants.at(-1).conifer=true;
+      }
+    }
     // Square tree grates and short groups of bicycles beside the residence
     // courtyards. Work from the mapped gaps between the south and north
     // returns. Do not occupy the cross path, lobby approach or stair bays.
@@ -731,19 +759,24 @@
       [-221,-166,467.34,.029],[-220,-166,505,.018],[-221,-166,550,.004]]) {
       for(let x=start;x<end;x+=9.1) {
         const y=n+(x-start)*drift;
-        if(clearSite(x,y,2.55)) tree(x,y,2.89+.37*Math.sin(x+n),true);
+        if(clearSite(x,y,2.55)) tree(x,y,3.12+.29*Math.sin(x+n),true,true);
       }
     }
+    // Bicycles continue along the far wing in the December courtyard
+    // views. Break the line at the door and keep both ends of the yard clear.
     for(const [id,u,v,row] of [[1,-216,393.55,-.006],[2,-188,393.35,-.006],
-        [3,-218,380.2,.005],[4,-242.54,366.26,1.589],[5,-244.03,385.34,1.589]]) {
+        [3,-218,380.2,.005],[6,-178.3,393.3,-.006],[7,-198,380.35,.005],
+        [8,-189.7,380.49,.005],[9,-173.6,380.68,.005],[4,-242.54,366.26,1.589],[5,-244.03,385.34,1.589]]) {
       const batch=[];
       for(let slot=-3;slot<=3;slot++) {
-        const x=u+slot*.82*Math.cos(row),n=v+slot*.82*Math.sin(row);
+        const stagger=.21*Math.sin(5.1*slot+1.72*id);
+        const x=u+slot*.82*Math.cos(row)-stagger*Math.sin(row);
+        const n=v+slot*.82*Math.sin(row)+stagger*Math.cos(row);
         if((slot===1 && id%2) || !clearSite(x,n,1.48) ||
           canopy.some(([a,b])=>Math.hypot(x-a,n-b)<1.88)) continue;
         const p=point(T,world,x,0,n);
         if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.07) continue;
-        batch.push({id,slot,x,n,row,angle:row+.13*Math.sin(3*slot+id)});
+        batch.push({id,slot,x,n,row,angle:row+.19*Math.sin(3*slot+id)});
       }
       if(batch.length>=3) courtBikes.push(...batch);
     }
@@ -778,6 +811,10 @@
       const rake=.021+.047*Math.sin(phase*1.82);
       t.leanX=rake*Math.cos(phase);
       t.leanZ=rake*Math.sin(phase);
+      if(t.conifer) {
+        t.leanX*=.42;t.leanZ*=.42;
+        continue;
+      }
       const avenue=x>-48 && x<291 && n>(x>90?456:490) && n<606;
       if(avenue) {
         if(n>550 || (x<-8 && Math.sin(phase)>-.8) || (x>40 && Math.sin(phase)>-.96)) t.winterBare=true;
@@ -833,7 +870,7 @@
       if(!free(x,n,1.12) || geo.blocked(p.x,p.z,0)) continue;
       libraryBikes.push({id:0,slot:i,x,n,row:Math.PI/2,angle:Math.PI/2+.13*Math.cos(i*5)});
     }
-    return {plants:extra.concat(plants),lobby,libraryBikes,courtBikes,forecourtBeds,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
+    return {plants:extra.concat(plants),lobby,libraryBikes,courtBikes,forecourtBeds,sideGardens,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come
@@ -950,6 +987,8 @@
     const contacts=new T.InstancedMesh(new T.PlaneGeometry(2.1,1.14),shade,
       Math.max(1,plan.cycles.length+(plan.libraryBikes?.length||0)+yard.length));
     contacts.count=0;
+    contacts.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    contacts.frustumCulled=false;
     contacts.name='车轮接地阴影';
     scene.add(contacts);
     const groupsById=new Map([[0,plan.libraryBikes||[]]]);
@@ -962,13 +1001,14 @@
         const items=bikes.filter(b=>Math.abs(b.slot+id)%2===k);
         if(!items.length) continue;
         const mesh=new T.InstancedMesh(frames[k],material,items.length);
-        mesh.name=id===0?'图书馆 · 檐下自行车':id<=5?'生活区 · 靠墙自行车':'自行车停放点 · '+id;
+        mesh.name=id===0?'图书馆 · 檐下自行车':id<=9?'生活区 · 靠墙自行车':'自行车停放点 · '+id;
+        const pads=[];
         items.forEach(({x,n,angle,slot},i)=>{
           const p=point(T,world,x,.012,n);
           p.y+=geo.height(p.x,p.z,0);
           const mat=new T.Matrix4().makeRotationY(world.northAngle+angle+Math.PI*(slot===2 ? -.5 : .5));
           const contact=mat.clone().multiply(new T.Matrix4().makeRotationX(-Math.PI/2));
-          contacts.setMatrixAt(contacts.count++,contact.setPosition(p.x,p.y+.016,p.z));
+          pads.push(contact.setPosition(p.x,p.y+.016,p.z));
           mat.multiply(new T.Matrix4().makeRotationX(.059+.021*k));
           mat.setPosition(p);
           mesh.setMatrixAt(i,mat);
@@ -977,16 +1017,28 @@
         mesh.castShadow=mesh.receiveShadow=true;
         mesh.computeBoundingSphere();
         scene.add(mesh);
-        groups.push(mesh);
+        mesh.visible=false;
+        groups.push({mesh,pads});
       }
     }
+    contacts.visible=false;
     return (camera,low,aerial)=>{
-      let near=false;
-      for(const mesh of groups) {
-        mesh.visible=!aerial && mesh.boundingSphere.distanceToPoint(camera.position)<(low?37:81);
-        near ||= mesh.visible;
+      let changed=false;
+      for(const {mesh} of groups) {
+        const near=!aerial && mesh.boundingSphere.distanceToPoint(camera.position)<(low?37:81);
+        if(mesh.visible!==near) changed=true;
+        mesh.visible=near;
       }
-      contacts.visible=near;
+      if(!changed) return;
+      contacts.count=0;
+      for(const {mesh,pads} of groups) if(mesh.visible)
+        for(const pad of pads) contacts.setMatrixAt(contacts.count++,pad);
+      contacts.visible=contacts.count>0;
+      if(contacts.visible) {
+        contacts.instanceMatrix.clearUpdateRanges();
+        contacts.instanceMatrix.addUpdateRange(0,contacts.count*16);
+        contacts.instanceMatrix.needsUpdate=true;
+      }
     };
   }
 

@@ -233,9 +233,10 @@
     // Preserve the paving in a thin strip outside the garden. G encodes
     // the extent of the correction, R the part to be covered with grass.
     ctx.strokeStyle='#00ff00';ctx.lineWidth=3.2;
-    for(const zone of courts.zones) {trace(zone.ring);ctx.stroke();}
+    const plots=courts.zones.concat(courts.sideGardens||[]);
+    for(const zone of plots) {trace(zone.ring);ctx.stroke();}
     ctx.fillStyle='#ffff00';
-    for(const zone of courts.zones) {trace(zone.ring);ctx.fill();}
+    for(const zone of plots) {trace(zone.ring);ctx.fill();}
     if(courts.pitch) {
       trace(courts.pitch.ring);
       ctx.strokeStyle='#00ff00';ctx.lineWidth=1.35;ctx.stroke();
@@ -310,27 +311,95 @@
         float width=max(.001,fwidth(seam));
         float joint=1.-smoothstep(.002,.006+width,seam);
         float rim=(.72+.57*grain)*(1.-.53*joint*(1.-smoothstep(.01,.06,width)));
-        float contact=.53+.47*smoothstep(.19,.71,length(q));
-        float earthTone=(.35+.65*grain+.85*chips)*contact*(1.-.43*smoothstep(.71,.885,edge));
+        vec2 granule=site*86.;
+        float pebble=fract(52.982*fract(dot(floor(granule),vec2(.06711,.005837))));
+        float speckle=(pebble-.5)*(1.-smoothstep(.3,1.7,fwidth(granule.x)+fwidth(granule.y)));
+        rim*=.85+.32*chips+.34*speckle;
+        float contact=.27+.73*smoothstep(.16,.64,length(q));
+        float earthTone=(.21+.93*grain+.96*chips+1.24*speckle)*contact*(1.-.43*smoothstep(.71,.885,edge));
         diffuseColor.rgb*=mix(rim,earthTone,bed.z)*(1.-wet*mix(.22,.42,bed.z));
         `);
     };
     const mesh=new T.InstancedMesh(g,mat,wells.length);
     mesh.name='广场和公寓步道树池';
     const m=new T.Matrix4(),scale=new T.Vector3();
-    wells.forEach(({x,z,base,row},i)=>{
-      const side=row ? .64 : 1;
+    wells.forEach(({x,z,base,row,yard},i)=>{
+      // The broad square surrounds in the residence yards are about two
+      // paving courses wider than the narrow pits in the brick pavement.
+      const side=row && !yard ? .64 : 1;
       m.makeRotationY(angle).scale(scale.set(side,1,side)).setPosition(x,base,z);
       mesh.setMatrixAt(i,m);
     });
     mesh.receiveShadow=true;
+    mesh.castShadow=true;
     return mesh;
+  }
+
+  // Sparse grass, exposed soil and curled leaves in the photographed tree
+  // pits. Keep the low growth inside the stone lip, even at the corners.
+  function understory(T,scene,wells,angle) {
+    const blades=[],rgb=[],index=[],color=new T.Color();
+    let seed=3037;
+    const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    for(let i=0;i<324;i++) {
+      const x=random()*1.61-.805,z=random()*1.61-.805;
+      if(x*x+z*z<.098) continue;
+      const grass=i>67;
+      const count=grass?5:1;
+      for(let j=0;j<count;j++) {
+        const a=random()*Math.PI*2,u=Math.cos(a),v=Math.sin(a);
+        const width=grass?.004+random()*.006:.027+.021*random();
+        const h=grass?.036+.072*random():.011+.02*random();
+        const bent=grass?.016+.054*random():.066;
+        color.set(grass?(i%3?0x7a8744:0xa99e62):(i%2?0x9e6b3c:0xc19058));
+        color.multiplyScalar(.52+.54*random());
+        const start=blades.length/3;
+        for(const [side,rise,len,tint] of [[-1,0,0,.35],[1,0,0,.39],[-.65,.7,.43,.92],[.73,.6,.37,.77],[0,1,1,1.13]]) {
+          blades.push(x+side*width*u+bent*len*v,.067+h*rise,z+side*width*v-bent*len*u);
+          rgb.push(color.r*tint,color.g*tint,color.b*tint);
+        }
+        index.push(start,start+1,start+2,start+1,start+3,start+2,start+2,start+3,start+4);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(blades,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    g.setIndex(index);g.computeVertexNormals();
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    const patch=new T.InstancedMesh(g,mat,wells.length);
+    patch.name='公寓树池 · 草丛与枯叶';
+    patch.count=0;patch.visible=false;
+    patch.receiveShadow=true;patch.frustumCulled=false;
+    scene.add(patch);
+    const props=wells.map(({x,z,base},i)=>({
+      x,z,m:new T.Matrix4().makeRotationY(angle+i%4*Math.PI/2)
+        .scale(new T.Vector3(1,.79+.32*random(),1)).setPosition(x,base,z)
+    }));
+    const last=new T.Vector3(Infinity,0,0);
+    let previous;
+    return (eye,quality,aerial,season)=>{
+      const reach=aerial || quality==='low'?0:quality==='high'?25:15;
+      mat.color.set(season==='winter'?0xf8dcc1:season==='autumn'?0xffebb8:0xbaf7b1);
+      if(previous===reach && last.distanceToSquared(eye)<2.25) return;
+      last.copy(eye);previous=reach;patch.count=0;
+      for(const {x,z,m} of props) if((x-eye.x)**2+(z-eye.z)**2<reach*reach)
+        patch.setMatrixAt(patch.count++,m);
+      patch.visible=patch.count>0;
+      if(patch.visible) patch.instanceMatrix.needsUpdate=true;
+    };
   }
 
   // Use the same projected joints on the baked terrain and on the
   // raised, batched footways. The asphalt and tactile strips remain separate.
   const graniteWalk=`
     uniform sampler2D paverGrain;
+    // Avoid directional bands when the aggregate is viewed close and
+    // obliquely. Work in paving coordinates so the specks stay fixed.
+    float mineralGrain(vec2 p) {
+      vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
     // World metres, shared between the exported floor, footway strips
     // and pedestrian courtyards. Fade hairline joints at grazing angles.
     vec3 pavingBond(vec2 p,float ao,bool clay,bool grid) {
@@ -347,9 +416,15 @@
       vec2 width=vec2(.0028+.0015*(speck-.5))/size;
       vec2 seam=(1.-smoothstep(.36*width,width+.61*px,gap))*min(vec2(1.),2.7*width/px);
       vec2 chamfer=(1.-smoothstep(width,2.*width+.54*px,gap))*min(vec2(1.),width*3./px);
-      float grain=fract(52.982*fract(dot(floor(p*297.),vec2(.06711,.005837))));
+      float grain=mineralGrain(floor(p*297.));
       float close=1.-smoothstep(.59,3.1,max(px.x*size.x,px.y*size.y)*297.);
-      float weather=.647+.43*speck+.247*age+.17*(mottling-.5)+.42*(grain-.5)*close;
+      float weather=.61+.51*speck+.236*age+.26*(mottling-.5)+.55*(grain-.5)*close;
+      // Fine aggregate and runoff stay at world scale as the player walks.
+      vec2 rock=floor(p*112.);
+      float mica=mineralGrain(rock);
+      float rough=1.-smoothstep(.39,1.61,max(px.x*size.x,px.y*size.y)*112.);
+      weather+=rough*(.41*(mica-.5)+.124*(grain-.5));
+      weather*=.91+.09*smoothstep(.01,.18,min(gap.x,gap.y)+.14*(age-.47));
       float tint=mix(hash,.5,smoothstep(.29,1.15,max(px.x,px.y)));
       vec3 slab=mix(vec3(.309,.311,.302),vec3(.391,.383,.366),tint);
       if(clay) {
@@ -423,15 +498,18 @@
           slab*=.76+.24*smoothstep(0.,.64,abs(abs(q.x)-3.05));
         }
         if(landing) {
-          float chess=mod(floor(tile.x)+floor(tile.y),2.);
-          slab*=mix(.69,1.04,chess);
+          // Each alternate column has a narrow granite spacer between
+          // light slabs. The middle strips are continuous darker stone.
+          float column=mod(floor(tile.x),2.);
+          float stripe=smoothstep(.255,.288,abs(fract(tile.y)-.5));
+          slab*=mix(.73,1.14,column*(1.-stripe));
           if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
         }
         if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,1.32-abs(lab.y));
-        if(landing || sidewalk) {
-          vec2 grit=floor(q*335.);
-          float mica=fract(52.982*fract(dot(grit,vec2(.06711056,.00583715))));
-          slab*=1.14+(mica-.5)*.47*(1.-smoothstep(.32,1.6,fwidth(q.x*335.)));
+        if(landing || sidewalk || plaza || shoulder) {
+          vec2 grit=floor(q*153.);
+          float mica=mineralGrain(grit);
+          slab*=(plaza?1.03:1.14)+(mica-.5)*.48*(1.-smoothstep(.32,1.9,153.*max(stamp.x*pitch.x,stamp.y*pitch.y)));
         }
         slab*=.48+fleck*.77+.26*wear;
         original=slab*ao*(1.-.55*max(seam.x,seam.y));
@@ -532,6 +610,8 @@
     }
     // The individual roadside stones are streamed around the camera.
     // The base edge strip remains in the road mesh at every distance.
+    for(const {ring} of courts?.sideGardens||[]) for(let i=1;i<ring.length;i++)
+      row(ground(...ring[i-1]),ground(...ring[i]),.155,.11,true);
     const permanent=blocks.length;
     // Follow mapped ground-level roads, cut back from every junction and
     // pedestrian path. Keep the separately modelled avenue and stairs clear.
@@ -1058,7 +1138,7 @@
         }
       }
       if (tree.row || tree.paved) {
-        wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
+        wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true,yard:tree.yard});
         continue;
       }
       if (tree.kind==='blossom') {
@@ -1090,6 +1170,7 @@
       if (Math.abs(base)<.15) wells.push({x:tree.x,z:tree.z,base});
     }
     if (wells.length) scene.add(treeWells(T,wells,world.northAngle,textures,sky));
+    const yards=understory(T,scene,wells.filter(t=>t.yard),world.northAngle);
     // Paint crosswalks inside the two long avenue carriageways only.
     for (const road of world.roads) {
       if (road.name!=='光华大道' || road.width<4.8) continue;
@@ -1216,8 +1297,9 @@
     const verge=avenueDetail(T,scene,world,sky,textures,courts);
     return (camera,quality,aerial,dt,weather,season)=>{
       kerbs.userData.focus(camera.position,quality,aerial);
+      yards(camera.position,quality,aerial,season);
       verge(camera,quality,aerial,dt,weather,season);
     };
   }
-  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,streetEdges,treeWells,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,streetEdges,treeWells,understory,medians,vergeAt};
 })();

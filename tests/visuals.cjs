@@ -453,3 +453,91 @@ test('玻璃反射的树冠高度随季节更新，保留与落叶树重叠的�
   assert.ok(map.image.data[east]>0);
   map.dispose();
 });
+
+test('院中方池宽于路侧树井，草丛不越石边，近景恢复后仍扎在同一位置',()=>{
+  const here={x:2,z:-3,base:.015,row:true,yard:true};
+  const spots=[here,{...here,x:22},{...here,x:4,yard:false}];
+  const angle=.71,m=new T.Matrix4(),scene=new T.Scene();
+  const frame=window.PixelPaving3D.treeWells(T,spots,angle,{},{});
+  const size=i=>{
+    frame.getMatrixAt(i,m);
+    return new T.Vector3().setFromMatrixColumn(m,0).length();
+  };
+  assert.ok(size(0)>1.5*size(2));
+  const update=window.PixelPaving3D.understory(T,scene,spots.slice(0,2),angle);
+  const eye=new T.Vector3(2,1.6,-3),patch=scene.children[0];
+  update(eye,'high',false,'winter');
+  assert.equal(patch.count,2);
+  const vertices=patch.geometry.attributes.position;
+  for(let i=0;i<vertices.count;i++) {
+    assert.ok(Math.max(Math.abs(vertices.getX(i)),Math.abs(vertices.getZ(i)))<.885);
+    assert.ok(vertices.getY(i)>.066 && vertices.getY(i)<.19);
+  }
+  update(eye,'medium',false,'spring');
+  assert.equal(patch.count,1);
+  update(eye,'low',false,'summer');
+  assert.ok(!patch.visible);
+  update(eye,'high',true,'winter');
+  assert.ok(!patch.visible);
+  update(eye,'high',false,'winter');
+  patch.getMatrixAt(0,m);
+  assert.ok(patch.visible && patch.count===2);
+  assert.ok(new T.Vector3().setFromMatrixPosition(m).distanceTo(new T.Vector3(here.x,here.base,here.z))<1e-6);
+});
+
+test('常绿树在近景和简化层之间保留树高、偏斜和树位，远离后剔除',()=>{
+  const scene=new T.Group(),eye=new T.Vector3(2,1.6,1);
+  const source=[{x:2,z:1,base:.06,length:4,leanX:.01},{x:96,z:2,base:0,length:5}];
+  const update=window.PixelLandscape.coniferCrowns(T,scene,source);
+  const [near,far]=scene.children;
+  update(eye,'high',false,200);
+  assert.ok(near.visible && far.visible && near.count===1 && far.count===1);
+  assert.ok(far.geometry.index.count<near.geometry.index.count*.5);
+  const m=new T.Matrix4(),p=new T.Vector3();
+  near.getMatrixAt(0,m);
+  p.set(0,1,0).applyMatrix4(m);
+  assert.ok(p.distanceTo(new T.Vector3(2.04,4.06,1))<1e-6);
+  for(const layer of [near,far]) {
+    layer.geometry.computeBoundingBox();
+    assert.ok(layer.geometry.boundingBox.max.y>=2.3);
+    assert.ok(layer.castShadow && layer.receiveShadow);
+    assert.equal(layer.geometry.attributes.position.count,layer.geometry.attributes.uv.count);
+    assert.ok(layer.material.map.generateMipmaps && layer.material.alphaTest>0);
+    const {data,width}=layer.material.map.image;
+    assert.equal(data[(width/2*(width+1))*4+3],255);
+    assert.equal(data[3],0);
+  }
+  update(eye,'low',false,200);
+  assert.ok(!near.visible && far.count===2);
+  update(eye,'high',true,200);
+  assert.ok(!near.visible && far.count===2);
+  eye.x=400;
+  update(eye,'high',false,200);
+  assert.ok(!near.visible && !far.visible);
+  eye.x=2;
+  update(eye,'medium',false,65);
+  assert.ok(near.count===1 && near.visible && !far.visible);
+});
+
+test('第一人称保留随玩家移动的日照投影，骑行切换不留下车轮或遮挡镜头',()=>{
+  const scene=new T.Scene(),cast=window.PixelActors3D.create(T,scene);
+  const actor={kind:'player',id:'player',x:3,y:.04,z:8,yaw:0,moving:true,speed:2,shadowOnly:true};
+  const body=scene.getObjectByName('第一人称 · 人影'),wheels=scene.getObjectByName('第一人称 · 骑行轮影');
+  const step=()=>cast.update({actors:[actor],dt:1/30,time:0});
+  step();
+  assert.ok(body.visible && body.count>14 && !wheels.visible);
+  assert.ok(body.castShadow && !body.material.colorWrite && !body.material.depthWrite);
+  assert.ok(!scene.getObjectByName('面部轮廓').visible && !scene.getObjectByName('连贯的衣袖与裤管').visible);
+  const before=body.instanceMatrix.array.slice(0,body.count*16);
+  actor.y+=.5;
+  step();
+  assert.ok(Math.abs(body.instanceMatrix.array[13]-before[13]-.5)<.05);
+  assert.ok(before.some((x,i)=>i%16===14 && Math.abs(x-body.instanceMatrix.array[i])>.002));
+  actor.cycling=true;
+  step();
+  assert.ok(wheels.visible && wheels.count===2 && wheels.castShadow);
+  actor.shadowOnly=false;
+  step();
+  assert.ok(!body.visible && !wheels.visible && scene.getObjectByName('面部轮廓').visible);
+  cast.dispose();
+});

@@ -452,6 +452,21 @@ test('两片教学区和公寓区按原地图绿地布置，停车点和新增�
   camera.position.copy(window.PixelAvenue.point(T,world,35,1.6,320));
   update(camera,false,false);
   assert.equal(bikes.filter(m=>m.visible).length,2);
+  const pads=scene.getObjectByName('车轮接地阴影');
+  for(const [x,n,low] of [[35,320,false],[-206,385,true],[16,424,true]]) {
+    camera.position.copy(window.PixelAvenue.point(T,world,x,1.6,n));
+    update(camera,low,false);
+    const m=new T.Matrix4(),q=new T.Matrix4();
+    let count=0;
+    for(const b of scene.children) if(b!==pads && b.visible) for(let i=0;i<b.count;i++) {
+      b.getMatrixAt(i,m);
+      pads.getMatrixAt(count++,q);
+      assert.equal(m.elements[12],q.elements[12]);
+      assert.equal(m.elements[14],q.elements[14]);
+    }
+    assert.equal(pads.count,count);
+    assert.equal(pads.visible,count>0);
+  }
   update(camera,false,true);
   assert.ok(scene.children.every(m=>!m.visible));
 });
@@ -1073,4 +1088,37 @@ test('路缘跟随道路，两侧避开人行横道，镜头移远后释放近�
     assert.equal(mesh.count,permanent);
   }
   assert.ok(busiest>permanent+200 && busiest<permanent+5000);
+});
+
+test('宿舍院树冠与停车带错开，8、9 号楼两侧车列均留出步行空间',()=>{
+  const p=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+  const yard=courts.plants.filter(t=>t.yard);
+  assert.ok(yard.length>5 && yard.every(t=>t.winterBare && t.row && t.length>2.8));
+  const bikes=courts.courtBikes.filter(b=>b.x> -222 && b.x< -164 && b.n>379 && b.n<395);
+  for(const side of [-1,1]) {
+    const strip=bikes.filter(b=>(b.n-386)*side>0);
+    assert.ok(strip.length>12);
+    for(const bike of strip) {
+      const q=p(bike.x,bike.n);
+      assert.ok(yard.every(t=>Math.hypot(t.x-q.x,t.z-q.z)>2.54));
+      assert.ok(geo.blocked(q.x,q.z,0));
+    }
+  }
+  for(const n of [382.5,385,387.4]) for(let x=-221;x< -164;x+=.2) {
+    const q=p(x,n);
+    assert.ok(!geo.blocked(q.x,q.z,0));
+  }
+});
+
+test('主楼步道东侧树组冬季常绿，树干有碰撞，两处横穿口保持畅通',()=>{
+  const pines=courts.plants.filter(t=>t.conifer);
+  assert.ok(pines.length>=6);
+  for(const t of pines) {
+    assert.ok(!t.winterBare && geo.blocked(t.x,t.z,0));
+  }
+  for(const n of [424.815,445.065]) for(let x=15;x<35;x+=.15) {
+    const q=window.PixelAvenue.point(T,world,x,0,n);
+    assert.ok(!geo.blocked(q.x,q.z,0));
+    assert.ok(pines.every(t=>Math.hypot(t.x-q.x,t.z-q.z)>3.5));
+  }
 });
