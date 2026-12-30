@@ -184,6 +184,10 @@
     for(const n of [321.2,306.5]) sources.push({
       p:window.PixelAvenue.point(T,world,-129.42+(n-326.76)*.05,1.91,n),
       color:0x7bd8ff,intensity:10,range:10});
+    // Reuse the nearest-light budget as the player crosses the dining
+    // apron and the residences. Keep warm signage below the cool canopy.
+    sources.push({p:window.PixelAvenue.point(T,world,-246.07,3.65,375.95),
+      color:0xffd1a2,intensity:22,range:10});
     const lights=[new T.PointLight(),new T.PointLight()];
     for(const light of lights) {
       light.intensity=0;
@@ -272,7 +276,17 @@
       shadows.count = 0;
       for (const tree of nearby.near(anchor,reach)) {
         const distanceSq = (tree.x - anchor.x) ** 2 + (tree.z - anchor.z) ** 2;
-        if (distanceSq > reach * reach || (tree.winterBare && season==='winter')) continue;
+        if (distanceSq > reach * reach) continue;
+        // On low quality the shadow map is off. Project just the oblique
+        // trunk of leafless trees, within the existing two-stamp budget.
+        if (tree.winterBare && season==='winter') {
+          if(quality==='low') {
+            const dx=(ux*slope+(tree.leanX||0))*tree.length,dz=(uz*slope+(tree.leanZ||0))*tree.length;
+            const l=Math.hypot(dx,dz);
+            if(l>.12) stamp(tree.x+dx*.5,tree.z+dz*.5,tree.base,dx/l,dz/l,.18,l*.71);
+          }
+          continue;
+        }
         const width = Math.min(4.6, tree.length * 0.72) * clamp((1 - distanceSq / (reach * reach)) * 2);
         const offset = tree.length * 1.27 * slope;
         stamp(tree.x + ux * offset, tree.z + uz * offset, tree.base, ux, uz, width, width * Math.hypot(1, slope));
