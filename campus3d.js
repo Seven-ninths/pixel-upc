@@ -320,8 +320,8 @@
         shadowRadius=size;
         Object.assign(sun.shadow.camera, {left:-size,right:size,top:size,bottom:-size,far:wide?680:240});
         sun.shadow.camera.updateProjectionMatrix();
-        sun.shadow.normalBias=wide?.16:.028;
-        sun.shadow.bias=wide?-.00028:-.000084;
+        sun.shadow.normalBias=wide?.16:.044;
+        sun.shadow.bias=wide?-.00028:-.00018;
         sun.shadow.radius=wide?1:1.23;
       }
       if (lastSetting !== quality) {

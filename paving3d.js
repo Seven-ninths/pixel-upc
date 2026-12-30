@@ -137,9 +137,19 @@
         const clump=Math.sin(x*1.14+n)*Math.sin(n*2.7);
         const tall=((x-seat.x)/2.39)**2+((n-end+1.86)/1.19)**2<1;
         strip.push({p:at(x,-.008,n),angle:6.283*rnd(),size:(tall?2.6:1.12)+rnd()*.71+clump*.41,
-          tone:.71+.43*rnd(),straw:tall?.81:.47});
+          tone:.69+.39*rnd(),straw:tall?.53:.37});
       }
       patches.set('seat',strip);
+      for(let j=0;j<3;j++) {
+        const rough=[];
+        for(let i=0;i<780;i++) {
+          const x=97.8+j*10.8+rnd()*10.7,n=561.4+rnd()*9.88;
+          if(Math.abs(x-114.2)<2.91 || Math.abs(Math.sin(x*.87+n*.23)+Math.cos(n*1.32))<.47) continue;
+          rough.push({p:at(x,-.01,n),angle:6.283*rnd(),size:.55+rnd()*.79,
+            tone:.63+.63*rnd(),straw:.36});
+        }
+        patches.set('edge'+j,rough);
+      }
     }
     for(const [key,patch] of patches) {
       const grass=new T.InstancedMesh(tuft,leaf,patch.length);
@@ -358,7 +368,12 @@
         slab*=mix(.69,1.04,chess);
         if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
       }
-      if(sidewalk) slab*=.81+.19*smoothstep(0.,.25,1.32-abs(lab.y));
+      if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,1.32-abs(lab.y));
+      if(landing || sidewalk) {
+        vec2 grit=floor(q*335.);
+        float mica=fract(52.982*fract(dot(grit,vec2(.06711056,.00583715))));
+        slab*=1.14+(mica-.5)*.47*(1.-smoothstep(.32,1.6,fwidth(q.x*335.)));
+      }
       slab*=.48+fleck*.77+.26*wear;
       return slab*ao*(1.-.55*max(seam.x,seam.y));
     }
@@ -616,6 +631,7 @@
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
         shader.uniforms.winterSky=sky.winterSky;
+        shader.uniforms.libraryDay=sky.day;
         shader.uniforms.paverGrain={value:textures.stone};
         shader.uniforms.gardenMap={value:gardenMap};
         shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
@@ -626,7 +642,7 @@
         shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = graniteWalk+'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ; uniform float winterSky;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = graniteWalk+'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ; uniform float winterSky,libraryDay;\n'+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -717,9 +733,54 @@
           // cool blue winter skylight. Use the same extent as the tufts.
           vec2 patchDist=abs(uv-vec2(92.78,568.27));
           float seatGrass=(1.-smoothstep(4.44,4.84,patchDist.x))*(1.-smoothstep(2.7,3.13,patchDist.y));
+          float leafBed=uv.y-(572.88+(uv.x-50.79)*.02229);
+          if(uv.x>55. && uv.x<132. && leafBed>1.32 && leafBed<3.16) {
+            float crumbs=texture2D(paverGrain,uv*3.3).r;
+            straw*=vec3(.84,.72,.71)*(.52+1.19*crumbs+.33*noiseValue)*(.64+.4*smoothstep(.22,.85,abs(leafBed-2.34)));
+          }
           straw*=1.+seatGrass*(.41+.47*noiseValue);
           diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*dry*.88);
           diffuseColor.rgb=graniteWalk(uv,diffuseColor.rgb,contactAO);
+        `).replace('#include <opaque_fragment>',`
+          // Broken highlights on dry polished granite. Reflections move with
+          // the eye. The broad diffuse spill stays fixed at the glazing.
+          if(libraryDay<.999 && uv.y>392. && uv.y<576. && abs(uv.x+11.)<57.) {
+            vec2 eyeUV=mat2(${[c,s,-s,c].join(',')})*cameraPosition.xz-gateXZ;
+            eyeUV.y=-eyeUV.y;
+            vec2 sight=uv-eyeUV;
+            float range=max(.1,length(sight));
+            vec2 dir=sight/range;
+            float scatter=texture2D(paverGrain,uv*.91).r;
+            float grainHi=texture2D(paverGrain,uv*3.12).r;
+            float grit=.41+.51*scatter+.41*grainHi+.18*block;
+            float nightZone=smoothstep(392.,410.,uv.y)*(1.-smoothstep(561.,576.,uv.y))
+              *(1.-smoothstep(42.,57.,abs(uv.x+11.)))*(1.-green);
+            float nWall=555.12+5.36*smoothstep(-44.,-26.,uv.x)+3.02*smoothstep(-17.,-8.,uv.x);
+            float dist=length(vec2(uv.x-clamp(uv.x,-43.,-8.),uv.y-nWall));
+            float wash=1./(1.+.071*dist*dist);
+            vec2 mirror=uv+sight*(3.8/max(cameraPosition.y,.6));
+            float sheen=(1.-smoothstep(14.,30.,abs(mirror.x+26.)))*(1.-smoothstep(4.,24.,abs(mirror.y-nWall)));
+            float bars=.72+.28*sin(uv.x*1.41+.3*noiseValue);
+            float depth=1.-smoothstep(.0,1.1,abs(uv.y-nWall+2.64));
+            vec3 pool=vec3(.159,.132,.103)*smoothstep(471.,510.,uv.y)*(.29+.71*wash);
+            pool+=vec3(.98,.94,.886)*(wash*1.17*bars+sheen*(.15+.15*grit))*(1.-.52*depth);
+            // Project the two rows of globe lights back along the view ray.
+            for(int j=0;j<12;j++) {
+              float n=(j<4?413.16:498.29)+13.5*mod(float(j),4.);
+              vec2 dl=vec2(j<8?12.77:-20.88,n)-uv;
+              float across=dot(dl,vec2(dir.y,-dir.x));
+              float along=dot(dir,dl);
+              float spot=1./(1.+.035*dot(dl,dl));
+              float stretch=along-range*5.6/max(.7,cameraPosition.y);
+              float shine=exp(-across*across*.24-stretch*stretch*.0027);
+              pool+=vec3(1.,.901,.74)*(.37*spot+.29*shine);
+            }
+            float band=max(step(.963,fract(uv.x/10.)),step(.94,fract(uv.y/7.8)));
+            float slabRoughness=.74+.47*scatter+.16*(grainHi-.5);
+            pool*=grit*slabRoughness*(1.-.16*band-.24*grout);
+            outgoingLight+=pool*diffuseColor.rgb*(1.-libraryDay)*nightZone;
+          }
+          #include <opaque_fragment>
 `);
       };
     });

@@ -11,7 +11,7 @@
     southteach:{pitch:3.9,glass:.625,height:.76,tint:0xc6d0d3},
     eng_abc:{pitch:3.55,glass:.636,height:.6,tint:0xb5c4cf},
     eng_e:{pitch:3.95,glass:.827,height:.81,tint:0xe0dad0},
-    foundation:{pitch:4.1,glass:.68,height:.49,tint:0xb4bfc3},
+    foundation:{pitch:4.1,glass:.68,height:.49,tint:0x9fa9b0},
     training:{pitch:3.7,glass:.92,height:.91,tint:0x81939e},
     lab:{pitch:3.96,glass:.973,height:.938,tint:0x6f889e},
   };
@@ -40,6 +40,8 @@
         // The field image shows a deep gallery with a solid parapet.
         if(row || bottom>5) {
           band(floor-.06,width,.28,1.58,.5,.69,pale);
+          trim(floor-.244,width,.09,1.34,.5,.61,0x5e6c70);
+          trim(floor+.26,width,.36,.21,.5,1.36,0xa3b0b4);
           band(floor+.41,width,.96,.19,.5,1.37,0xb7c2c8);
           band(floor+.92,width,.092,.248,.5,1.37,pale);
         }
@@ -70,6 +72,11 @@
         trim(y+h*.225,w,.072,.129,pos,.056,frame);
         if(labs || south || wing) {
           for(const side of [-1,1]) trim(y,.057,h,.16,pos+side*profile.glass*.264/bays,.048,frame);
+        }
+        if(gallery && !row && bottom<1) {
+          for(const side of [-1,1]) trim(y,.066,h+.17,.19,pos+side*profile.glass*.5/bays,.075,frame);
+          trim(y,w,.048,.125,pos,.08,frame);
+          trim(y,.054,h,.12,pos,.071,frame);
         }
         if(gallery && (row || bottom>5) && j%2===0) {
           trim(y+.47,.83,.58,.5,pos+.43/bays,.32,0xd5d8ce);
@@ -910,6 +917,32 @@
     light+=vec3(.037,.078,.097)*booth*day;
     light+=vec3(.022,.037,.051)*curtain*day*surround;
     light+=vec3(.022,.03,.043)*curtain*day*surround*step(.76,paneShade);
+    if(gallery>.5) {
+      float crease=(1.-smoothstep(.01,.19,1.-f.y))*.33;
+      diffuseColor.rgb*=1.-crease;
+      if(site.y<6.35 && pane>.0) {
+        float wave=sin(uv.x*168.+.91*sin(uv.x*40.+room*7.));
+        float drawn=smoothstep(.11,.14,abs(uv.x+.04)+.22*variant);
+        vec3 linen=vec3(.115,.129,.116)*(.85+.33*wave+.14*room);
+        light=mix(light,light*.43+linen*day,drawn*highDetail);
+      }
+    }
+    if(library>.5 && site.y<28.) {
+      // Reading room bays have repeated overhead battens, while the return
+      // and unoccupied rooms stay dark. Recede the strips behind the glass.
+      vec2 ceilUV=uv+vec2(slope.x*.113,-slope.y*.08);
+      ceilUV.x+=variant*.084;
+      ceilUV.y+=.058*(room-.5)+.072*abs(ceilUV.x);
+      float strip=abs(fract(ceilUV.x*6.+.5)-.5);
+      float row=abs(fract(ceilUV.y*4.1+.28)-.5);
+      float lamp=(1.-smoothstep(.19,.27+aa.x*4.,strip))*(1.-smoothstep(.037,.073+aa.y*3.,row))
+        *smoothstep(-.09,.17,ceilUV.y);
+      float occupancy=step(.26,roomHash(id+vec2(floor(ceilUV.x*6.),0.)));
+      vec3 tube=vec3(1.,.955,.83)*lamp*(1.29+.5*room)*(.31+.69*occupancy);
+      light*=.51+.55*room;
+      light+=on*(tube+vec3(.089,.113,.13)*(.25+variant));
+      light=mix(light,vec3(dot(light,vec3(.28,.59,.13)))*vec3(1.,.975,.918),.79*(1.-day));
+    }
     totalEmissiveRadiance+=light*pane*(1.-.9*metal)*recess;
   `;
   function apply(mat,sky,textures) {
@@ -924,6 +957,7 @@
     mat.customProgramCacheKey=()=>roof?'roofTiles':'bayWindows';
     mat.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{day:sky.day,dusk:sky.dusk,dayMap:sky.clearSky,eveMap:sky.eveningSky,
+        gallery:{value:Number(/foundation/.test(name))},library:{value:Number(/mainlibrary/.test(name))},
         ribbon:{value:Number(/wenli|yifu$|gatehouse/.test(name))},booth:{value:Number(/gatehouse/.test(name))},
         housing:{value:Number(housing)},stair:{value:Number(stair)},
         bayPanel:{value:profile?[profile.glass/2,profile.height/2,1,/lab$/.test(name) ? .3:.081]:[0,0,0,0]},
@@ -936,7 +970,7 @@
       shader.fragmentShader=`
         varying vec3 site;
         uniform sampler2D stoneMap;
-        uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing;
+        uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing,gallery,library;
         uniform vec4 bayPanel;
         uniform vec3 bayTone;
         uniform sampler2D dayMap,eveMap,crownsXZ;

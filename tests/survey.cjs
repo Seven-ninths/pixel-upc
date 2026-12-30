@@ -895,7 +895,7 @@ test('木座后的草丛留在石墙内侧，切到低画质、航拍或离开�
 test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、前轮与镜头',()=>{
   const {eastWalk,point,walkStart}=window.PixelAvenue;
   const p=(x,n)=>point(T,world,x,0,n);
-  for(const name of ['nantang','plaza']) {
+  for(const name of ['nantang','plaza','library']) {
     const spawn=walkStart(T,world,geo,name);
     assert.ok(spawn && !collisionAt(spawn.x,spawn.y));
   }
@@ -926,10 +926,10 @@ test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、�
   assert.ok(geo.blocked(sight.x,sight.z,.57));
 });
 
-test('两处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
+test('三处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
   const names=['南堂','图书馆总馆','图书馆东馆','基础实验楼群','基础实验楼群D区',
     '荟萃苑餐厅','后勤服务大厅','中国石油大学警务室'];
-  for(const key of ['plaza','nantang']) {
+  for(const key of ['plaza','nantang','library']) {
     const start=window.PixelAvenue.walkStart(T,world,geo,key);
     for(const name of names) verifyWalk(start,world.labels.find(label=>label.name===name));
   }
@@ -960,4 +960,65 @@ test('光华大道和图书馆周边行人绕树行走，转弯不瞬间掉头�
     }
   }
   assert.ok(observed.size>=32);
+});
+
+test('图书馆弧形台阶的踏面与脚下高度一致，玻璃、圆柱、车列不能穿过',()=>{
+  const {point,lobby,foyer}=window.PixelAvenue;
+  const p=(x,n)=>point(T,world,x,0,n);
+  const shell=foyer(T,new T.Group(),{day:{value:0}});
+  shell.updateMatrixWorld(true);
+  const steps=shell.children.filter(o=>o.name==='花岗岩踏步');
+  assert.equal(steps.length,3);
+  assert.equal(shell.getObjectByName('门厅 · glass').count,lobby.panes);
+  const ray=new T.Raycaster();
+  for(const x of [-43,-39.5,-35,-31.5,-26.75,-20,-15,-11,-8.5]) {
+    const n=lobby.front(x);
+    const start=p(x,n-3);
+    assert.equal(geo.height(start.x,start.z),0);
+    for(const [offset,i] of [[2.44,1],[2.05,2],[1.41,3]]) {
+      const foot=p(x,n-offset);
+      ray.set(new T.Vector3(x,1.2,offset-n),new T.Vector3(0,-1,0));
+      const hit=ray.intersectObjects(steps)[0];
+      assert.ok(hit && Math.abs(hit.point.y-i*lobby.rise)<.002);
+      assert.ok(Math.abs(geo.height(foot.x,foot.z)-hit.point.y)<.002);
+    }
+    const face=p(x,n);
+    assert.ok(geo.blocked(face.x,face.z,lobby.rise*3+.57));
+    assert.ok(geo.cameraDistance(start.setY(1.62),face.sub(start).setY(0).normalize(),5)<3.1);
+  }
+  for(const x of lobby.columns) {
+    const post=p(x,lobby.front(x)-lobby.setback);
+    assert.ok(geo.blocked(post.x,post.z,1));
+    assert.ok(!geo.blocked(post.x,post.z,7.9));
+  }
+  // The inside line of the colonnade remains open, including the bends.
+  for(let x=lobby.left+.4;x<lobby.right-.4;x+=.045) {
+    const q=p(x,lobby.front(x)-.615);
+    assert.ok(!geo.blocked(q.x,q.z,lobby.rise*3),'column at '+x);
+  }
+  const x=-26.75,n=lobby.front(x);
+  for(let d=3.6;d>.56;d-=.04) {
+    const q=p(x,n-d);
+    assert.ok(!geo.blocked(q.x,q.z,geo.height(q.x,q.z)),d);
+  }
+  assert.ok(courts.libraryBikes.length>=4);
+  for(const b of courts.libraryBikes) {
+    const q=p(b.x,b.n);
+    assert.ok(geo.blocked(q.x,q.z,0));
+  }
+});
+
+test('图书馆往南堂沿线冬树保留原树根，庭院灯树池与绿篱避开过街口',()=>{
+  const {point,eastWalk}=window.PixelAvenue;
+  const trees=trunksInModel.concat(courts.plants);
+  const lean=trees.filter(t=>t.leanX!==undefined);
+  assert.ok(lean.length>32);
+  assert.ok(lean.every(t=>Math.hypot(t.leanX,t.leanZ)<.071));
+  assert.equal(courts.forecourtBeds.filter(b=>b.x<0 && b.lamp).length,4);
+  const shrubs=courts.plants.filter(t=>t.rust);
+  assert.ok(shrubs.length>90);
+  for(const x of [81.93,114.22]) {
+    const q=point(T,world,x,0,eastWalk.centre(x)+2.36);
+    assert.ok(shrubs.every(t=>Math.hypot(t.x-q.x,t.z-q.z)>1.8));
+  }
 });
