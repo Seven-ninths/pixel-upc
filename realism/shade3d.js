@@ -24,6 +24,7 @@
     const trees = [], lamps = [];
     const v = new T.Vector3();
     root.updateMatrixWorld(true);
+    const boleFaces=[];
     root.traverse(mesh => {
       if (!mesh.isMesh) return;
       const pos = mesh.geometry.attributes.position;
@@ -40,7 +41,11 @@
           const base = v.y, radius = Math.hypot(v.x-x, v.z-z);
           v.fromBufferAttribute(pos, start + 2).applyMatrix4(mesh.matrixWorld);
           const length = v.y - base;
-          if (length > 0) trees.push({ x, z, base, length, radius });
+          if (length > 0) {
+            const tree={x,z,base,length,radius};
+            trees.push(tree);
+            boleFaces.push({tree,pos,start});
+          }
         }
       } else if (material === 'white' && /双臂路灯/.test(mesh.parent.name + mesh.name)) {
         // Each luminaire is a separate octagonal tube within the same mesh.
@@ -75,6 +80,15 @@
     }
     const extra=window.PixelAvenue.planting(T,world,trees).concat(window.PixelGrounds.planting(T,world));
     const courts=window.PixelAvenue.precincts(T,world,geo,trees,extra);
+    // Shear the upper rings after the collision grid has indexed the roots.
+    for(const {tree,pos,start} of boleFaces) if(tree.leanX!==undefined) {
+      for(let j=start;j<start+20;j++) {
+        const h=pos.getY(j)-tree.base;
+        pos.setX(j,pos.getX(j)+tree.leanX*h);
+        pos.setZ(j,pos.getZ(j)+tree.leanZ*h);
+      }
+      pos.needsUpdate=true;
+    }
     trees.push(...courts.plants);
     const illuminate=window.PixelAvenue.paths(T,world,scene,lamps,courts.forecourtBeds);
     lamps.push(...window.PixelFrontages.lights(T,world));
@@ -85,7 +99,10 @@
     for (let i=shore;i<trees.length;i++) {
       const {x,z,length,kind}=trees[i];
       if (kind==='hedge' || kind==='flowers') continue;
-      stems.setMatrixAt(stems.count++,stem.makeScale(1,length,1).setPosition(x,length*.5,z));
+      const dx=(trees[i].leanX||0)*length,dz=(trees[i].leanZ||0)*length;
+      stem.makeScale(1,length,1).setPosition(x+dx*.5,length*.5,z+dz*.5);
+      stem.elements[4]=dx;stem.elements[6]=dz;
+      stems.setMatrixAt(stems.count++,stem);
     }
     stems.material.name='树干';
     stems.castShadow=stems.receiveShadow=true;

@@ -12,7 +12,9 @@
 
 从地面按住 **Shift** 连按三次 **G** 查看荟萃苑南阶，再依次看九号公寓、华东路人行道和十八号公寓。从地面反向切换第 7 至 9 次可看后勤服务大厅、十八号楼下通道和风华路警务室。冬季晴天可选 15:40 看午后斜阳，或选 20:20 看夜景。沿 18 号公寓靠 19 号公寓一端的步道，可以从四根挡车柱之间穿过楼下。
 
-从地面按住 **Shift** 反向切换 **G**，第 10、11 次分别查看主楼前和图书馆往南堂的步道。也可直接进入[主楼前林荫步道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=plaza&v=4207edc)或[图书馆往南堂](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=nantang&v=4207edc)，自由漫游时以冬季晴天 09:36 的第一人称视角开始。
+从地面按住 **Shift** 反向切换 **G**，第 10、11 次分别查看主楼前和图书馆往南堂的步道。也可直接进入[主楼前林荫步道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=plaza&v=fa25f52)或[图书馆往南堂](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=nantang&v=fa25f52)，自由漫游时以冬季晴天 09:36 的第一人称视角开始。
+
+[图书馆夜景](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=library&v=fa25f52)从冬季 20:20 的广场开始。可以走上弧形台阶，沿玻璃外廊看门厅和西翼亮窗。入口的曲线、树木间距和灯光按照片估算，室内仅供从外面观看。已有学生存档会保留原位置和时间。
 
 按 **G** 浏览 43 个视频机位，**Shift + G** 反向切换，**B** 返回地面。第 24 至 27 个机位依次为玉兰苑沿街、逸夫会议中心、文理楼和南门中轴。
 
@@ -20,4 +22,4 @@
 
 游戏入口在 `realism/`，存档保存在当前浏览器，与原版分别保存。建筑外观、店面与入口为示意。学校资料与地图来源可在地标卡片中查看。人物、课程和消费为游戏模拟。
 
-[实景版源码 4207edc](https://github.com/Seven-ninths/pixel-upc/tree/4207edc4a5b7e7e946a7f93207878c9b1c2d0fef) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)
+[实景版源码 fa25f52](https://github.com/Seven-ninths/pixel-upc/tree/fa25f52655dee69bad817a8d4847b261b58efe9f) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)

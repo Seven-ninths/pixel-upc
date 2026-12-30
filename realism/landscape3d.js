@@ -76,7 +76,7 @@
       blue=mix(blue,vec3(.67,.81,.92),.18*scatter);
       blue*=mix(vec3(1.,1.01,1.),vec3(.91,.984,1.05),smoothstep(.08,.56,h));
       // A bright, nearly clear sky behind the fine silhouettes of winter branches.
-      vec3 cold=mix(vec3(.90,.916,.93),vec3(.40,.652,.925),smoothstep(-.09,.63,h));
+      vec3 cold=mix(vec3(.90,.916,.93),vec3(.255,.59,.94),smoothstep(-.085,.587,h));
       blue=mix(blue,cold+.13*(blue-.5),winterSky*(1.-cloudCover)*.90);
       vec3 sky=mix(stars,mix(blue,gold,dusk),day);
       // After sunset, keep illuminated clouds above a cool violet horizon.
@@ -593,7 +593,7 @@
       if (tree.kind==='flowers') color.set(random()<.54 ? 0xa64934 : 0x86452c);
       const angle = random()*Math.PI;
       sprays.push(x,z,base,height,width,leafColor,angle,tree.kind,shrub,tree.winterBare);
-      if (!shrub) limbs.push({x,z,base,length,angle,radius:tree.radius||.18,bare:tree.winterBare});
+      if (!shrub) limbs.push({x,z,base,length,angle,radius:tree.radius||.18,bare:tree.winterBare,leanX:tree.leanX,leanZ:tree.leanZ});
       for (let k=0;k<(shrub ? 3 : 6);k++) {
         const twig=k>=3;
         const a = angle+(twig ? (k-3)*Math.PI*2/3+.51 : k*Math.PI/3);
@@ -666,7 +666,7 @@
       if (detail===reach && dormant===winter && near.distanceToSquared(anchor)<49) return;
       detail=reach;dormant=winter;near.copy(anchor);
       wood.count=roots.count=0;
-      if(reach) for (const {x,z,base,length,angle,radius:foot,bare} of limbs.near(anchor,reach)) {
+      if(reach) for (const {x,z,base,length,angle,radius:foot,bare,leanX=0,leanZ=0} of limbs.near(anchor,reach)) {
         const d2=(x-anchor.x)**2+(z-anchor.z)**2;
         if (d2>reach*reach) continue;
         if (d2<40**2 && roots.count<roots.instanceMatrix.count) {
@@ -680,7 +680,8 @@
           const radius=Math.min(.088,length*.027);
           const spread=length*(.51+.105*Math.cos(2*a+angle));
           axis.set(spread*Math.cos(a),length*(.59-.062*k),spread*Math.sin(a));
-          mid.set(x,base+length*(.52+.113*k),z).addScaledVector(axis,.5);
+          const h=length*(.52+.113*k);
+          mid.set(x+h*leanX,base+h,z+h*leanZ).addScaledVector(axis,.5);
           size.set(radius,axis.length(),radius);
           rotation.setFromUnitVectors(up,axis.normalize());
           wood.setMatrixAt(wood.count++,m.compose(mid,rotation,size));
@@ -708,7 +709,7 @@
       petals.value=season==='spring' ? 1 : 0;
       autumn.value=season==='autumn' ? 1 : 0;
       if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
-      else if (season==='winter') hue.value.setRGB(1.14,.99,.84);
+      else if (season==='winter') hue.value.setRGB(.74,.71,.65);
       else hue.value.setRGB(1,1,1);
       for (const mesh of groups) mesh.visible=!(winter && mesh.userData.winterBare) && mesh.geometry.boundingBox.distanceToPoint(anchor)<reach;
     };
@@ -756,22 +757,28 @@
       }
     }
     function fork(p,az,len,tilt,r,order) {
-      const chain=[p],segments=order===0?2:order===1?3:5;
+      const chain=[p],segments=order===0?3:order===1?3:5;
+      const turn=(rand()-.5)*(order===2?.84:1.32);
       // Successive bends turn upwards. Laterals start at actual knots.
       for(let j=0;j<segments;j++) {
         const t=j/(segments-1);
-        const heading=az+(rand()-.5)*.68;
-        const a=tilt*(1-.36*t)+.55*(rand()-.5);
+        const heading=az+turn*t+(rand()-.5)*.89;
+        const a=tilt*(1-.43*t)+.67*(rand()-.5);
         const dir=new T.Vector3(Math.cos(heading)*Math.sin(a),Math.cos(a),Math.sin(heading)*Math.sin(a));
         chain.push(chain[j].clone().addScaledVector(dir,len/segments*(.77+.46*rand())));
       }
-      tube(chain,r,order===0?.0008:r*.31,order<2?3:6,order<2?twig:wood);
+      tube(chain,r,order===0?.00095:r*.31,order<2?3:6,order<2?twig:wood);
       if(!order) {
         // Lateral twigs at the last fork break up the unnaturally straight
         // tips. A shorter shoot bends away from the terminal bud.
         const a=chain[1],h=az+1.2+rand();
         const b=a.clone().add(new T.Vector3(Math.cos(h),.75+rand(),Math.sin(h)).multiplyScalar(len*.36));
-        tube([a,b],.00165,.00074,3,twig);
+        tube([a,b],.0019,.00086,3,twig);
+        if(rand()<.64) {
+          const tip=chain[2],q=h-2.6;
+          const spur=tip.clone().add(new T.Vector3(Math.cos(q),1.1,Math.sin(q)).multiplyScalar(len*.29));
+          tube([tip,spur],.00158,.00075,3,twig);
+        }
         const bud=Math.sin(az*23+len*171+variant);
         if(bud>.91 && variant!==2) {
           dryLeaf(a,h,.021+.01*bud);
@@ -788,7 +795,7 @@
       for(let j=1;j<=segments;j++) {
         const leader=j===segments;
         const direction=az+(leader?.4*(rand()-.5):(j%2?1:-1)*(.65+rand()*1.37));
-        const rise=leader?tilt*.55:.45+.98*rand();
+        const rise=leader?tilt*.67:.26+.99*rand();
         fork(chain[j],direction,len*(leader?.63:.32+rand()*.25),rise,Math.max(.002,r*(leader?.45:.31)),order-1);
       }
     }
@@ -796,9 +803,9 @@
     for(let i=0;i<4;i++) leader.push(leader.at(-1).clone().add(new T.Vector3(.07*(rand()-.4),.168,.095*(rand()-.5))));
     tube(leader,.025,.009,7,wood);
     for(let i=0;i<9;i++){
-      const base=i<4?new T.Vector3(0,.68+i*.077,0):leader[i-3];
-      const tilt=i<4?.82+rand()*.45:.31+rand()*.51;
-      fork(base,i*2.4+rand()*.59,(i<4?1.02:.73)+rand()*.34,tilt,.021-.0015*i,2);
+      const base=i<4?new T.Vector3(0,.59+.052*variant+i*.078,0):leader[i-3];
+      const tilt=i<4?.48+rand()*.64:.27+rand()*.62;
+      fork(base,i*2.4+rand()*.98,(i<4?.93:.68)+rand()*.52,tilt,.023-.00164*i,2);
     }
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -821,9 +828,11 @@
     near.name='荟萃路 · 冬季落叶树枝'+(variant?' '+(variant+1):'');
     far.name=near.name+' · 远景';
     outline.name=near.name+' · 轮廓';
-    const matrices=trees.map(({x,z,base,length})=>{
+    const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0})=>{
       const w=length*(.93+.42*rand())*(1-.074*variant);
-      return new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,w)).setPosition(x,base,z);
+      const m=new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,w)).setPosition(x,base,z);
+      m.elements[4]=length*leanX;m.elements[6]=length*leanZ;
+      return m;
     });
     for(const layer of [near,far,outline]) {
       layer.castShadow=layer!==outline;
@@ -836,14 +845,14 @@
     let lastLimit,lastReach;
     const prev=new T.Vector3(Infinity,0,0);
     return (eye,winter,quality,aerial,reach)=>{
-      const limit=!winter?-1:aerial?0:quality==='low'?18:quality==='high'?54:36;
+      const limit=!winter?-1:aerial?0:quality==='low'?15:quality==='high'?39:27;
       if(lastLimit===limit && lastReach===reach && prev.distanceToSquared(eye)<4) return;
       lastLimit=limit;lastReach=reach;prev.copy(eye);
       near.count=far.count=outline.count=0;
       if(winter) for(let i=0;i<trees.length;i++) {
         const distance=(eye.x-trees[i].x)**2+(eye.z-trees[i].z)**2;
         if(distance>(reach+12)**2) continue;
-        const layer=distance<limit*limit?near:distance<110*110?far:outline;
+        const layer=distance<limit*limit?near:distance<88*88?far:outline;
         layer.setMatrixAt(layer.count++,matrices[i]);
       }
       for(const layer of [near,far,outline]) {
@@ -851,6 +860,46 @@
         if(layer.visible) layer.instanceMatrix.needsUpdate=true;
       }
     };
+  }
+
+  // Folded leaves and cropped woody shoots are confined to the planted
+  // side of the border. One static batch covers the interrupted beds.
+  function hedgeFloor(T,scene,sites,rand) {
+    const vertices=[],tones=[],faces=[],tint=new T.Color();
+    for(const site of sites) {
+      const c=Math.cos(site.hedgeAngle),s=Math.sin(site.hedgeAngle);
+      const vertex=(u,y,v,l)=>{
+        vertices.push(site.x+c*u+s*v,site.base+y,site.z-s*u+c*v);
+        tones.push(tint.r*l,tint.g*l,tint.b*l);
+      };
+      for(let j=0;j<64;j++) {
+        const a=rand()*6.28,u=(rand()-.5)*.68,v=(.45+rand()**1.44*.54)*(j%2?1:-1);
+        const h=.012+rand()*.015,r=.014+.042*rand(),x=r*Math.cos(a),z=r*Math.sin(a);
+        const k=vertices.length/3;
+        tint.set([0x886341,0x604a3b,0xab804c,0x805039,0x45322a][Math.floor(5*rand())]);
+        vertex(u-x,h,v-z,.58);vertex(u-z*.62,h,v+x*.62,.74);
+        vertex(u+x,h+.014,v+z,.96);vertex(u+z*.57,h,v-x*.57,.88);
+        vertex(u,h+r*.47,v,1.2);
+        faces.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
+      }
+      for(let j=0;j<45;j++) {
+        const k=vertices.length/3,u=(rand()-.5)*.68,v=(.42+.21*rand())*(j%2?1:-1);
+        const bend=(rand()-.5)*.16;
+        tint.set(j%3?0x44332a:0x715242);
+        vertex(u-.011,0,v,.5);vertex(u+.011,0,v,.8);
+        vertex(u+bend,.18,v+.025,1);vertex(u+bend*.4,.23,v,1);
+        vertex(u+bend*1.4,.29+rand()*.18,v-.016,.93);
+        faces.push(k,k+1,k+2,k+1,k+3,k+2,k+3,k+2,k+4);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(tones,3));
+    g.setIndex(faces);g.computeVertexNormals();
+    const mesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+    mesh.receiveShadow=true;mesh.name='南堂方向 · 篱下落叶与枝茬';
+    scene.add(mesh);
+    return mesh;
   }
 
   // Closely clipped, continuous hedges on the two sides of Huadong Road.
@@ -869,13 +918,19 @@
       if(round) {
         const r=.68+.037*Math.sin(x*14+z*10)+n;
         pos.setXYZ(j,x*r,.77+y*r*.91,z*r);
+      } else if(rust) {
+        // Rounded shoulders and gaps at the foot expose the woody interior.
+        const edge=Math.pow(Math.abs(z)/.605,4);
+        const ripple=.019*Math.sin(17*x+9*z)+.013*Math.sin(27*z-7*x);
+        pos.setXYZ(j,x,.29+y*1.09-.061*edge*t+ripple+n,z*(.81+.15*Math.sin(2.71*t)+n));
       } else pos.setXYZ(j,x,.35+y-.035*Math.pow(z/.605,6)+n,z*(.94+.05*Math.sin(3.14*t)));
       color.set(round?0x2c421c:0x425121).multiplyScalar(.27+.81*t+.18*rand());
+      if(rust) color.set(0x42322b).multiplyScalar(.18+.83*t+.32*rand());
       shades.push(color.r,color.g,color.b);
     }
     body.setAttribute('color',new T.Float32BufferAttribute(shades,3));
     body.computeVertexNormals();
-    const count=round?1930:780;
+    const count=round?1930:rust?1104:780;
     for(let j=0;j<count;j++) {
       const side=j%4<2?0:j%4===2?1:-1;
       const cap=j>=(square?565:690);
@@ -887,11 +942,19 @@
         const r=.686+.098*rand()+.047*Math.sin(az*7+h*3),p=r*Math.sqrt(1-h*h);
         x=p*Math.cos(az);z=p*Math.sin(az);y=.77+h*r*.92;
       }
+      if(rust) {
+        const edge=Math.pow(Math.abs(z)/.605,4);
+        if(!cap && !side) y=.57+.075*rand()-.082*edge+.019*Math.sin(17*x+9*z)+.013*Math.sin(27*z-7*x);
+        z*=.89+.08*Math.sin(y*5)+.063*rand();
+        if((side||cap)&&y<.22) y+=rand()*.104;
+      }
       const a=rand()*6.283,w=(square?.62:1)*(.014+.014*rand());
       const u=new T.Vector3(Math.cos(a),0,Math.sin(a)).multiplyScalar(w);
       const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((square?.69:1)*(.033+rand()*.024));
       const k=leaf.length/3;
       color.set([0x77902f,0x566825,0x92a543,0x96a23a,0x66752e][Math.floor(rand()*5)]).multiplyScalar(.23+1.52*y);
+      if(rust) color.set([0x794433,0x604335,0x7e4538,0x464524,0x6b372a,0x55332a,0x34452c][Math.floor(rand()*7)])
+        .multiplyScalar((.46+.95*rand())*(.32+1.75*y));
       if(round) color.set(0x596e2a).multiplyScalar((.39+rand()*.93)*(.19+y*.89));
       for(const [s,t] of [[0,-1],[-.91,-.31],[-.76,.53],[0,1],[.82,.48],[.92,-.26]]) {
         leaf.push(x+s*u.x+t*v.x,y+t*v.y+.009*Math.abs(s),z+s*u.z+t*v.z);
@@ -911,13 +974,19 @@
       shader.fragmentShader='varying vec3 leafSite; uniform sampler2D sprig;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
           #include <color_fragment>
-          vec2 p=leafSite.xz+vec2(.67,.88)*leafSite.y;
+          vec2 p=leafSite.xz+vec2(.61,.38)*leafSite.y;
           float clump=texture2D(sprig,p*.62).r;
           float tip=texture2D(sprig,p*2.87).r;
           vec2 cell=floor(p*78.);
           float fleck=fract(52.982*fract(dot(cell,vec2(.06711,.005837))));
           float detail=1.-smoothstep(.45,1.3,fwidth(p.x*78.)+fwidth(p.y*78.));
-          diffuseColor.rgb*=(.26+1.37*clump+1.12*tip)*(1.+(fleck-.5)*detail*1.43);`);
+          diffuseColor.rgb*=(.26+1.37*clump+1.12*tip)*(1.+(fleck-.5)*detail*1.43);
+          // Fine interleaved leaves persist when the individual tips fade out.
+          vec2 sprout=p*42.+vec2(3.,2.)*tip;
+          float pocket=fract(52.982*fract(dot(floor(sprout),vec2(.06711,.005837))));
+          vec2 tipUV=fract(sprout)-.5;
+          float lamina=1.-smoothstep(.13,.31,dot(tipUV,tipUV));
+          diffuseColor.rgb*=mix(.81,.27+1.65*lamina*pocket+.43*tip,1.-smoothstep(.46,1.6,fwidth(sprout.y)));`);
     };
     // Keep the same silhouettes and normals. Stride by three (coprime to
     // the four side groups) to sample the top, flanks and end caps evenly.
@@ -933,7 +1002,7 @@
     middle.name=tips.name+' · 中景';
     core.castShadow=core.receiveShadow=true;
     for(const [i,t] of sites.entries()) {
-      const size=rust?new T.Vector3(1,.62+.17*rand(),1.09):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
+      const size=rust?new T.Vector3(1,.62+.21*rand(),1.02):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
       const m=new T.Matrix4().makeRotationY(round?rand()*6.28:t.hedgeAngle).scale(size);
       m.setPosition(t.x,t.base+(square&&!rust?.117:0),t.z);
       core.setMatrixAt(i,m);
@@ -947,17 +1016,19 @@
     }
     const previous=new T.Vector3(Infinity,0,0),m=new T.Matrix4();
     let lastReach;
+    const litter=rust?hedgeFloor(T,scene,sites,rand):null;
     scene.add(core,tips,middle);
     return (eye,quality,aerial,winter)=>{
       const d=core.boundingBox.distanceToPoint(eye);
       core.visible=d<290;
-      core.material.color.set(winter?(rust?0xed9d82:square?0xffeab5:0xf3e6c7):0xffffff);
+      if(litter) litter.visible=winter && !aerial && quality!=='low' && d<57;
+      core.material.color.set(winter?(rust?0xffffff:square?0xffeab5:0xf3e6c7):rust?0x80ff86:0xffffff);
       const reach=quality==='high'?33:21;
       if(aerial || quality==='low' || d>=reach) {
         tips.visible=middle.visible=false;
         return;
       }
-      leaves.color.set(winter?(rust?0xd49b73:square?0xf4d084:0xffebbb):0xffffff);
+      leaves.color.set(winter?(rust?0xffffff:square?0xf4d084:0xffebbb):rust?0x80ff86:0xffffff);
       if(lastReach!==reach || previous.distanceToSquared(eye)>=2.25) {
         previous.copy(eye);lastReach=reach;
         tips.count=middle.count=0;
@@ -1000,11 +1071,11 @@
         float ridges=texture2D(woodGrain,st*vec2(5.3,.42)+fleck*.021).r;
         float fissures=texture2D(woodGrain,st*vec2(12.3,.76)+.12*fleck).r;
         float shade=.14+1.03*ridges+.63*fleck-.29*(1.-smoothstep(.32,.52,fissures));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.076,.058,.043),.35)*max(.08,shade);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.107,.094,.08),.53)*max(.08,shade);
         // Irregular pale bark scales show above the rough lime line.
         float patchValue=texture2D(woodGrain,st*vec2(.74,.39)+.09*fleck).r;
         float peel=whitewash*smoothstep(.49,.61,patchValue+.24*(fleck-.48));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.245,.17)*(.27+fleck),.64*peel);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.245,.17)*(.27+fleck),.37*peel);
         float lime=whitewash*(1.-smoothstep(1.03,1.06,barkSite.y+.073*(fleck-.5)+.019*(fissures-.5)));
         float chips=smoothstep(.32,.506,ridges+.52*(fissures-.48));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.86,.78)*(.73+.49*fleck),lime*(.28+.72*chips));

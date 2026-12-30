@@ -202,7 +202,7 @@
         activities.resetPosition?.(player);
         changeSeason('winter');
         life.setWeather('clear');
-        life.seek(576);
+        life.seek(walk==='library'?1220:576);
         spatial.toggleCamera();
         updateLocation();
       }

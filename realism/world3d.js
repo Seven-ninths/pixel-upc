@@ -141,7 +141,29 @@
     // Use the render poses in the same spatial grid as the original trunks.
     // Three overlapping circles cover each bike from hub to hub, keeping
     // the narrow ends walkable and leaving all routes in the map unchanged.
+    function indexFoyer() {
+      const {left,right,front,columns,setback}=window.PixelAvenue.lobby;
+      const at=(x,n)=>window.PixelAvenue.point(THREE,world,x,0,n);
+      const turns=[at(left-.96,front(left)-2.6),at(right+1,front(right)-2.6)];
+      // Close the volume up to the original wall. Match each glass panel
+      // with a narrow oriented box, leaving the entire outer landing usable.
+      for(let x=left;x<right;x+=.5) {
+        const p=at(x+.25,front(x+.25)+2.15);
+        indexPost(p.x,p.z,0,6.5,2.56,turns,{c,s,w:.26,h:2.18});
+        indexCameraBox(p.x,p.z,world.northAngle,.25,2.18,0,6.54);
+      }
+      for(const x of columns) {
+        const n=front(x)-setback,p=at(x,n);
+        indexPost(p.x,p.z,0,6.5,clearance+.232,[at(x-.96,n-.91),at(x+.96,n-.91)]);
+        indexCameraBox(p.x,p.z,world.northAngle,.226,.226,0,6.51);
+      }
+      const ref=at(0,0);
+      for(let i=tile(at(left,566).x);i<=tile(at(right,552).x);i++)
+        for(let j=tile(at(right,566).z);j<=tile(at(left,552).z);j++)
+          cell(i,j).lobbyOrigin=ref;
+    }
     function indexCourts(plan) {
+      if(plan.lobby) indexFoyer();
       const front=window.PixelFrontages;
       for(const [x,n,r,h] of [...(front?.junctionPosts||[]),...(front?.bollards||[])]) {
         const p=window.PixelAvenue.point(THREE,world,x,0,n);
@@ -196,8 +218,8 @@
           tree.x+.96*Math.cos(k*Math.PI/4),0,tree.z+.96*Math.sin(k*Math.PI/4)));
         indexPost(tree.x,tree.z,tree.base,tree.base+tree.length,clearance+.165,turns);
       }
-      const rows=new Map();
-      for(const {id,x,n,row,slot} of plan.cycles) {
+      const rows=new Map(),bikes=plan.cycles.concat(plan.libraryBikes||[]);
+      for(const {id,x,n,row,slot} of bikes) {
         if(rows.has(id)) continue;
         const turns=[];
         for(const side of [-1,1]) for(const end of [-1,1]) {
@@ -207,7 +229,7 @@
         }
         rows.set(id,turns);
       }
-      for(const {id,x,n,angle} of plan.cycles) {
+      for(const {id,x,n,angle} of bikes) {
         const p=window.PixelAvenue.point(THREE,world,x,0,n);
         const yaw=world.northAngle+angle+Math.PI/2;
         const y=height(p.x,p.z,0);
@@ -353,7 +375,13 @@
     }
 
     function height(x, z, previousY) {
-      const floors = cells.get(key(tile(x), tile(z)))?.floors;
+      const entry=cells.get(key(tile(x),tile(z))),ref=entry?.lobbyOrigin;
+      if(ref) {
+        const u=x-ref.x,v=z-ref.z;
+        const stair=window.PixelAvenue.lobby.surface(c*u-s*v,-s*u-c*v);
+        if(stair) return stair;
+      }
+      const floors=entry?.floors;
       if (!floors) return 0;
       // At an overpass, stay on the current level. A fresh spawn defaults to
       // ground level unless the overhead deck is too low to stand beneath it.
