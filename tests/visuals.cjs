@@ -296,6 +296,17 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   const eye=new T.Vector3(1,1.6,2);
   update(eye,110,'summer','high',false);
   const roots=scene.getObjectByName('近景树根'),limbs=scene.getObjectByName('树干分叉');
+  const border=scene.getObjectByName('校园 · 成片绿篱'),shoots=scene.getObjectByName('校园 · 绿篱叶梢');
+  assert.ok(border.isInstancedMesh && border.count===1 && shoots.visible);
+  const initial=new T.Matrix4(),restored=new T.Matrix4();
+  border.getMatrixAt(0,initial);
+  update(new T.Vector3(500,2,400),220,'winter','low',false);
+  assert.ok(!border.visible && !shoots.visible);
+  update(eye,800,'winter','high',true);
+  assert.ok(border.visible && !shoots.visible);
+  update(eye,110,'summer','high',false);
+  border.getMatrixAt(0,restored);
+  assert.deepEqual(initial.elements,restored.elements);
   const tips=scene.getObjectByName('华东路 · 近景叶片');
   const mid=scene.getObjectByName(tips.name+' · 中景');
   assert.equal(tips.count,1);
@@ -421,4 +432,24 @@ test('唐岛湾冬季日照从东南移向西南，午后投影变长，夜间�
   assert.ok(noon.up>.49 && noon.up<.58 && later.up>0 && later.up<noon.up*.5);
   assert.ok(at(1220).up<0);
   for(const p of [morning,noon,later]) assert.ok(Math.abs(Math.hypot(p.east,p.south,p.up)-1)<1e-6);
+});
+
+test('玻璃反射的树冠高度随季节更新，保留与落叶树重叠的常绿树',()=>{
+  const map=window.PixelLandscape.canopyMap(T,[
+    {x:1,z:1,base:0,length:5,winterBare:true},
+    {x:1,z:1,base:0,length:3},
+    {x:19,z:5,base:0,length:4,winterBare:true}
+  ]);
+  const summer=map.image.data;
+  const mid=512+512*1024,east=521+514*1024;
+  map.setDormant(true);
+  assert.ok(map.image.data[mid]>0 && map.image.data[mid]<summer[mid]);
+  assert.equal(map.image.data[east],0);
+  const version=map.version;
+  map.setDormant(true);
+  assert.equal(map.version,version);
+  map.setDormant(false);
+  assert.equal(map.image.data,summer);
+  assert.ok(map.image.data[east]>0);
+  map.dispose();
 });

@@ -331,7 +331,65 @@
   // raised, batched footways. The asphalt and tactile strips remain separate.
   const graniteWalk=`
     uniform sampler2D paverGrain;
+    // World metres, shared between the exported floor, footway strips
+    // and pedestrian courtyards. Fade hairline joints at grazing angles.
+    vec3 pavingBond(vec2 p,float ao,bool clay,bool grid) {
+      vec2 size=clay?vec2(.238,.118):vec2(.62,.465);
+      vec2 q=p/size;
+      vec2 px=max(fwidth(q),vec2(.0002));
+      if(clay) q.x+=.5*mod(floor(q.y),2.);
+      vec2 id=floor(q);
+      vec2 gap=.5-abs(fract(q)-.5);
+      float hash=fract(52.982*fract(dot(id,vec2(.06711056,.00583715))));
+      float speck=texture2D(paverGrain,p*2.34).r;
+      float age=texture2D(paverGrain,p*.268).r;
+      float mottling=texture2D(paverGrain,p*.076).r;
+      vec2 width=vec2(.0028+.0015*(speck-.5))/size;
+      vec2 seam=(1.-smoothstep(.36*width,width+.61*px,gap))*min(vec2(1.),2.7*width/px);
+      vec2 chamfer=(1.-smoothstep(width,2.*width+.54*px,gap))*min(vec2(1.),width*3./px);
+      float grain=fract(52.982*fract(dot(floor(p*297.),vec2(.06711,.005837))));
+      float close=1.-smoothstep(.59,3.1,max(px.x*size.x,px.y*size.y)*297.);
+      float weather=.647+.43*speck+.247*age+.17*(mottling-.5)+.42*(grain-.5)*close;
+      float tint=mix(hash,.5,smoothstep(.29,1.15,max(px.x,px.y)));
+      vec3 slab=mix(vec3(.309,.311,.302),vec3(.391,.383,.366),tint);
+      if(clay) {
+        slab=mix(vec3(.204,.126,.101),vec3(.343,.201,.148),tint);
+        // A pair of narrow, aged ochre courses inside the brick walk.
+        float course=min(abs(abs(id.y+.5)-12.5),abs(abs(id.y+.5)-24.5));
+        if(course<.5) slab=mix(slab,vec3(.575,.418,.164),.62+.23*age);
+        slab*=.69+.31*smoothstep(0.,.28,abs(p.y));
+      } else if(grid) {
+        vec2 band=abs(mod(p+vec2(1.86,1.86),3.72)-1.86);
+        if(min(band.x,band.y)<.075) slab*=vec3(.54,.493,.475);
+      }
+      return slab*ao*weather*(1.+.105*max(chamfer.x,chamfer.y)-.74*max(seam.x,seam.y));
+    }
     vec3 graniteWalk(vec2 uv,vec3 original,float ao) {
+      float road=uv.x+231.4-.02365*(uv.y-343.22)+.0041*max(0.,uv.y-394.);
+      float curb=abs(road)-3.68;
+      bool brickPath=false;
+      if(uv.y>354. && uv.y<502. && curb>0. && curb<(road<0.?5.76:3.31)) {
+        bool entry=road<0. && uv.y>370.2 && uv.y<381.7;
+        bool crossing=road>0. && (abs(uv.y-383.4)<2.08 || abs(uv.y-423.)<1.73);
+        brickPath=!entry && !crossing;
+      }
+      if(brickPath) {
+        original=pavingBond(vec2(uv.y,curb),ao,true,false);
+      } else if(uv.y>362.3 && uv.y<390. && road< -3.68 && uv.x> -248.) {
+        original=pavingBond(uv,ao,false,false);
+      }
+      // Interior yards have a stone grid, interrupted by bicycle aprons.
+      if(uv.x>-223.1 && uv.x< -161. && uv.y>377.4 && uv.y<396.4) {
+        vec3 floorColor=pavingBond(uv-vec2(-219.93,383.4),ao,false,true);
+        vec2 bay=vec2(uv.x+194.,uv.y-393.55);
+        if(abs(bay.x)<24.7 && abs(bay.y)<1.49 && abs(bay.x+10.)>4.) {
+          vec2 hatch=mod(vec2(bay.x+bay.y,bay.x-bay.y)+.85,1.7)-.85;
+          float paint=min(1.49-abs(bay.y),min(abs(hatch.x),abs(hatch.y)));
+          float cover=1.-smoothstep(.038,.069+fwidth(uv.x),paint);
+          floorColor=mix(floorColor,vec3(.68,.43,.074)*ao,cover*.82);
+        }
+        original=floorColor;
+      }
       vec2 a=mat2(.99906,-.04326,.04326,.99906)*(uv-vec2(-205.85,353.92));
       vec2 b=mat2(-.04332,-.99906,.99906,-.04332)*(uv-vec2(-224.79,321.));
       vec2 court=uv-vec2(9.3,407.94);
@@ -351,33 +409,74 @@
       vec2 tile=q/pitch;
       if(east||south) tile.x+=.5*mod(floor(tile.y),2.);
       vec2 stamp=max(vec2(.001),fwidth(uv)/pitch);
-      if(!plaza && !east && !south && !sidewalk && !landing && !link && !shoulder) return original;
-      vec2 edges=.5-abs(fract(tile)-.5);
-      vec2 seam=(1.-smoothstep(vec2(.001),.56*stamp+.007,edges))*min(vec2(1.),.032/stamp);
-      float seed=fract(52.982*fract(dot(floor(tile),vec2(.06711056,.00583715))));
-      float fleck=texture2D(paverGrain,q*1.67).r;
-      float wear=texture2D(paverGrain,q*.107).r;
-      vec3 slab=mix(vec3(.29,.289,.28),vec3(.436,.433,.404),seed*.62+.38*wear);
-      if(plaza) {
-        float dark=max(1.-step(.51,abs(mod(tile.y,12.)-6.5)),1.-step(.5,abs(abs(tile.x)-4.5)));
-        slab=mix(slab,vec3(.158,.122,.115)*(.82+.37*seed),dark*.88);
-        slab*=.76+.24*smoothstep(0.,.64,abs(abs(q.x)-3.05));
+      bool inset=plaza || east || south || sidewalk || landing || link || shoulder;
+      if(inset) {
+        vec2 edges=.5-abs(fract(tile)-.5);
+        vec2 seam=(1.-smoothstep(vec2(.001),.56*stamp+.007,edges))*min(vec2(1.),.032/stamp);
+        float seed=fract(52.982*fract(dot(floor(tile),vec2(.06711056,.00583715))));
+        float fleck=texture2D(paverGrain,q*1.67).r;
+        float wear=texture2D(paverGrain,q*.107).r;
+        vec3 slab=mix(vec3(.29,.289,.28),vec3(.436,.433,.404),seed*.62+.38*wear);
+        if(plaza) {
+          float dark=max(1.-step(.51,abs(mod(tile.y,12.)-6.5)),1.-step(.5,abs(abs(tile.x)-4.5)));
+          slab=mix(slab,vec3(.158,.122,.115)*(.82+.37*seed),dark*.88);
+          slab*=.76+.24*smoothstep(0.,.64,abs(abs(q.x)-3.05));
+        }
+        if(landing) {
+          float chess=mod(floor(tile.x)+floor(tile.y),2.);
+          slab*=mix(.69,1.04,chess);
+          if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
+        }
+        if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,1.32-abs(lab.y));
+        if(landing || sidewalk) {
+          vec2 grit=floor(q*335.);
+          float mica=fract(52.982*fract(dot(grit,vec2(.06711056,.00583715))));
+          slab*=1.14+(mica-.5)*.47*(1.-smoothstep(.32,1.6,fwidth(q.x*335.)));
+        }
+        slab*=.48+fleck*.77+.26*wear;
+        original=slab*ao*(1.-.55*max(seam.x,seam.y));
       }
-      if(landing) {
-        float chess=mod(floor(tile.x)+floor(tile.y),2.);
-        slab*=mix(.69,1.04,chess);
-        if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
-      }
-      if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,1.32-abs(lab.y));
-      if(landing || sidewalk) {
-        vec2 grit=floor(q*335.);
-        float mica=fract(52.982*fract(dot(grit,vec2(.06711056,.00583715))));
-        slab*=1.14+(mica-.5)*.47*(1.-smoothstep(.32,1.6,fwidth(q.x*335.)));
-      }
-      slab*=.48+fleck*.77+.26*wear;
-      return slab*ao*(1.-.55*max(seam.x,seam.y));
+      return original;
     }
   `;
+
+  function streetEdges(roads) {
+    const paths=[],out=[];
+    for(const r of roads) for(let j=1;j<r.ring.length;j++) {
+      const [x,n]=r.ring[j-1],[u,v]=r.ring[j],dx=u-x,dn=v-n,l=Math.hypot(dx,dn);
+      if(l<.1) continue;
+      paths.push({x,n,dx:dx/l,dn:dn/l,l,radius:r.radius,street:r.street,
+        x0:Math.min(x,u),x1:Math.max(x,u),n0:Math.min(n,v),n1:Math.max(n,v)});
+    }
+    for(const p of paths) {
+      const {x,n,dx,dn,l,radius}=p;
+      if(!p.street || radius<2.15 || radius>4.75 || l<9) continue;
+      const neighbours=paths.filter(q=>p!==q && q.x0<p.x1+q.radius+8 && q.x1>p.x0-q.radius-8 &&
+        q.n0<p.n1+q.radius+8 && q.n1>p.n0-q.radius-8);
+      for(const sign of [-1,1]) {
+        const off=(radius+.09)*sign;
+        const at=d=>[x+dx*d-dn*off,n+dn*d+dx*off];
+        const end=l-1.45;
+        let start;
+        for(let d=1.45;d<=end+.86;d+=.86) {
+          const [u,v]=at(d);
+          const clear=d<end && v>27 && v<887 && Math.abs(u)>31 && Math.abs(u)<470 &&
+            !(u> -272 && u< -177 && v>293 && v<356) &&
+            !(v>368 && v<383 && u> -239 && u< -231) &&
+            !neighbours.some(q=>{
+              const e=u-q.x,h=v-q.n,t=Math.max(0,Math.min(q.l,e*q.dx+h*q.dn));
+              return (e-q.dx*t)**2+(h-q.dn*t)**2<(q.radius+1.24)**2;
+            });
+          if(clear) start??=d;
+          else if(start!==undefined) {
+            if(d-start>=2.55) out.push({a:at(start),b:at(d-.86)});
+            start=undefined;
+          }
+        }
+      }
+    }
+    return out;
+  }
 
   // One section repeated along the path. The wide stone on the square
   // has a sloping face, while the narrow kerb dips at pedestrian openings.
@@ -431,6 +530,13 @@
     for(const [a,b] of [[-222.4,-210.4],[-205,-185.3]]) {
       row(path(a,-2.02),path(b,-2.02),.16,.096);
     }
+    // The individual roadside stones are streamed around the camera.
+    // The base edge strip remains in the road mesh at every distance.
+    const permanent=blocks.length;
+    // Follow mapped ground-level roads, cut back from every junction and
+    // pedestrian path. Keep the separately modelled avenue and stairs clear.
+    for(const {a,b} of streetEdges(courts?.roads||[])) row(ground(...a),ground(...b),.162,.109);
+    const streamed=blocks.splice(permanent);
     const beds=courts?.forecourtBeds||[];
     for(const {x,n,halfWidth:w,halfLength:l} of beds) {
       for(const sign of [-1,1]) {
@@ -449,9 +555,44 @@
           float grain=texture2D(paver,stonePos.xz*1.17+stonePos.y).r;
           diffuseColor.rgb*=(.57+.85*grain)*(1.-.22*wet);`);
     };
-    const mesh=new T.InstancedMesh(geometry,mat,blocks.length);
+    const cells=new Map();
+    for(const [m,c] of streamed) {
+      const x=m.elements[12],z=m.elements[14];
+      const key=Math.floor(x/48)*65536+Math.floor(z/48);
+      if(!cells.has(key)) cells.set(key,[]);
+      cells.get(key).push({x,z,m,c});
+    }
+    const limit=Math.ceil(113/48);
+    const capacity=[...cells.values()].map(tile=>tile.length).sort((a,b)=>b-a)
+      .slice(0,(limit*2+1)**2).reduce((a,b)=>a+b,0);
+    const mesh=new T.InstancedMesh(geometry,mat,blocks.length+capacity);
+    mesh.count=blocks.length;
     mesh.name='人行道 · 分段花岗岩路缘';
     blocks.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
+    mesh.frustumCulled=false;
+    const last=new T.Vector3(Infinity,0,0);
+    let previous;
+    mesh.userData.focus=(eye,quality,aerial)=>{
+      const reach=aerial?0:quality==='low'?53:quality==='high'?113:81;
+      if(previous===reach && (!reach || last.distanceToSquared(eye)<81)) return;
+      last.copy(eye);previous=reach;mesh.count=blocks.length;
+      if(!reach) return;
+      const x=Math.floor(eye.x/48),z=Math.floor(eye.z/48),span=Math.ceil(reach/48);
+      for(let j=x-span;j<=x+span;j++) for(let k=z-span;k<=z+span;k++) {
+        const tile=cells.get(j*65536+k);
+        if(!tile) continue;
+        for(const t of tile) {
+          if((eye.x-t.x)**2+(eye.z-t.z)**2>reach*reach) continue;
+          mesh.setMatrixAt(mesh.count,t.m);
+          mesh.setColorAt(mesh.count++,t.c);
+        }
+      }
+      if(mesh.count>blocks.length) for(const a of [mesh.instanceMatrix,mesh.instanceColor]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(blocks.length*a.itemSize,(mesh.count-blocks.length)*a.itemSize);
+        a.needsUpdate=true;
+      }
+    };
     mesh.castShadow=mesh.receiveShadow=true;
     scene.add(mesh);
     if(beds.length) {
@@ -665,9 +806,13 @@
           float mottling=texture2D(grain,groundUV*.058).r;
           vec3 limestone=vec3(.457,.445,.406)*(.76+.175*block+.185*noiseValue+.097*mottling-.36*grout);
           limestone*=.87+.128*stone;
+          // Replace broad, repeated paving with the smaller units visible in
+          // the teaching courts. Retain all mapped sports and route markings.
+          limestone=mix(limestone,pavingBond(uv,1.,false,false),.82);
           vec3 lawnColor=mix(vec3(.084,.192,.041),vec3(.205,.284,.083),smoothstep(.16,.73,mottling));
           lawnColor*=.42+.53*lawn+.54*noiseValue;
           float green=smoothstep(.014,.082,rgb.g-max(rgb.r,rgb.b));
+          lawnColor=mix(lawnColor,vec3(.244,.17,.094)*(.63+.92*noiseValue+.42*(lawn-.5)),.68*winterSky);
           vec3 land=mix(limestone,lawnColor,green);
           float square=(1.-smoothstep(48.,49.,abs(uv.x+1.)))*smoothstep(397.,407.,uv.y)*(1.-smoothstep(568.,579.,uv.y));
           float rings=abs(fract((radius-2.)/4.)-.5)*4.;
@@ -725,7 +870,8 @@
           diffuseColor.rgb=mix(diffuseColor.rgb,track*contactAO,smoothstep(.35,.65,plot.b));
           vec3 straw=vec3(.253,.18,.107)*(.53+1.04*noiseValue+.69*(lawn-.5));
           float district=(1.-smoothstep(55.,87.,abs(uv.x+230.)))*(1.-smoothstep(62.,84.,abs(uv.y-354.)));
-          diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*green*district*.81);
+          float onLawn=green*(1.-square)*(1.-plot.b)*(1.-axis)*(1.-garden);
+          diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*max(green*district*.81,onLawn*.61));
           vec2 winterBed=abs(uv-vec2(93.,567.));
           float dry=(1.-smoothstep(37.,60.,winterBed.x))*(1.-smoothstep(10.,28.,winterBed.y));
           dry=max(dry,green*(1.-smoothstep(126.,168.,abs(uv.x-160.)))*(1.-smoothstep(16.,39.,abs(uv.y-569.))));
@@ -902,7 +1048,16 @@
     const wells=[];
     for (const tree of trees) {
       if (tree.inBed) continue;
-      if (tree.row) {
+      if(tree.length>1 && !tree.row && !tree.paved) {
+        const e=c*(tree.x-235.5)-s*(tree.z-435);
+        const n=-s*(tree.x-235.5)-c*(tree.z-435);
+        const setback=Math.abs(e+231.4-.02365*(n-343.22)+.0041*Math.max(0,n-394.));
+        if(n>355 && n<501 && setback>4.49 && setback<7.03 && Math.abs(geo.height(tree.x,tree.z,0))<.08) {
+          wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
+          continue;
+        }
+      }
+      if (tree.row || tree.paved) {
         wells.push({x:tree.x,z:tree.z,base:geo.height(tree.x,tree.z,0),row:true});
         continue;
       }
@@ -1037,10 +1192,10 @@
         surface.material.customProgramCacheKey=()=>'stoneWalk';
         surface.material.onBeforeCompile=shader=>{
           Object.assign(shader.uniforms,{contact:{value:ao},mapUV:{value:mapUV},wet:sky.wet,
-            gateXZ:{value:new T.Vector2(cos(235.5,435),sin(235.5,435))},paverGrain:{value:textures.stone}});
+            walkPavers:{value:style===styles.walk?1:0},gateXZ:{value:new T.Vector2(cos(235.5,435),sin(235.5,435))},paverGrain:{value:textures.stone}});
           shader.vertexShader='uniform mat3 mapUV; varying vec2 contactUV;\n'+shader.vertexShader.replace(
             '#include <begin_vertex>', '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy;');
-          shader.fragmentShader=graniteWalk+'varying vec2 contactUV; uniform vec2 gateXZ; uniform float wet; uniform sampler2D contact;\n'+shader.fragmentShader.replace(
+          shader.fragmentShader=graniteWalk+'varying vec2 contactUV; uniform vec2 gateXZ; uniform float wet,walkPavers; uniform sampler2D contact;\n'+shader.fragmentShader.replace(
             '#include <map_fragment>', `
             #include <map_fragment>
             float grain=texture2D(paverGrain,vMapUv*1.92).r;
@@ -1048,6 +1203,7 @@
             float occlusion=texture2D(contact,contactUV).r;
             diffuseColor.rgb*=occlusion*(.54+.29*grain+.275*weathering);
             vec2 en=(vMapUv/.18-gateXZ)*vec2(1.,-1.);
+            if(walkPavers>.5) diffuseColor.rgb=pavingBond(en,occlusion,false,false);
             diffuseColor.rgb=graniteWalk(en,diffuseColor.rgb,occlusion)*(1.-.23*wet);
             `);
         };
@@ -1056,8 +1212,12 @@
       scene.add(surface);
     }
     if(courts?.eastWalk) seatWall(T,scene,world,courts.eastWalk,textures);
-    kerbStones(T,scene,world,courts,textures,sky);
-    return avenueDetail(T,scene,world,sky,textures,courts);
+    const kerbs=kerbStones(T,scene,world,courts,textures,sky);
+    const verge=avenueDetail(T,scene,world,sky,textures,courts);
+    return (camera,quality,aerial,dt,weather,season)=>{
+      kerbs.userData.focus(camera.position,quality,aerial);
+      verge(camera,quality,aerial,dt,weather,season);
+    };
   }
-  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,treeWells,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,streetEdges,treeWells,medians,vergeAt};
 })();

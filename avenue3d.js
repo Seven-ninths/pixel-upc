@@ -498,7 +498,7 @@
       const ring=item.points.map(project);
       if(!item.width && ring.length>2 && (ring[0][0]!==ring.at(-1)[0] || ring[0][1]!==ring.at(-1)[1])) ring.push(ring[0]);
       const xx=ring.map(p=>p[0]),yy=ring.map(p=>p[1]);
-      return {ring,x0:Math.min(...xx),x1:Math.max(...xx),n0:Math.min(...yy),n1:Math.max(...yy),
+      return {ring,street:item.kind==='road' && !item.vehicleRamp && !/primary|secondary|motorway|trunk/.test(item.highway),x0:Math.min(...xx),x1:Math.max(...xx),n0:Math.min(...yy),n1:Math.max(...yy),
         radius:item.width/(2*world.geo.unitsPerMeter)||0};
     });
     const parcels=shapes(world.areas.filter(a=>a.kind==='grass'||a.kind==='forest'));
@@ -588,7 +588,8 @@
           const at=point(T,world,x,0,n);
           if(Math.abs(geo.height(at.x,at.z,0))>.08 || geo.blocked(at.x,at.z,0) ||
             existing.some(t=>(t.x-at.x)**2+(t.z-at.z)**2<1.6)) continue;
-          plants.push({x:at.x,z:at.z,base:0,length:.32+random()*.19,kind:'hedge'});
+          plants.push({x:at.x,z:at.z,base:0,length:.32+random()*.19,kind:'hedge',
+            bankAngle:world.northAngle+Math.atan2(dy,dx),bronze:id%5===2});
         }
       }
       // Extra blades are concentrated around the edges seen from footpaths.
@@ -719,17 +720,70 @@
         }
       }
     }
+    // Square tree grates and short groups of bicycles beside the residence
+    // courtyards. Work from the mapped gaps between the south and north
+    // returns. Do not occupy the cross path, lobby approach or stair bays.
+    const courtBikes=[];
+    const clearSite=(x,n,margin)=>free(x,n,margin) &&
+      cycles.every(b=>Math.hypot(b.x-x,b.n-n)>2.45) &&
+      courtBikes.every(b=>Math.hypot(b.x-x,b.n-n)>2.45);
+    for(const [start,end,n,drift] of [[-220,-163,389.55,-.005],[-221,-163,431.5,.012],
+      [-221,-166,467.34,.029],[-220,-166,505,.018],[-221,-166,550,.004]]) {
+      for(let x=start;x<end;x+=9.1) {
+        const y=n+(x-start)*drift;
+        if(clearSite(x,y,2.55)) tree(x,y,2.89+.37*Math.sin(x+n),true);
+      }
+    }
+    for(const [id,u,v,row] of [[1,-216,393.55,-.006],[2,-188,393.35,-.006],
+        [3,-218,380.2,.005],[4,-242.54,366.26,1.589],[5,-244.03,385.34,1.589]]) {
+      const batch=[];
+      for(let slot=-3;slot<=3;slot++) {
+        const x=u+slot*.82*Math.cos(row),n=v+slot*.82*Math.sin(row);
+        if((slot===1 && id%2) || !clearSite(x,n,1.48) ||
+          canopy.some(([a,b])=>Math.hypot(x-a,n-b)<1.88)) continue;
+        const p=point(T,world,x,0,n);
+        if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.07) continue;
+        batch.push({id,slot,x,n,row,angle:row+.13*Math.sin(3*slot+id)});
+      }
+      if(batch.length>=3) courtBikes.push(...batch);
+    }
+    // Plant along the inner edge of the dining hall pavement. The two
+    // wide gaps lead to the entrance and the path along the service wing.
+    for(let i=0;i<76;i++) {
+      const n=357+i*1.29,x=-241.15+.02*(n-357);
+      if(n>369.8 && n<382.6 || !clearSite(x,n,1.02) ||
+        canopy.some(([a,b])=>Math.hypot(x-a,n-b)<1.09)) continue;
+      const p=point(T,world,x,0,n);
+      if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.07) continue;
+      plants.push({x:p.x,z:p.z,base:0,length:.44+.09*Math.cos(.4*i),kind:'hedge',
+        bankAngle:world.northAngle+1.551});
+    }
+    for(let j=0;j<16;j++) {
+      const n=360+j*8.11,x=-237.65+.02*(n-357);
+      if(!clearSite(x,n,1.42)) continue;
+      const stem=existing.concat(plants).find(t=>{
+        if(t.length<1) return false;
+        const [a,b]=local(t);
+        return Math.abs(a-x)<1.32 && Math.abs(b-n)<4.06;
+      });
+      if(stem) stem.paved=true;
+      else tree(x,n,3.9+.26*Math.sin(n),true);
+    }
     for(const t of existing.concat(plants)) {
       if(t.length<1) continue;
       const [x,n]=local(t);
-      // The library walk has mature, slightly raked trunks. Keep the datum at
-      // the surveyed root for both navigation and the street-level tree pits.
-      if(x>-48 && x<291 && n>(x>90?456:490) && n<606) {
-        const phase=x*2.41+n*1.17;
-        const rake=.021+.047*Math.sin(phase*1.82);
-        t.leanX=rake*Math.cos(phase);
-        t.leanZ=rake*Math.sin(phase);
+      // Anchor all planting at its surveyed foot. A low frequency field keeps
+      // clusters of evergreens together, with a little tree-to-tree variation.
+      const phase=x*2.41+n*1.17;
+      const rake=.021+.047*Math.sin(phase*1.82);
+      t.leanX=rake*Math.cos(phase);
+      t.leanZ=rake*Math.sin(phase);
+      const avenue=x>-48 && x<291 && n>(x>90?456:490) && n<606;
+      if(avenue) {
         if(n>550 || (x<-8 && Math.sin(phase)>-.8) || (x>40 && Math.sin(phase)>-.96)) t.winterBare=true;
+      } else if(n>0 && n<976 && Math.abs(x)<540) {
+        const grove=.52*Math.sin(x*.082+n*.033)+.29*Math.cos(n*.14-x*.051)+.19*Math.sin(phase);
+        if(t.row || t.kind==='blossom' || grove<(t.length>4.8?.09:.41)) t.winterBare=true;
       }
       if((x>40 && x<291 && n>535 && n<604 && (n>550 || Math.cos(x+n)>.03)) ||
         (x>-12 && x<49 && n>404 && n<554 && (x<20 || Math.cos(x*4+n)>.01)) ||
@@ -779,7 +833,7 @@
       if(!free(x,n,1.12) || geo.blocked(p.x,p.z,0)) continue;
       libraryBikes.push({id:0,slot:i,x,n,row:Math.PI/2,angle:Math.PI/2+.13*Math.cos(i*5)});
     }
-    return {plants:extra.concat(plants),lobby,libraryBikes,forecourtBeds,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
+    return {plants:extra.concat(plants),lobby,libraryBikes,courtBikes,forecourtBeds,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come
@@ -892,18 +946,23 @@
           gl_FragColor=vec4(.03,.04,.05,.46*tyre+.27*shadow);
         }`
     });
+    const yard=plan.courtBikes||[];
     const contacts=new T.InstancedMesh(new T.PlaneGeometry(2.1,1.14),shade,
-      Math.max(1,plan.cycles.length+(plan.libraryBikes?.length||0)));
+      Math.max(1,plan.cycles.length+(plan.libraryBikes?.length||0)+yard.length));
     contacts.count=0;
     contacts.name='车轮接地阴影';
     scene.add(contacts);
-    for(const {id} of [...world.cycleParking,{id:0}]) {
-      const bikes=id===0?plan.libraryBikes||[]:plan.cycles.filter(b=>b.id===id);
+    const groupsById=new Map([[0,plan.libraryBikes||[]]]);
+    for(const b of plan.cycles.concat(yard)) {
+      if(!groupsById.has(b.id)) groupsById.set(b.id,[]);
+      groupsById.get(b.id).push(b);
+    }
+    for(const [id,bikes] of groupsById) {
       for(let k=0;k<2;k++) {
         const items=bikes.filter(b=>Math.abs(b.slot+id)%2===k);
         if(!items.length) continue;
         const mesh=new T.InstancedMesh(frames[k],material,items.length);
-        mesh.name=id===0?'图书馆 · 檐下自行车':'自行车停放点 · '+id;
+        mesh.name=id===0?'图书馆 · 檐下自行车':id<=5?'生活区 · 靠墙自行车':'自行车停放点 · '+id;
         items.forEach(({x,n,angle,slot},i)=>{
           const p=point(T,world,x,.012,n);
           p.y+=geo.height(p.x,p.z,0);
@@ -1273,6 +1332,8 @@
   // arbitrary world coordinates or start a student session.
   function walkStart(T,world,geo,key) {
     const pose=key==='nantang'?[79.1,573.39,1.79]:
+      key==='huicui'?[-229.7,370.4,-1.29]:key==='dorm'?[-219,384,1.04]:
+      key==='avenue'?[-226.3,382,-.02]:key==='gate'?[12,97,.25]:
       key==='plaza'?[9.3,411.6,0]:key==='library'?[-9.6,548.2,-.94]:null;
     if(!pose) return null;
     const p=point(T,world,pose[0],0,pose[1]);

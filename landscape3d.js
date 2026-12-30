@@ -121,8 +121,8 @@
   // Top of each planted crown in world space, sampled by nearby windows.
   // Two-metre cells cover the same 2048 m square as the central campus.
   function canopyMap(T,trees) {
-    const n=1024,data=new Uint8Array(n*n);
-    for(const {x,z,base,length,kind} of trees) {
+    const n=1024,data=new Uint8Array(n*n),evergreen=new Uint8Array(n*n);
+    for(const {x,z,base,length,kind,winterBare} of trees) {
       if(kind==='hedge'||kind==='flowers') continue;
       const r=Math.max(1.4,length*.88),h=Math.min(19,length*2.19);
       const u=Math.floor((x+1024)/2),v=Math.floor((z+1024)/2),k=Math.ceil(r/2);
@@ -130,10 +130,18 @@
         for(let j=Math.max(0,v-k);j<=Math.min(n-1,v+k);j++) {
           const d=((2*i-1023-x)**2+(2*j-1023-z)**2)/(r*r);
           if(d>1) continue;
-          data[i+j*n]=Math.max(data[i+j*n],Math.min(255,10*(base+h*(.59+.41*Math.sqrt(1-d)))));
+          const peak=Math.min(255,10*(base+h*(.59+.41*Math.sqrt(1-d))));
+          data[i+j*n]=Math.max(data[i+j*n],peak);
+          if(!winterBare) evergreen[i+j*n]=Math.max(evergreen[i+j*n],peak);
         }
     }
     const map=new T.DataTexture(data,n,n,T.RedFormat);
+    // Keep a single sampler shared by dorms, teaching blocks and shops.
+    // Switching seasons only uploads the alternate height field once.
+    map.setDormant=winter=>{
+      const next=winter?evergreen:data;
+      if(map.image.data!==next) {map.image.data=next;map.needsUpdate=true;}
+    };
     map.magFilter=map.minFilter=T.LinearFilter;
     map.needsUpdate=true;
     return map;
@@ -316,8 +324,8 @@
     scene.add(mesh);
     const prev=new T.Vector3(Infinity,0,Infinity),matrix=new T.Matrix4(),size=new T.Vector3();
     const col=new T.Color(),trunks=treeTiles();
-    function push(x,z,base,height,width,color,angle,kind,shrub,bare) {
-      trunks.push({x,z,base,height,width,phase:crownPhase(x,z),r:color.r,g:color.g,b:color.b,angle,kind,shrub,bare});
+    function push(x,z,base,height,width,color,angle,kind,shrub,bare,phase) {
+      trunks.push({x,z,base,height,width,phase,r:color.r,g:color.g,b:color.b,angle,kind,shrub,bare});
     }
     let dormant=false;
     function update(anchor,quality,aerial,winter) {
@@ -339,10 +347,11 @@
         for(let j=0;j<count && mesh.count<max;j++) {
           const az=angle+j*2.39996+.53*rand();
           const up=(j+.35+rand()*.34)/count*1.89-.94;
-          const spread=Math.sqrt(1-up*up)*(.79+.21*rand());
+          const lobe=shrub?0:Math.sin(3*az+angle+1.4*up)*.16+.086*Math.sin(5*az-up*3);
+          const spread=Math.sqrt(1-up*up)*(.71+.32*rand()+lobe);
           const dx=spread*Math.cos(az),dz=spread*Math.sin(az);
-          const y=base+h*(shrub?.28+.216*up:.607+.283*up);
-          const radius=w*(shrub?.32:.249)*(.77+.51*rand());
+          const y=base+h*(shrub?.28+.216*up:.634+.284*up+lobe*.34);
+          const radius=w*(shrub?.32:.218)*(.77+.51*rand());
           const i=mesh.count++;
           matrix.makeRotationY(az+rand()).scale(size.set(radius,radius*(shrub?.72:.94),radius));
           matrix.setPosition(x+dx*w*.295,y,z+dz*w*.295);
@@ -516,7 +525,7 @@
   // Crossed, slightly inclined branch layers share a real 3D trunk. Their
   // offsets stay fixed in world space, so walking around a tree reveals depth.
   function grove(T, scene, trees, textures, sky, wind, strength) {
-    const bareTrees=[],clipped=[],shrubs=[];
+    const bareTrees=[],clipped=[],shrubs=[],banks=[];
     const cells = new Map();
     const hue = { value: new T.Color() };
     const petals = {value:1};
@@ -581,18 +590,21 @@
       if(tree.winterBare) bareTrees.push(tree);
       if(tree.foundation) {shrubs.push(tree);continue;}
       if(tree.hedgeAngle!==undefined) {clipped.push(tree);continue;}
+      if(tree.kind==='hedge') {banks.push(tree);continue;}
       if (!cells.has(id)) cells.set(id,{p:[],uv:[],c:[],idx:[],centers:[],phases:[]});
       const {p,uv,c,idx,centers,phases} = cells.get(id);
       const shrub=tree.kind==='hedge' || tree.kind==='flowers';
-      const phase=crownPhase(x,z);
+      const phase=tree.winterBare||shrub ? crownPhase(x,z) : .12;
+      const cx=x+(tree.leanX||0)*length*1.48,cz=z+(tree.leanZ||0)*length*1.48;
       const height = Math.min(19, length*(2.22+random()*.31));
-      const width = height*(shrub ? 1.74 : 1.04+random()*.34);
+      const width = height*(shrub ? 1.74 : .91+random()*.43);
       color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
+      if(!shrub&&!tree.winterBare) color.lerp(new T.Color(0x284336),.56);
       const leafColor=color.clone();
       if (tree.kind==='blossom') color.set(random()<.54 ? 0xe99b96 : 0xffc1b4);
       if (tree.kind==='flowers') color.set(random()<.54 ? 0xa64934 : 0x86452c);
       const angle = random()*Math.PI;
-      sprays.push(x,z,base,height,width,leafColor,angle,tree.kind,shrub,tree.winterBare);
+      sprays.push(cx,cz,base,height,width,leafColor,angle,tree.kind,shrub,tree.winterBare,phase);
       if (!shrub) limbs.push({x,z,base,length,angle,radius:tree.radius||.18,bare:tree.winterBare,leanX:tree.leanX,leanZ:tree.leanZ});
       for (let k=0;k<(shrub ? 3 : 6);k++) {
         const twig=k>=3;
@@ -605,14 +617,14 @@
         const branchHeight=.11+random()*.14;
         for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
           const side=(u-.5)*size;
-          const across=twig ? (.22-.095*v)*width : lean*(v-.34)*height;
-          const elevation=shrub ? (v-.34) : twig ? branchHeight+.67*v : v;
-          p.push(x+dx*side-dz*across,base+height*elevation,z+dz*side+dx*across);
+          const across=twig ? (.25-.072*v)*width : lean*(v-.34)*height;
+          const elevation=shrub ? (v-.34) : twig ? branchHeight+.71*v : v;
+          p.push(cx+dx*side-dz*across,base+height*elevation,cz+dz*side+dx*across);
           const atlasY=.004+.992*v;
           uv.push(((tile%2)+.004+.992*u)*.5,((tile>>1)+atlasY)*.5);
           c.push(color.r,color.g,color.b);
           phases.push(phase);
-          centers.push(x,base+height*(shrub?.28:.607),z,shrub?.57:1);
+          centers.push(cx,base+height*(shrub?.28:.607),cz,shrub?.57:1);
         }
         idx.push(start,start+1,start+2,start,start+2,start+3);
       }
@@ -641,7 +653,8 @@
     const east= laboratory.length?shrubLayer(T,scene,laboratory,false,textures.stone,true):null;
     const hedges=roadside.length?shrubLayer(T,scene,roadside,false):null;
     const avenue=square.length?shrubLayer(T,scene,square,false,textures.stone):null;
-    const beds=shrubs.length?shrubLayer(T,scene,shrubs,true):null;
+    const beds=shrubs.length?shrubLayer(T,scene,shrubs,true,textures.stone):null;
+    const borders=banks.length?shrubLayer(T,scene,banks,false,textures.stone,false,true):null;
     const wood=new T.InstancedMesh(fork(T),
       new T.MeshLambertMaterial({color:0x554337}),limbs.capacity(90)*3);
     bark(wood.material,textures);
@@ -697,12 +710,14 @@
     }
     return (anchor,reach,season,quality,aerial) => {
       const winter=season==='winter';
+      sky.crownsXZ?.value?.setDormant?.(winter);
       updateLimbs(anchor,quality,aerial,winter);
       for(const update of crowns) update(anchor,winter,quality,aerial,reach);
       hedges?.(anchor,quality,aerial,winter);
       avenue?.(anchor,quality,aerial,winter);
       east?.(anchor,quality,aerial,winter);
       beds?.(anchor,quality,aerial,winter);
+      borders?.(anchor,quality,aerial,winter);
 
       if(textures.whitewash) textures.whitewash.value=winter?1:0;
       sprays.update(anchor,quality,aerial,winter);
@@ -717,7 +732,7 @@
 
   // Branch dimensions are relative to the surveyed stem, with the first
   // fork high enough to leave the walk clear. Three different tree habits
-  // share their geometry across this short stretch of road.
+  // share their geometry across the campus.
   function bareBranches(T,scene,trees,variant,textures) {
     let seed=3137+variant*2731;
     const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
@@ -739,7 +754,12 @@
           const lo=k+j,hi=k+(j+1)%sides;
           indices.push(lo-sides,hi-sides,lo,lo,hi-sides,hi);
           if(r>=.0033) structure.push(lo-sides,hi-sides,lo,lo,hi-sides,hi);
-          if(r>=.008) skeleton.push(lo-sides,hi-sides,lo,lo,hi-sides,hi);
+          // Three-sided, two-segment silhouette at long range. Keep the
+          // actual knots of the full tree so the canopy does not pop.
+          if(r>=.008 && j<6 && !(j%2) && (i===2 || i===chain.length-1)) {
+            const step=(i===2?2:i-2)*sides,other=k+(j+2)%6;
+            skeleton.push(lo-step,other-step,lo,lo,other-step,other);
+          }
         }
       }
     }
@@ -834,6 +854,7 @@
       m.elements[4]=length*leanX;m.elements[6]=length*leanZ;
       return m;
     });
+    const roots=trees.map(({x,z},i)=>({x,z,i})),byRoot=treeTiles(roots);
     for(const layer of [near,far,outline]) {
       layer.castShadow=layer!==outline;
       layer.receiveShadow=true;
@@ -849,15 +870,19 @@
       if(lastLimit===limit && lastReach===reach && prev.distanceToSquared(eye)<4) return;
       lastLimit=limit;lastReach=reach;prev.copy(eye);
       near.count=far.count=outline.count=0;
-      if(winter) for(let i=0;i<trees.length;i++) {
-        const distance=(eye.x-trees[i].x)**2+(eye.z-trees[i].z)**2;
+      if(winter) for(const {x,z,i} of reach>480?roots:byRoot.near(eye,reach+12)) {
+        const distance=(eye.x-x)**2+(eye.z-z)**2;
         if(distance>(reach+12)**2) continue;
-        const layer=distance<limit*limit?near:distance<88*88?far:outline;
+        const layer=distance<limit*limit?near:!aerial && distance<(quality==='low'?43:83)**2?far:outline;
         layer.setMatrixAt(layer.count++,matrices[i]);
       }
       for(const layer of [near,far,outline]) {
         layer.visible=layer.count>0;
-        if(layer.visible) layer.instanceMatrix.needsUpdate=true;
+        if(layer.visible) {
+          layer.instanceMatrix.clearUpdateRanges();
+          layer.instanceMatrix.addUpdateRange(0,layer.count*16);
+          layer.instanceMatrix.needsUpdate=true;
+        }
       }
     };
   }
@@ -904,10 +929,11 @@
 
   // Closely clipped, continuous hedges on the two sides of Huadong Road.
   // The low-poly core casts a shadow. Only the nearby leaves use extra geometry.
-  function shrubLayer(T,scene,sites,round,square=null,rust=false) {
+  function shrubLayer(T,scene,sites,round,grain=null,rust=false,bank=false) {
+    const square=!!grain && !bank && !round;
     let seed=314156;
     const rand=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
-    const body=round?new T.IcosahedronGeometry(1,3):new T.BoxGeometry(.724,.49,1.21,7,4,10);
+    const body=bank?new T.BoxGeometry(.724,.49,1.21,4,2,3):round?new T.IcosahedronGeometry(1,3):new T.BoxGeometry(.724,.49,1.21,7,4,10);
     const pos=body.attributes.position;
     const shades=[],leaf=[],rgb=[],idx=[];
     const color=new T.Color();
@@ -918,6 +944,10 @@
       if(round) {
         const r=.68+.037*Math.sin(x*14+z*10)+n;
         pos.setXYZ(j,x*r,.77+y*r*.91,z*r);
+      } else if(bank) {
+        const edge=Math.pow(Math.abs(z)/.605,4)+Math.pow(Math.abs(x)/.362,4);
+        const bulge=.82+.17*Math.sin(t*2.34)+n;
+        pos.setXYZ(j,x*bulge,.31+y-.056*edge*t+.022*Math.sin(14*x+5*z)+n,z*bulge);
       } else if(rust) {
         // Rounded shoulders and gaps at the foot expose the woody interior.
         const edge=Math.pow(Math.abs(z)/.605,4);
@@ -930,10 +960,10 @@
     }
     body.setAttribute('color',new T.Float32BufferAttribute(shades,3));
     body.computeVertexNormals();
-    const count=round?1930:rust?1104:780;
+    const count=bank?480:round?1930:rust?1104:780;
     for(let j=0;j<count;j++) {
       const side=j%4<2?0:j%4===2?1:-1;
-      const cap=j>=(square?565:690);
+      const cap=j>=(bank?354:square?565:690);
       let x=cap?(j%2?1:-1)*(.36+rand()*.038):(rand()-.5)*.719;
       let z=side&&!cap?side*(.577+rand()*.038):(rand()-.5)*1.16;
       let y=(side||cap?.139+rand()*.452:.606+rand()*.046)-.042*Math.pow(z/.605,6);
@@ -948,9 +978,15 @@
         z*=.89+.08*Math.sin(y*5)+.063*rand();
         if((side||cap)&&y<.22) y+=rand()*.104;
       }
-      const a=rand()*6.283,w=(square?.62:1)*(.014+.014*rand());
+      if(bank) {
+        const edge=Math.pow(Math.abs(z)/.605,4)+Math.pow(Math.abs(x)/.362,4);
+        const taper=.84+.17*Math.sin(4*y);
+        y-=.051+.04*edge*y;
+        x*=taper;z*=taper;
+      }
+      const a=rand()*6.283,w=(bank?.73:square?.62:1)*(.014+.014*rand());
       const u=new T.Vector3(Math.cos(a),0,Math.sin(a)).multiplyScalar(w);
-      const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((square?.69:1)*(.033+rand()*.024));
+      const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((bank?.77:square?.69:1)*(.033+rand()*.024));
       const k=leaf.length/3;
       color.set([0x77902f,0x566825,0x92a543,0x96a23a,0x66752e][Math.floor(rand()*5)]).multiplyScalar(.23+1.52*y);
       if(rust) color.set([0x794433,0x604335,0x7e4538,0x464524,0x6b372a,0x55332a,0x34452c][Math.floor(rand()*7)])
@@ -967,8 +1003,8 @@
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
     g.setIndex(idx);g.computeVertexNormals();
     const core=new T.InstancedMesh(body,new T.MeshLambertMaterial({vertexColors:true}),sites.length);
-    if(square) core.material.onBeforeCompile=shader=>{
-      shader.uniforms.sprig={value:square};
+    if(grain) core.material.onBeforeCompile=shader=>{
+      shader.uniforms.sprig={value:grain};
       shader.vertexShader='varying vec3 leafSite;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nleafSite=(instanceMatrix*vec4(position,1.)).xyz;');
       shader.fragmentShader='varying vec3 leafSite; uniform sampler2D sprig;\n'+shader.fragmentShader.replace(
@@ -1000,14 +1036,29 @@
     core.name=rust?'南堂方向 · 路侧绿篱':square?'主楼前 · 冬青树池':round?'公寓 · 楼前灌木':'华东路 · 修剪绿篱';
     tips.name=rust?'南堂方向 · 近景叶片':square?'主楼前 · 冬青叶片':round?'公寓 · 灌木叶片':'华东路 · 近景叶片';
     middle.name=tips.name+' · 中景';
+    if(bank) {
+      core.name='校园 · 成片绿篱';
+      tips.name='校园 · 绿篱叶梢';
+      middle.name=tips.name+' · 中景';
+    }
     core.castShadow=core.receiveShadow=true;
+    const borderTiles=bank?treeTiles():null,borderSites=[];
     for(const [i,t] of sites.entries()) {
-      const size=rust?new T.Vector3(1,.62+.21*rand(),1.02):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
-      const m=new T.Matrix4().makeRotationY(round?rand()*6.28:t.hedgeAngle).scale(size);
+      const size=bank?new T.Vector3(t.bankAngle===undefined?1.29:1.91,.54+1.21*t.length,.77+.27*rand()):rust?new T.Vector3(1,.62+.21*rand(),1.02):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
+      const m=new T.Matrix4().makeRotationY(bank?t.bankAngle??rand()*6.28:round?rand()*6.28:t.hedgeAngle).scale(size);
       m.setPosition(t.x,t.base+(square&&!rust?.117:0),t.z);
       core.setMatrixAt(i,m);
+      if(bank) {
+        const tint=new T.Color(t.bronze?0xe49b79:0xbdd7af).multiplyScalar(.82+.38*rand());
+        const entry={x:t.x,z:t.z,m,tint};
+        borderSites.push(entry);borderTiles.push(entry);
+        core.setColorAt(i,tint);
+      }
     }
     core.computeBoundingBox();
+    if(bank) core.boundingSphere=core.boundingBox.getBoundingSphere(new T.Sphere());
+    const borderCentre=new T.Vector3(Infinity,0,0);
+    let borderRadius;
     for(const layer of [tips,middle]) {
       layer.receiveShadow=true;
       layer.boundingBox=core.boundingBox.clone().expandByScalar(.4);
@@ -1021,6 +1072,21 @@
     return (eye,quality,aerial,winter)=>{
       const d=core.boundingBox.distanceToPoint(eye);
       core.visible=d<290;
+      // Thousands of short hedges share a single draw. Compact the local
+      // instances in chunks, keeping stable transforms as detail changes.
+      if(bank) {
+        const radius=aerial?Infinity:quality==='low'?98:184;
+        if(borderRadius!==radius || borderCentre.distanceToSquared(eye)>12**2) {
+          borderCentre.copy(eye);borderRadius=radius;core.count=0;
+          for(const t of aerial?borderSites:borderTiles.near(eye,radius)) {
+            if((t.x-eye.x)**2+(t.z-eye.z)**2>radius*radius) continue;
+            core.setColorAt(core.count,t.tint);
+            core.setMatrixAt(core.count++,t.m);
+          }
+          core.instanceMatrix.needsUpdate=core.instanceColor.needsUpdate=true;
+        }
+        core.visible=core.count>0;
+      }
       if(litter) litter.visible=winter && !aerial && quality!=='low' && d<57;
       core.material.color.set(winter?(rust?0xffffff:square?0xffeab5:0xf3e6c7):rust?0x80ff86:0xffffff);
       const reach=quality==='high'?33:21;
@@ -1033,12 +1099,19 @@
         previous.copy(eye);lastReach=reach;
         tips.count=middle.count=0;
         const near2=(quality==='high'?13:8)**2;
-        for(let i=0;i<sites.length;i++) {
-          const t=sites[i],d2=(t.x-eye.x)**2+(t.z-eye.z)**2;
+        const active=bank?borderTiles.near(eye,reach+2):sites;
+        for(let i=0;i<active.length;i++) {
+          const t=active[i],d2=(t.x-eye.x)**2+(t.z-eye.z)**2;
           if(d2>(reach+1.5)**2) continue;
           const layer=d2<near2?tips:middle;
-          core.getMatrixAt(i,m);layer.setMatrixAt(layer.count++,m);
+          if(bank) {
+            layer.setColorAt(layer.count,t.tint);
+            layer.setMatrixAt(layer.count++,t.m);
+          } else {
+            core.getMatrixAt(i,m);layer.setMatrixAt(layer.count++,m);
+          }
         }
+        if(bank) for(const layer of [tips,middle]) if(layer.count) layer.instanceColor.needsUpdate=true;
         if(tips.count) tips.instanceMatrix.needsUpdate=true;
         if(middle.count) middle.instanceMatrix.needsUpdate=true;
       }
@@ -1066,17 +1139,20 @@
         '#include <color_fragment>',`
         #include <color_fragment>
         float bend=sin(barkSite.y*4.+barkSite.x)*.009;
+        vec2 section=vec2(dot(barkSite.xz,vec2(-.61,.79)),barkSite.y);
+        float splits=texture2D(woodGrain,section*vec2(5.3,.453)).r;
         vec2 st=vec2(dot(barkSite.xz,vec2(.79,.61))+bend,barkSite.y);
         float fleck=texture2D(woodGrain,st*vec2(1.76,.61)).r;
         float ridges=texture2D(woodGrain,st*vec2(5.3,.42)+fleck*.021).r;
         float fissures=texture2D(woodGrain,st*vec2(12.3,.76)+.12*fleck).r;
-        float shade=.14+1.03*ridges+.63*fleck-.29*(1.-smoothstep(.32,.52,fissures));
+        float shade=.14+.86*ridges+.63*fleck+.31*splits-.35*(1.-smoothstep(.32,.52,fissures));
+        shade*=.69+.38*smoothstep(.27,.54,splits+.13*fleck);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.107,.094,.08),.53)*max(.08,shade);
         // Irregular pale bark scales show above the rough lime line.
         float patchValue=texture2D(woodGrain,st*vec2(.74,.39)+.09*fleck).r;
-        float peel=whitewash*smoothstep(.49,.61,patchValue+.24*(fleck-.48));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.245,.17)*(.27+fleck),.37*peel);
-        float lime=whitewash*(1.-smoothstep(1.03,1.06,barkSite.y+.073*(fleck-.5)+.019*(fissures-.5)));
+        float peel=smoothstep(.49,.59,patchValue+.24*(fleck-.48)+.22*(splits-.5));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.245,.17)*(.34+fleck),.58*peel);
+        float lime=whitewash*(1.-smoothstep(1.03,1.046,barkSite.y+.117*(fleck-.5)+.035*(fissures-.5)+.066*sin(barkSite.x+barkSite.z)));
         float chips=smoothstep(.32,.506,ridges+.52*(fissures-.48));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.86,.78)*(.73+.49*fleck),lime*(.28+.72*chips));
         diffuseColor.rgb*=.57+.43*smoothstep(.005,.73,barkSite.y);

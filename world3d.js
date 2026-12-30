@@ -218,7 +218,7 @@
           tree.x+.96*Math.cos(k*Math.PI/4),0,tree.z+.96*Math.sin(k*Math.PI/4)));
         indexPost(tree.x,tree.z,tree.base,tree.base+tree.length,clearance+.165,turns);
       }
-      const rows=new Map(),bikes=plan.cycles.concat(plan.libraryBikes||[]);
+      const rows=new Map(),bikes=plan.cycles.concat(plan.libraryBikes||[],plan.courtBikes||[]);
       for(const {id,x,n,row,slot} of bikes) {
         if(rows.has(id)) continue;
         const turns=[];

@@ -656,7 +656,7 @@
     // Vector lettering and small items behind balcony rails. No photo
     // pixels, licence plates or room numbers go into the game.
     const photo=document.createElement('canvas');
-    photo.width=1024; photo.height=1280;
+    photo.width=1024; photo.height=1560;
     const pen=photo.getContext('2d');
     pen.textAlign='center';pen.textBaseline='middle';
     const rect=(x,y,w,h,tint)=>{pen.fillStyle=tint;pen.fillRect(x,y,w,h);};
@@ -867,6 +867,42 @@
     }
     police.box(0,1.98,1.19,.177,.832,.552,0x223351);
     police.box(0,2.1,1.196,.203,.467,.559,0xcbbf87);
+    // The photographed grey sign sits above the existing east door,
+    // separate from the name over the stair on the southern return.
+    const entry=facade(-247.77,375.96,-.01894,.99982);
+    rect(0,1284,1024,176,'#5e6871');
+    words('荟 萃 餐 厅',512,1344,91,'#f7f5eb');
+    words('HUICUI  DINING  HALL',512,1418,28,'#ebe9e4');
+    entry.box(0,5.48,.91,10.18,1.94,.37,0x505963);
+    entry.box(0,6.49,.928,10.31,.095,.484,steel);
+    entry.box(-6.6,5.48,.91,3.03,1.94,.37,0x505963);
+    entry.panel(-4.61,5.47,1.102,6.49,1.48,5,1288,1019,1456);
+    rect(0,1462,1024,98,'#211c21');
+    words('荟 萃 餐 厅 欢 迎 您',512,1512,72,'#ff5531');
+    entry.box(0,3.895,.957,8.15,.723,.245,0x1a1c1f);
+    entry.panel(0,3.895,1.091,8.03,.68,6,1465,1018,1558);
+    // Individual glazed strips, central brass handles and the shutter
+    // blades either side of the rain cover sit in front of the original door.
+    for(let j=-4;j<=4;j++) {
+      entry.box(j*.93,1.81,.63,.065,2.73,.128,0x55716f);
+      if(j===4) continue;
+      entry.box((j+.5)*.93,1.67,.638,.907,.062,.142,0x937353);
+      entry.box((j+.5)*.93,.514,.628,.899,.148,.116,0x4a5855);
+    }
+    for(const side of [-1,1]) {
+      for(const y of [1.34,1.95]) entry.box(.17*side,y,.736,.043,.052,.227,steel);
+      entry.box(.17*side,1.65,.857,.05,.65,.046,0xbebfb8);
+      entry.box(side*4.46,1.96,.62,.572,3.36,.847,0xbfc3bf);
+      entry.box(side*6.88,4.07,.56,3.513,.712,.19,0x263337);
+      for(let j=0;j<8;j++) entry.box(side*6.88,3.78+j*.084,.692,3.41,.035,.133,0x9da39e);
+    }
+    for(const side of [-1,1]) {
+      entry.box(4.95*side,4.36,1.16,.15,.31,2.28,rail);
+      entry.box(4.95*side,4.59,1.16,.137,.065,2.28,steel);
+    }
+    for(let j=-3;j<=3;j++) entry.box(j*1.48,4.52,1.28,.146,.195,2.23,chalk);
+    entry.box(0,4.635,1.28,10.14,.043,2.31,0x709b93);
+    entry.box(0,4.5,2.387,10.13,.118,.081,rail);
     const decal=new T.BufferGeometry();
     decal.setAttribute('position',new T.Float32BufferAttribute(labels,3));
     // The shop panel helper measures y in a 2048px atlas.

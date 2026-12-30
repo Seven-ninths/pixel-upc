@@ -926,10 +926,10 @@ test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、�
   assert.ok(geo.blocked(sight.x,sight.z,.57));
 });
 
-test('三处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
+test('七处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
   const names=['南堂','图书馆总馆','图书馆东馆','基础实验楼群','基础实验楼群D区',
     '荟萃苑餐厅','后勤服务大厅','中国石油大学警务室'];
-  for(const key of ['plaza','nantang','library']) {
+  for(const key of ['plaza','nantang','library','huicui','avenue','gate','dorm']) {
     const start=window.PixelAvenue.walkStart(T,world,geo,key);
     for(const name of names) verifyWalk(start,world.labels.find(label=>label.name===name));
   }
@@ -1021,4 +1021,56 @@ test('图书馆往南堂沿线冬树保留原树根，庭院灯树池与绿篱�
     const q=point(T,world,x,0,eastWalk.centre(x)+2.36);
     assert.ok(shrubs.every(t=>Math.hypot(t.x-q.x,t.z-q.z)>1.8));
   }
+});
+
+test('生活区、南门及教学区共用冬季树形，漫游入口与自行车停放区错开',()=>{
+  const all=trunksInModel.concat(courts.plants);
+  for(const key of ['huicui','dorm','avenue','gate','nantang','plaza','library']) {
+    const start=window.PixelAvenue.walkStart(T,world,geo,key);
+    assert.ok(start && !collisionAt(start.x,start.y),key);
+    const a=geo.to3D(start);
+    assert.equal(geo.blocked(a.x,a.z,a.y),false);
+    const near=all.filter(t=>t.length>1 && Math.hypot(t.x-a.x,t.z-a.z)<66);
+    assert.ok(near.some(t=>t.winterBare && Math.abs(t.leanX)>0),key);
+  }
+  assert.ok(all.filter(t=>t.winterBare).length>1000);
+  assert.ok(all.filter(t=>t.kind==='hedge' && Number.isFinite(t.bankAngle)).length>1000);
+  assert.ok(courts.courtBikes.length>=20);
+  for(const b of courts.courtBikes) {
+    const pos=window.PixelAvenue.point(T,world,b.x,0,b.n);
+    assert.ok(geo.blocked(pos.x,pos.z,0));
+    assert.ok(!all.some(t=>t.length>1 && Math.hypot(t.x-pos.x,t.z-pos.z)<1.8));
+  }
+  // The cross path between 8 and 9 remains walkable through the courtyard.
+  for(let x=-231;x<=-164;x+=.2) {
+    const q=window.PixelAvenue.point(T,world,x,0,383.4);
+    assert.ok(!geo.blocked(q.x,q.z,0),x);
+  }
+});
+
+test('路缘跟随道路，两侧避开人行横道，镜头移远后释放近处分段实例',()=>{
+  const {streetEdges,kerbStones}=window.PixelPaving3D;
+  const roads=[{street:true,ring:[[45,305],[145,305]],radius:3.6},
+    {ring:[[95,292],[95,319]],radius:1.5}];
+  const edges=streetEdges(roads);
+  assert.equal(edges.length,4);
+  for(const {a,b} of edges) {
+    assert.ok(Math.abs(Math.abs(a[1]-305)-3.69)<.001);
+    assert.ok(b[0]<92.4 || a[0]>97.6);
+  }
+  const mesh=kerbStones(T,new T.Scene(),world,courts,{},{});
+  const focus=mesh.userData.focus,permanent=mesh.count;
+  let busiest=0;
+  for(const [x,n] of [[-225,402],[263,435],[-210,691],[110,148]]) {
+    const eye=window.PixelAvenue.point(T,world,x,1.6,n);
+    focus(eye,'high',false);
+    const high=mesh.count;
+    assert.ok(high<=mesh.instanceMatrix.count);
+    busiest=Math.max(busiest,high);
+    focus(eye,'low',false);
+    assert.ok(mesh.count<=high);
+    focus(eye,'low',true);
+    assert.equal(mesh.count,permanent);
+  }
+  assert.ok(busiest>permanent+200 && busiest<permanent+5000);
 });

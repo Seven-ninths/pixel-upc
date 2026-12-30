@@ -33,6 +33,17 @@
     for(let row=0;row<rows;row++) {
       const floor=bottom+row*level;
       const y=floor+.525*level;
+      if(!gallery && width>6) {
+        // Drip edge over the ribbon, plus the shadow gap below the sill.
+        // Use the measured floor pitch even on truncated top storeys.
+        const sill=y-level*profile.height*.5;
+        trim(sill-.088,width,.038,labs?.36:.31,.5,.144,0x38434a);
+        if(labs || wing || south) {
+          const head=y+level*profile.height*.5;
+          trim(head-.026,width,.054,labs?.49:.41,.5,.195,0x85939a);
+          trim(head-.077,width,.044,.066,.5,labs?.397:.348,0x404e56);
+        }
+      }
       if(labs) {
         band(y,width,.088,.151,.5,.065,shadow);
         band(floor+.038,width,.19,.28,.5,.091,frame);
@@ -70,6 +81,13 @@
           trim(y+h*.5+.047,w+.107,.11,.296,pos,.124,shadow);
         }
         trim(y+h*.225,w,.072,.129,pos,.056,frame);
+        if(!screen) trim(y,.054,h,.115,pos,.052,frame);
+        if(wing||south||gallery) {
+          // Deep side lining. Unlike a painted frame, the reveal changes
+          // width as the viewer walks along the wall.
+          for(const sign of [-1,1]) trim(y,.078,h,.248,
+            pos+sign*(w+.074)*.5/width,.091,0x879699);
+        }
         if(labs || south || wing) {
           for(const side of [-1,1]) trim(y,.057,h,.16,pos+side*profile.glass*.264/bays,.048,frame);
         }
@@ -152,6 +170,16 @@
     if(!side) {
       band(top-.31,width+.012,.46,.55,.5,.19,fascia);
       band(top-.54,width+.034,.115,terrace?2.16:.97,.5,terrace ? .83:.33,fascia);
+      const lip=terrace?1.91:.815;
+      trim(top-.58,width,.092,.081,.5,lip,rail);
+      for(const at of [.17,.5,.83]) trim(top-.636,.043,.067,lip,at,lip*.5,rail);
+    }
+    if(!grad && !side && Math.abs(seed)%4===1) {
+      // Tie a narrow rain leader to a solid pier, terminating at the
+      // first-floor ledge rather than crossing a shop or passage below.
+      const out=terrace?1.57:.313;
+      trim(mid-.265,.092,delta-.53,.092,.043,out,0xbcbcb4);
+      for(let j=0;j<rows;j++) trim(bottom+j*level+.34,.137,.057,.154,.043,out-.017,rail);
     }
     if(terrace) {
       // Open balconies above and below the central terracotta frame.
@@ -163,7 +191,9 @@
         const lintel=framed ? 0x616267 : red ? brick:pale;
         band(y-.046,width+.01,.18,1.56,.5,.707,0xb6b6ad);
         band(y+.084,width+.013,framed ? .73 : red ? .61:.286,.31,.5,z+.035,lintel);
-        band(y+.56,width-.04,.085,.088,.5,z-.036,rail);
+        band(y+.56,width-.04,.075,.078,.5,z-.036,rail);
+        trim(y+.78,width-.04,.033,.044,.5,z-.036,rail);
+        trim(y-.154,width,.037,.068,.5,z+.108,0x655f56);
         band(y+1.013,width-.04,.058,.083,.5,z-.036,grad?0x839e9c:rail);
         if(red || framed) band(y+level-.21,width+.013,.43,.29,.5,z+.06,lintel);
         if(street) {
@@ -197,6 +227,9 @@
         band(y+.01,width+.009,.182,.23,.5,.108,side?pale:frame);
         trim(y+level*.232,width*(side ? .29:.72),.11,.361,.5,.146,0xc3c3be);
         trim(y+level*.832,width*(side ? .29:.72),.092,.183,.5,.075,rail);
+        const pane=width*(side?.21:.636);
+        for(const sign of [-1,1]) trim(y+level*.525,.074,level*.59,.221,.5+sign*(pane+.062)*.5/width,.087,rail);
+        if(!side) trim(y+level*.525,.064,level*.59,.144,.5,.063,rail);
         if(!side && (Math.abs(seed)+row)%3===0) {
           trim(y+.48,.76,.552,.443,.79,.284,0xd8d7cb);
           trim(y+.48,.424,.39,.03,.77,.52,0x657076);
@@ -264,10 +297,24 @@
         add(x+nz*offset+nx*out,y,z-nx*offset+nz*out,width,h,d,yaw,color);
       }
       piece(0,1.57,.35,5.78,3.11,.59,0x22343e);
-      piece(0,1.55,.683,4.18,2.79,.09,0x284955);
+      // Keep the inset doors and the cantilever at the existing entrance;
+      // the fascia needs real support when seen from below and from the side.
+      piece(0,1.55,.683,4.18,2.79,.09,0x263b41);
+      piece(0,3.071,1.2,6.14,.164,1.93,0xa8acaa);
+      piece(0,2.961,1.23,5.78,.053,1.84,0x506466,detail);
+      piece(0,2.919,1.465,2.52,.027,.163,0xeee5cc,detail);
+      for(let j=-2;j<=2;j++) piece(j*1.32,2.938,1.38,.064,.082,1.57,0x819095,detail);
+      piece(0,.145,.822,4.36,.134,.3,0x767973,detail);
+      piece(0,1.07,.763,4.16,.068,.052,0x7b9096,detail);
+      for(const side of [-1,1]) {
+        piece(side*1.29,1.47,.768,.057,2.49,.088,0x8b9e9f,detail);
+        piece(side*2.31,1.57,.708,.428,2.58,.121,0x506971,detail);
+        piece(side*.635,1.38,.75,1.18,2.34,.037,side===1?0x2c4b55:0x38535b,detail);
+        for(const y of [1.1,1.7]) piece(side*.1,y,.824,.044,.045,.137,0x9e9e8d,detail);
+      }
       for(const s of [-1,1]) {
         piece(s*2.68,1.62,.49,.51,3.25,1.15,0xd6d4ca);
-        piece(s*.1,1.4,.79,.048,.64,.048,0xd8d4c2,detail);
+        piece(s*.1,1.4,.89,.048,.64,.048,0xd8d4c2,detail);
         piece(s*1.94,1.5,.76,.075,2.8,.07,0x8f9b9d);
       }
       piece(0,1.49,.756,.061,2.88,.044,0x84959b);
@@ -452,7 +499,7 @@
         if((end || westEnd) && floors>=3) continue;
         const graphite=grad3 && (side || (u>310 && u<345) || (u>379 && u<425));
         const terrace=dorm && (street || south || grad3 && (!side || east<-.8)) &&
-          !core && floors>=3 && !smallHall;
+          !core && floors>=3 && (!smallHall || /salmon/.test(name));
         if (dorm && floors>=3) {
           fronts.push({x,z,nx,nz,ux:dx/width,uz:dz/width,
             bounds:new T.Box3(new T.Vector3(-.24,bottom-.24,-.22),
@@ -499,6 +546,29 @@
           }
           continue;
         }
+        if(kind==='dining_huicui' && node.parent?.name==='荟萃苑餐厅' && east>.92 && width>25) {
+          // The long street elevation has a pale upper screen in front of
+          // dark glazing. Keep the southern stair and the existing door free.
+          const h=top-bottom-3.78;
+          band(top+.17,width,.39,.93,.5,.318,0xdadcd6);
+          band(bottom+3.87,width,.38,.87,.5,.31,0x65747a);
+          for(let j=0;j<=bays;j++) {
+            const at=j/bays;
+            band(top-h*.5,.24,h,.78,at,.36,0xe5e5dc);
+            trim(top-h*.5,.064,h,.15,at-.108/width,.757,0x839496);
+            if(j===bays) break;
+            const middle=(j+.5)/bays;
+            for(let r=1;r<floors;r++) {
+              const sill=bottom+r*level;
+              trim(sill+.59,span,.075,.442,middle,.221,0x55676c);
+              trim(sill+level*.72,span,.082,.261,middle,.16,0x445d61);
+              for(const sign of [-1,1]) trim(sill+.52*level,.054,level*.68,.148,
+                middle+sign*.156/bays,.07,0x4b6064);
+            }
+            for(let r=0;r<4;r++) trim(top-.32-r*.22,span,.063,.185,middle,.565,0xa3ada8);
+          }
+          continue;
+        }
         if (ribbon) {
           // The gatehouses have a dark continuous glazed frontage. Along
           // Wenli and Yifu the pale bands continue past the window jambs.
@@ -531,6 +601,15 @@
           }
           continue;
         }
+        if ((curtain || kind==='lecture') && width>6) {
+          // Silver cover caps and spandrels follow the existing wall chords.
+          for(let j=1;j<bays;j++) trim((bottom+top)*.5,.086,top-bottom,.175,j/bays,.081,0x9eaeb2);
+          for(let row=0;row<floors;row++) {
+            const y=bottom+(row+.75)*level;
+            trim(y,width,.048,.195,.5,.084,0x53616a);
+            trim(y+.21*level,width,.098,.348,.5,.14,0xc4ced0);
+          }
+        }
         if (hall && width>6) {
           // Each chord of the lecture crescent carries its own fins and
           // horizontal screens, including the returns around the courtyards.
@@ -547,9 +626,10 @@
           // Individual sills, jambs, drip edges and expansion joints. Use
           // the same window bounds as the fragment shader.
           const masonry=/salmon|ochre|grad|dorm/.test(name);
-          const opening=span*(masonry ? .636:.728);
-          const sill=level*(masonry ? .234:.222);
-          const head=level*(masonry ? .816:.828);
+          const dining=/dining_/.test(name);
+          const opening=span*(dining?.966:masonry ? .636:.728);
+          const sill=level*(dining?.156:masonry ? .234:.222);
+          const head=level*(dining?.894:masonry ? .816:.828);
           for(let row=0;row<floors;row++) {
             const floor=bottom+row*level;
             for(let j=0;j<bays;j++) {
@@ -586,22 +666,35 @@
     // Subtle brick and mortar on the deep balcony returns. The effect
     // fades before the coursing becomes smaller than a screen pixel.
     paint.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec3 trimPoint; varying float fired;\n'+
+      shader.vertexShader='varying vec3 trimPoint; varying float lipShade; varying float fired;\n'+
         shader.vertexShader.replace('#include <begin_vertex>',`
           #include <begin_vertex>
           trimPoint=(instanceMatrix*vec4(transformed,1.)).xyz;
+          lipShade=position.y;
+          trimPoint.x=dot(trimPoint.xz,normalize(abs(normal.x)>.5?instanceMatrix[2].xz:instanceMatrix[0].xz));
+          trimPoint.z=normal.y;
           fired=step(instanceColor.g*2.7,instanceColor.r);
         `);
-      shader.fragmentShader='varying vec3 trimPoint; varying float fired;\n'+
+      shader.fragmentShader='varying vec3 trimPoint; varying float lipShade; varying float fired;\n'+
         shader.fragmentShader.replace('#include <color_fragment>',`
           #include <color_fragment>
-          vec2 st=vec2(dot(trimPoint.xz,vec2(1.36,.24))*3.4,trimPoint.y*11.);
+          vec2 st=trimPoint.xy*vec2(4.35,14.83);
           float fade=1.-smoothstep(.15,.69,fwidth(st.y));
           st.x+=.5*mod(floor(st.y),2.);
           vec2 tile=abs(fract(st)-.5);
           float joint=smoothstep(.415,.49,max(tile.x,tile.y));
           float shade=fract(dot(floor(st),vec2(.1741,.7183)));
-          diffuseColor.rgb*=1.+fired*(-.073+fade*(.09*(shade-.5)+.21*joint));
+          vec2 cladding=trimPoint.xy*vec2(.82,1.66);
+          vec2 fw=max(fwidth(cladding),vec2(.001));
+          vec2 seam=(1.-smoothstep(vec2(0.),.005+.55*fw,.5-abs(fract(cladding)-.5)))*min(vec2(1.),.021/fw);
+          float stone=(1.-fired)*smoothstep(.21,.56,diffuseColor.r)*(1.-abs(trimPoint.z));
+          float jointDark=max(seam.x,seam.y);
+          float panel=fract(dot(floor(cladding),vec2(.5867,.3531)));
+          float base=mix(.55,1.,smoothstep(.075,.81,trimPoint.y));
+          float grime=.055*(.5+.5*sin(trimPoint.x*19.+3.*sin(trimPoint.x*5.)))*fade;
+          diffuseColor.rgb*=base*(1.+stone*(.072*(panel-.5)-.24*jointDark-grime)
+            +fired*(-.022+fade*(.16*(shade-.5)-.18*joint)));
+          diffuseColor.rgb*=1.+.106*lipShade-.15*max(0.,-trimPoint.z);
         `);
     };
     const matrix=new T.Matrix4(),color=new T.Color();
@@ -634,7 +727,7 @@
       return range;
     }
     function updateTrim(camera,quality) {
-      const reach=quality==='low' ? 64 : quality==='high' ? 235 : 148;
+      const reach=quality==='low' ? 57 : quality==='high' ? 159 : 111;
       for (const mesh of nearby) {
         const bounds=mesh.boundingSphere;
         mesh.visible=bounds.center.distanceToSquared(camera.position)<(bounds.radius+reach+(mesh.visible?10:0))**2;
@@ -802,6 +895,7 @@
     vec2 halfPane=vec2(mix(.364,.465,curtain),mix(.303,.428,curtain));
     halfPane-=vec2(.046,.012)*brick;
     halfPane=mix(halfPane,vec2(.503,.299),ribbon);
+    halfPane=mix(halfPane,vec2(.483,.369),dining);
     halfPane=mix(halfPane,vec2(.492,.385),booth);
     halfPane=mix(halfPane,bayPanel.xy,bayPanel.z);
     halfPane=mix(halfPane,vec2(.484,.493),stair);
@@ -819,6 +913,7 @@
     vec3 cladding=mix(vec3(.65,.636,.583),vec3(.59,.62,.628),curtain);
     cladding=mix(cladding,vec3(.727,.761,.774),ribbon);
     cladding=mix(cladding,vec3(.28,.33,.365),booth);
+    cladding=mix(cladding,vec3(.239,.288,.31),dining);
     vec2 brickUV=facadeUV*vec2(3.75,12.);
     brickUV.x+=mod(floor(brickUV.y),2.)*.5;
     vec2 joint=abs(fract(brickUV)-.5);
@@ -828,6 +923,8 @@
     cladding=mix(cladding,mix(masonry,vec3(.48,.365,.29),mortar*.51),brick);
     cladding=mix(cladding,vec3(.77,.76,.69),endWall);
     cladding=mix(cladding,bayTone,bayPanel.z);
+    cladding=mix(cladding,vec3(.195,.307,.309),plinth*.86);
+    cladding*=1.-.21*plinth*smoothstep(.8,1.,f.y);
     vec2 tiles=abs(fract(facadeUV*vec2(.79,1.62))-.5);
     float lines=smoothstep(.484,.5,max(tiles.x,tiles.y))*(1.-smoothstep(.022,.19,fwidth(facadeUV.y)));
     float age=texture2D(stoneMap,facadeUV*.031).r;
@@ -911,7 +1008,23 @@
     diffuseColor.rgb=mix(stone,metalTone,opening);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
     float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
-    vec3 light=reflected*(.32+paneShade*.113+fresnel*.37+bayPanel.w)*day+indoors*on;
+    vec3 light=reflected*(.28+paneShade*.153+fresnel*.39+bayPanel.w)*day+indoors*on;
+    // Recess the fabric behind the glass. Real jambs occlude the folds
+    // when looking obliquely along a corridor or across a balcony.
+    if(pane>.01 && highDetail>.01 && stair+curtain+booth+dining<.5) {
+      vec2 interior=(uv-.047*slope)/max(halfPane,vec2(.035));
+      float screen=roomHash(id.yx+vec2(8.43,51.));
+      float folds=interior.x*32.+variant*4.+.53*sin(10.*interior.x+room);
+      float detail=1.-smoothstep(.62,3.8,fwidth(folds));
+      float fabric=.77+detail*(.23*sin(folds)+.066*sin(2.*folds-.47));
+      float gap=abs(interior.x+.22*(room-.5));
+      float draw=smoothstep(.16,.22,screen)*smoothstep(.94-.87*screen,1.-.87*screen,gap);
+      draw*=1.-smoothstep(.79,.88,interior.y);
+      vec3 cotton=mix(vec3(.145,.135,.113),vec3(.078,.111,.128),variant);
+      light=mix(light,light*.56+cotton*fabric*(day+.39*on),draw*highDetail);
+      float header=smoothstep(.79,.98,interior.y);
+      light*=1.-.42*header*highDetail;
+    }
     light=mix(light,reflected*.53*day+mix(vec3(.22,.202,.143),vec3(.21,.365,.49),housing)*(.7-.63*day),stair);
     light*=mix(1.,.85+.15*surround,curtain);
     light+=vec3(.037,.078,.097)*booth*day;
@@ -959,7 +1072,7 @@
       Object.assign(shader.uniforms,{day:sky.day,dusk:sky.dusk,dayMap:sky.clearSky,eveMap:sky.eveningSky,
         gallery:{value:Number(/foundation/.test(name))},library:{value:Number(/mainlibrary/.test(name))},
         ribbon:{value:Number(/wenli|yifu$|gatehouse/.test(name))},booth:{value:Number(/gatehouse/.test(name))},
-        housing:{value:Number(housing)},stair:{value:Number(stair)},
+        dining:{value:Number(/dining_/.test(name))},plinth:{value:Number(housing && / · base$/.test(name))},housing:{value:Number(housing)},stair:{value:Number(stair)},
         bayPanel:{value:profile?[profile.glass/2,profile.height/2,1,/lab$/.test(name) ? .3:.081]:[0,0,0,0]},
         solar:sky.sunDir,cloudCover:sky.cloudCover,crownsXZ:sky.crownsXZ,
         bayTone:{value:profile ? [16,8,0].map(shift=>((profile.tint>>shift)&255)**2/65025):[0,0,0]},
@@ -970,7 +1083,7 @@
       shader.fragmentShader=`
         varying vec3 site;
         uniform sampler2D stoneMap;
-        uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing,gallery,library;
+        uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing,gallery,library,plinth,dining;
         uniform vec4 bayPanel;
         uniform vec3 bayTone;
         uniform sampler2D dayMap,eveMap,crownsXZ;
