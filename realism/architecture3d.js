@@ -209,10 +209,26 @@
         const serial=Math.abs(seed*17+row*31);
         if(serial%5<=1) {
           trim(y+2.16,width*.78,.039,.043,.5,.891,rail);
-          const colors=[0x5d848e,0xcac5b4,0x74909e,0x495770,0xb0b6bb,0x984b40];
+          // Short braces carry the rail back to the soffit. Clothes sit
+          // behind the railing even on the narrowest balcony.
+          for(const end of [.116,.884]) trim(y+(2.15+level)*.5,.026,level-2.15,.029,end,.89,rail);
+          const colors=[0x44596a,0xd3cabb,0x63717a,0x2f3947,0xb0b6bb,0x774344];
           for(let j=0;j<1+serial%3;j++) {
             const h=.73+((serial+j*13)%6)*.075;
-            trim(y+2.16-h*.5,.44,h,.09,.32+.166*j,.89,colors[(serial+j)%colors.length]);
+            const at=.32+.166*j,shade=colors[(serial+j)%colors.length];
+            const style=(serial*7+j)%4;
+            const out=.87+.038*Math.cos(serial+3*j);
+            trim(y+2.101,.022,.115,.033,at,.89,0x5a5d59);
+            if(style===0) {
+              trim(y+1.989,.41,.136,.076,at,out,shade);
+              for(const side of [-1,1]) trim(y+1.55,.17,.79,.071,at+side*.112/width,out,shade);
+            } else {
+              const coat=style!==1;
+              trim(y+2.05-h*.5,coat?.408:.468,h,.086,at,out,shade);
+              if(coat) for(const side of [-1,1])
+                trim(y+1.88,.09,.31,.072,at+side*.244/width,out,shade);
+              trim(y+2.029-h*.5,.037,h*.93,.018,at-.075/width,out+.041,shade);
+            }
           }
         }
       }
@@ -819,6 +835,34 @@
      vec2 q=min(st-lo,hi-st);
      return smoothstep(-feather,feather,min(q.x,q.y));
     }
+    // Common rooms have sight lines along the tables. Project the
+    // foreground and far rows at different depths through the window.
+    vec3 diningRoom(vec2 uv,vec2 ray,float seed,float g,float dayLight) {
+      vec2 farWall=uv+ray*.73;
+      float tile=fract(farWall.x*2.+g*.22);
+      float divider=1.-smoothstep(.008,.034,abs(tile-.5));
+      float high=smoothstep(.42,.87,farWall.y);
+      vec3 room=mix(vec3(.124,.142,.123),vec3(.51,.532,.492),high);
+      room*=1.-.39*divider;
+      float beam=panel(farWall,vec2(-6.,.58),vec2(6.,.636),.013);
+      room*=1.-.52*beam;
+      vec2 nearLight=uv+.29*ray;
+      float fixture=panel(vec2(fract(nearLight.x+.18*g),nearLight.y),
+        vec2(.21,.813),vec2(.77,.851),.012);
+      fixture+=panel(vec2(tile,farWall.y),vec2(.23,.709),vec2(.79,.735),.01);
+      room+=fixture*vec3(1.96,1.94,1.87);
+      for(int i=0;i<2;i++){
+        vec2 table=uv+ray*(.43-.29*float(i));
+        vec2 st=vec2(fract(table.x*(1.44+.23*seed)+.76*float(i)),table.y+.085*float(i));
+        float top=panel(st,vec2(.07,.307),vec2(.93,.342),.008);
+        float leg=panel(vec2(abs(st.x-.5),st.y),vec2(.272,-.1),vec2(.308,.31),.008);
+        float seat=panel(vec2(abs(st.x-.5),st.y),vec2(.24,.152),vec2(.442,.286),.016);
+        room=mix(room,vec3(.041,.058,.061),leg);
+        room=mix(room,mix(vec3(.185,.119,.079),vec3(.063,.118,.133),g),seat);
+        room=mix(room,vec3(.37,.321,.261),top);
+      }
+      return room*mix(vec3(.87,.836,.759),vec3(.71,.818,.841),g)*(.54+.29*seed)*(1.-.81*dayLight);
+    }
     // Local room space. The ray intersects the four walls, ceiling and floor
     // behind the glazing. Furniture and curtains have independent depth planes.
     vec3 roomLight(vec2 uvRoom, vec2 ray, float seed,float g,float mood){
@@ -862,13 +906,19 @@
         }
      }
      vec2 desk=uvRoom+ray*.235;
-     if(depth>.235){
+     if(depth>.235 && g>.19){
        float x=mix(.32,.63,g);
        float furniture=panel(desk,vec2(.04,.218),vec2(.915,.263),.017);
-       furniture=max(furniture,panel(desk,vec2(x-.094,.27),vec2(x+.094,.449),.012));
+       float computer=step(.46,g);
+       furniture=max(furniture,computer*panel(desk,vec2(x-.094,.27),vec2(x+.094,.449),.012));
+       if(g<.46) {
+         float book=fract((desk.x+.5*seed)*21.);
+         float height=.303+.12*roomHash(vec2(floor((desk.x+.5*seed)*21.),seed));
+         furniture=max(furniture,panel(desk,vec2(.13,.25),vec2(.39,height),.008)*(.44+.4*book));
+       }
        furniture=max(furniture,panel(desk,vec2(x+.092,.024),vec2(x+.245,.43),.021));
        col*=1.-.81*furniture;
-       col+=vec3(.12,.23,.37)*panel(desk,vec2(x-.083,.30),vec2(x+.083,.439),.012)*step(.52,seed);
+       col+=computer*vec3(.12,.23,.37)*panel(desk,vec2(x-.083,.30),vec2(x+.083,.439),.012)*step(.52,seed);
        float spot=exp(-length((desk-vec2(.73-.48*step(.53,g),.395))*vec2(9.,8.)));
        col+=spot*warm*(.13+.64*smoothstep(.46,.67,seed));
      }
@@ -938,6 +988,13 @@
     cladding*=1.-.24*(1.-smoothstep(.0,.064,abs(edge.y)))*mask.x*highDetail;
     float jamb=1.-smoothstep(.006,.024+aa.x,abs(edge.x));
     cladding*=1.-.12*jamb*mask.y*highDetail;
+    // Sills shelter the wall immediately below a window. Streaks run
+    // downwards at its corners rather than repeating across whole floors.
+    float drip=1.-smoothstep(.004,.058+aa.x,abs(edge.x+.028));
+    float below=(1.-smoothstep(-.05,.014,rel.y+halfPane.y))*smoothstep(.02,.16,f.y);
+    float runoff=texture2D(stoneMap,facadeUV*vec2(1.83,.068)).r;
+    cladding*=1.-.41*drip*below*(.42+runoff)*highDetail;
+    cladding*=.967+.069*runoff;
     vec3 stone=mix(cladding,diffuseColor.rgb,.085);
     vec3 eye=normalize(cameraPosition-site);
     vec3 ray=reflect(-eye,n);
@@ -980,10 +1037,18 @@
     float blind=step(.62,variant)*smoothstep(.31,.32,uv.y+.29*room);
     float on=smoothstep(.37,.49,room)*(1.-day+.57*dusk*day);
     vec3 indoors=mix(vec3(1.,.63,.32),vec3(.62,.79,1.),smoothstep(.73,.94,variant))*.43;
+    // The hall shares a bank of lights along a storey. At midday the
+    // room is dimly visible behind the stronger exterior reflection.
+    if(dining>.5) {
+      float rowLight=roomHash(vec2(id.y,archCell.z));
+      float lamps=.39+.56*smoothstep(.18,.64,rowLight+.18*room);
+      on=mix(lamps,.29,day);
+    }
     if (on>.006 && pane>.01 && highDetail>.08) {
       vec2 windowPoint=.5+.5*uv/max(halfPane,vec2(.04));
       vec2 rayRoom=-slope*vec2(.89,1.09);
-      vec3 lit=roomLight(windowPoint,rayRoom,room,variant,.64+.66*variant);
+      vec3 lit=dining>.5 ? diningRoom(windowPoint,rayRoom,room,variant,day)
+        :roomLight(windowPoint,rayRoom,room,variant,.5+.72*variant);
       indoors=mix(indoors,lit,highDetail);
     }
     // Most occupied residence rooms in the night views have cool white tubes.
@@ -1024,6 +1089,17 @@
       light=mix(light,light*.56+cotton*fabric*(day+.39*on),draw*highDetail);
       float header=smoothstep(.79,.98,interior.y);
       light*=1.-.42*header*highDetail;
+    }
+    // Keep the head, side reveals and seals fixed to the outer pane.
+    // Only interior silhouettes shift with the eye.
+    vec2 rimUV=halfPane-abs(rel)-.022;
+    vec2 nearRim=1.-smoothstep(vec2(.0),vec2(.043,.061)+aa,rimUV);
+    float edgeShade=max(nearRim.x,nearRim.y*(rel.y>0.?1.:.41));
+    light*=1.-.38*edgeShade*highDetail;
+    if(housing+dining+gallery>.5 && day>.03) {
+      float grime=texture2D(stoneMap,facadeUV*vec2(.72,.18)).r;
+      float sillDust=exp(-max(0.,rimUV.y)*25.)*step(rel.y,0.);
+      light*=1.-.23*highDetail*(.58-grime+.81*sillDust);
     }
     light=mix(light,reflected*.53*day+mix(vec3(.22,.202,.143),vec3(.21,.365,.49),housing)*(.7-.63*day),stair);
     light*=mix(1.,.85+.15*surround,curtain);

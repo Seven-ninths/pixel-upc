@@ -25,6 +25,9 @@
     const poses = new Map(), colors = new Map(), batches = [];
     const matte = new T.MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 });
     const bright = new T.MeshBasicMaterial();
+    // The depth pass uses Three's own depth material. In the colour pass
+    // these parts must neither hide the view nor write into its depth buffer.
+    const caster=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,depthFunc:T.NeverDepth});
     const faceClock={value:0};
     const portraits=window.PixelPortrait;
     const skinMat=portraits.skinMaterial(T,faceClock);
@@ -69,6 +72,7 @@
       const mesh = new T.InstancedMesh(batch.geometry, batch.material, size);
       mesh.name = batch.name;
       mesh.castShadow = mesh.receiveShadow = batch.material.isMeshStandardMaterial===true;
+      if(batch.material===caster) mesh.castShadow=true;
       mesh.frustumCulled = false; // The caller culls actors before submitting them.
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.setColorAt(0, tint);
@@ -136,7 +140,9 @@
 
     const euler = new T.Euler(), rotation = new T.Quaternion(), scale = new T.Vector3();
     const point = new T.Vector3(), temp = new T.Matrix4(), bones = [];
-    let cursor, detailed, close;
+    const silhouette=batch('第一人称 · 人影',new T.SphereGeometry(.5,10,7),64,caster);
+    const rims=batch('第一人称 · 骑行轮影',tire.geometry.clone(),2,caster);
+    let cursor, detailed, close, shadowOnly;
     function transform(out, parent, x, y, z, rx, ry, rz, w, h, d) {
       rotation.setFromEuler(euler.set(rx, ry, rz, 'YXZ'));
       out.compose(point.set(x, y, z), rotation, scale.set(w, h, d));
@@ -147,7 +153,10 @@
       return transform(matrix, parent, x, y, z, rx, ry, rz, size, size, size);
     }
     function shape(batch, parent, color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, shade = 1) {
-      if (batch === block && !detailed) batch = box;
+      if(shadowOnly) {
+        if(batch===contacts || batch===lamp || batch===ring) return;
+        batch=batch===tire?rims:silhouette;
+      } else if (batch === block && !detailed) batch = box;
       const size = batch.mesh.instanceMatrix.count;
       if (batch.mesh.count >= size) resize(batch, size * 2);
       const mesh = batch.mesh, index = mesh.count++;
@@ -360,6 +369,12 @@
       round(bike?torso:pelvis,pants,0,.007,0,.347,.199,.243);
       shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
       round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
+      if(shadowOnly) {
+        // Bridge the upper arms to the jacket with one continuous shoulder
+        // line. The winter collar covers the base of the neck.
+        round(torso,shirt,0,.42+breath,0,.54,.222,.269);
+        if(winter) round(torso,shirt,0,.509+breath,-.025,.32,.191,.271);
+      }
       if (detailed) {
         if (player) {
           // Raised varsity collar, fine piping and ribbed waistband.
@@ -399,7 +414,8 @@
       const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
       const head=bone(torso,0,.682+breath-(bike?0:.23*beat.bounce),.042,-pitch*.88-.009+.041*glance*rest,
         -.84*twist+glance*rest*.235,-.74*roll+.011*shift);
-      face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player);
+      if(shadowOnly) round(head,hair,0,.022,0,.207,.253,.227);
+      else face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player);
       for (const s of sides) {
         const foot=window.PixelMotion.foot(pose,s);
         const footZ=bike?s*.128*Math.cos(phase)-.035:foot.z;
@@ -599,6 +615,10 @@
         const rangeSq = camera ? camera.position.distanceToSquared(a) : 0;
         detailed = pose.detailed = player || a.highlight || rangeSq <= limit * limit;
         close=player || rangeSq<10*10;
+        // Reuse the actual pose, backpack, gait, jumps and pedal strokes.
+        // Keep cloth and face detail out of the first-person render pass.
+        shadowOnly=player && a.shadowOnly;
+        if(shadowOnly) close=detailed=false;
         const speed = a.moving ? Math.abs(a.speed ?? (isCar ? 8 : 1.4)) : 0;
         if (isCar || isCat) {
           pose.speed += (speed - pose.speed) * blend;
@@ -649,7 +669,7 @@
         b.geometry.dispose();
       }
       cloth.dispose();
-      for (const material of [matte, bright, shadowMat, skinMat, weave, hairMat]) material.dispose();
+      for (const material of [matte, bright, shadowMat, skinMat, weave, hairMat, caster]) material.dispose();
       shadowMap.dispose();
       colors.clear();
       poses.clear();
