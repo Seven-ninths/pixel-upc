@@ -279,13 +279,17 @@ test('光华大道两处草叶沿绿化带内缘裁切，航拍及流畅模式�
   assert.equal(visible('high'),0);
 });
 
-test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍收起近景树根',t=>{
+function mockCrownCanvas(t) {
   // Only the instance transforms are under test here. Edge renders the atlas.
   const noop=()=>{};
   const ctx={save:noop,translate:noop,rotate:noop,scale:noop,beginPath:noop,moveTo:noop,
     quadraticCurveTo:noop,fill:noop,lineTo:noop,stroke:noop,restore:noop};
   global.document={createElement:()=>({getContext:()=>ctx})};
   t.after(()=>{delete global.document;});
+}
+
+test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍收起近景树根',t=>{
+  mockCrownCanvas(t);
   const scene=new T.Scene();
   const update=window.PixelLandscape.grove(T,scene,[
     {x:2,z:1,base:0,length:3,radius:.16,winterBare:true},
@@ -540,4 +544,34 @@ test('第一人称保留随玩家移动的日照投影，骑行切换不留下�
   step();
   assert.ok(!body.visible && !wheels.visible && scene.getObjectByName('面部轮廓').visible);
   cast.dispose();
+});
+
+test('篱下枝叶按玩家位置缩减绘制范围，季节和画质来回切换不串段',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene();
+  const sites=[0,21,31,68,78,85].map(x=>({
+    x,z:0,length:.41,base:0,kind:'hedge',hedgeAngle:0,rust:true
+  }));
+  const update=window.PixelLandscape.grove(T,scene,sites,
+    {crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
+  const litter=scene.getObjectByName('南堂方向 · 篱下落叶与枝茬');
+  const g=litter.geometry;
+  const eye=new T.Vector3(0,1.61,0);
+  const visible=()=>Array.from(g.index.array.slice(0,g.drawRange.count));
+  update(eye,110,'winter','high',false);
+  assert.ok(litter.visible && g.drawRange.count>0 && g.drawRange.count<g.index.count);
+  const first=visible();
+  assert.ok(first.every(k=>g.attributes.position.getX(k)<33));
+  update(eye,110,'winter','medium',false);
+  assert.ok(visible().length<first.length);
+  for(const [season,quality,aerial] of [['winter','low',false],['winter','high',true],['summer','high',false]]) {
+    update(eye,110,season,quality,aerial);
+    assert.ok(!litter.visible);
+  }
+  eye.x=85;
+  update(eye,110,'winter','high',false);
+  assert.ok(litter.visible && visible().every(k=>g.attributes.position.getX(k)>65));
+  eye.x=0;
+  update(eye,110,'winter','high',false);
+  assert.deepEqual(visible(),first);
 });

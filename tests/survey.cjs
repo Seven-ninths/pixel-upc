@@ -941,10 +941,10 @@ test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、�
   assert.ok(geo.blocked(sight.x,sight.z,.57));
 });
 
-test('七处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
+test('十处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
   const names=['南堂','图书馆总馆','图书馆东馆','基础实验楼群','基础实验楼群D区',
     '荟萃苑餐厅','后勤服务大厅','中国石油大学警务室'];
-  for(const key of ['plaza','nantang','library','huicui','avenue','gate','dorm']) {
+  for(const key of ['plaza','nantang','library','huicui','avenue','gate','dorm','garden','huadong','passage18']) {
     const start=window.PixelAvenue.walkStart(T,world,geo,key);
     for(const name of names) verifyWalk(start,world.labels.find(label=>label.name===name));
   }
@@ -1120,5 +1120,76 @@ test('主楼步道东侧树组冬季常绿，树干有碰撞，两处横穿口�
     const q=window.PixelAvenue.point(T,world,x,0,n);
     assert.ok(!geo.blocked(q.x,q.z,0));
     assert.ok(pines.every(t=>Math.hypot(t.x-q.x,t.z-q.z)>3.5));
+  }
+});
+
+test('拼石种植床地面与草根衔接，木座随距离简化，冬夏切换保留同一处几何',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(),plan=courts.eastWalk;
+  const frame=window.PixelPaving3D.seatWall(T,scene,world,plan,{});
+  const update=window.PixelPaving3D.avenueDetail(T,scene,world,{}, {},courts);
+  const grass=scene.getObjectByName('南堂方向 · 座后草丛');
+  const [,,soil,screws]=frame.children,b=plan.terrace;
+  const m=new T.Matrix4(),p=new T.Vector3();
+  const root=window.PixelAvenue.point(T,world,b.x,0,b.n);
+  assert.ok(geo.blocked(root.x,root.z,0));
+  assert.ok(Math.abs(soil.position.y+soil.geometry.parameters.height/2-b.height)<1e-5);
+  frame.updateMatrixWorld();
+  for(let i=0;i<grass.count;i++) {
+    grass.getMatrixAt(i,m);
+    frame.worldToLocal(p.setFromMatrixPosition(m));
+    assert.ok(Math.abs(p.x-b.x)<b.halfWidth && Math.abs(p.z+b.n)<b.halfLength);
+    assert.ok(p.y<=b.height && p.y>b.height-.029);
+  }
+  const colors=[];
+  for(const season of ['winter','summer']) {
+    camera.position.copy(root).y=1.61;
+    frame.userData.focus(camera.position,'high',false,season);
+    update(camera,'high',false,.016,'clear',season);
+    assert.ok(frame.visible && screws.visible && grass.visible);
+    colors.push([soil,grass].map(x=>x.material.color.getHex()));
+  }
+  for(let i=0;i<2;i++) assert.notEqual(colors[0][i],colors[1][i]);
+  frame.userData.focus(root,'low',false,'summer');
+  assert.ok(frame.visible && !screws.visible);
+  frame.userData.focus(root.clone().addScalar(205),'high',false,'summer');
+  assert.ok(!frame.visible);
+});
+
+test('宿舍区收集站、消防栓挡住人物、车轮和镜头，站前步道双向通行',()=>{
+  const scene=new T.Scene(),sites=courts.furniture;
+  const p=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+  const frames=window.PixelPaving3D.streetFurniture(T,scene,world,sites);
+  assert.deepEqual(sites.map(b=>b.kind),['station','hydrant']);
+  const station=sites[0];
+  const origin=p(0,0),c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+  for(const {xz} of courts.grass.values()) for(let i=0;i<xz.length;i+=2) {
+    const u=xz[i]-origin.x,v=xz[i+1]-origin.z;
+    const x=u*c-v*s,n=-u*s-v*c;
+    assert.ok(Math.abs(x-station.x)>station.halfWidth || n<station.n-1.53 || n>station.n+station.halfLength);
+  }
+  for(const plant of courts.plants) if(plant.foundation)
+    assert.ok(p(station.x,station.n).distanceTo(new T.Vector3(plant.x,0,plant.z))>station.halfWidth+.7);
+  for(const [i,b] of sites.entries()) {
+    const f=frames[i],centre=p(b.x,b.n);
+    assert.ok(centre.distanceTo(f.position)<1e-5);
+    assert.ok(geo.blocked(centre.x,centre.z,0) && geo.blocked(centre.x,centre.z,.57));
+    const outside=p(b.x,b.n-b.halfLength-.72);
+    assert.ok(!geo.blocked(outside.x,outside.z,0));
+    assert.ok(!geo.wheelClear(geo.toMap(outside.x,outside.z),p(b.x,b.n-b.halfLength-.61)));
+    outside.y=centre.y=b.height*.63;
+    assert.ok(geo.cameraDistance(outside,centre.clone().sub(outside).normalize(),3)<1);
+    f.userData.focus(outside,'high',false);
+    assert.ok(f.visible && f.children[0].visible);
+    f.userData.focus(outside,'high',true);
+    assert.ok(!f.children[0].visible);
+    f.userData.focus(outside.clone().addScalar(120),'high',false);
+    assert.ok(!f.visible);
+  }
+  for(const [lo,hi,n] of [[-225.5,-190.1,353.6],[-221.9,-212.1,355.58],[-223.9,-216.1,334.9]]) {
+    for(let x=lo;x<hi;x+=.12) {
+      const q=p(x,n),loc=geo.toMap(q.x,q.z);
+      assert.ok(!collisionAt(loc.x,loc.y) && !geo.blocked(q.x,q.z,0));
+      for(const side of [-1,1]) assert.ok(geo.wheelClear(loc,p(x+side*.1,n)));
+    }
   }
 });

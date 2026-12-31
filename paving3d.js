@@ -130,14 +130,14 @@
     // A single grass patch behind the stone seat shares the existing
     // tuft geometry and view-distance fade. Keep the path and paving bare.
     if(courts?.eastWalk) {
-      const {seat,wall}=courts.eastWalk,strip=[];
-      const end=seat.n-seat.halfLength-.12;
-      for(let i=0;i<1650;i++) {
-        const x=wall.x+wall.halfWidth+.18+9.4*rnd(),n=end-5.86*rnd();
-        const clump=Math.sin(x*1.14+n)*Math.sin(n*2.7);
-        const tall=((x-seat.x)/2.39)**2+((n-end+1.86)/1.19)**2<1;
-        strip.push({p:at(x,-.008,n),angle:6.283*rnd(),size:(tall?2.6:1.12)+rnd()*.71+clump*.41,
-          tone:.69+.39*rnd(),straw:tall?.53:.37});
+      const {terrace:b}=courts.eastWalk,strip=[];
+      for(let i=0;i<3650;i++) {
+        const x=b.x+(2*rnd()-1)*(b.halfWidth-.13),n=b.n+(2*rnd()-1)*(b.halfLength-.13);
+        const clump=Math.sin(x*2.14+n)*Math.sin(n*3.7);
+        const tall=((x-b.x)/2.18)**2+((n-b.n-.61)/1.08)**2<1+.19*clump;
+        const h=tall?2.73+rnd()*.72+.36*clump:.65+rnd()*.48+clump*.33;
+        strip.push({p:at(x,b.height-.018,n),angle:6.283*rnd(),size:h,width:tall?.84:1.17,
+          tone:.69+.4*rnd()+clump*.12,straw:tall?.16:.09});
       }
       patches.set('seat',strip);
       for(let j=0;j<3;j++) {
@@ -153,11 +153,16 @@
     }
     for(const [key,patch] of patches) {
       const grass=new T.InstancedMesh(tuft,leaf,patch.length);
-      patch.forEach(({p,angle,size:h,tone,straw=0},i)=>{
-        grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(h,h,h)).setPosition(p));
+      patch.forEach(({p,angle,size:h,width=h,tone,straw=0},i)=>{
+        grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(width,h,width)).setPosition(p));
         grass.setColorAt(i,color.setRGB((.19+straw)*tone,(.32+.24*straw)*tone,(.083+.105*straw)*tone));
       });
       grass.name=key==='seat'?'南堂方向 · 座后草丛':'校园绿地 · 近景草叶';
+      if(key==='seat') {
+        // Avoid changing the tint or shader shared by roadside grass.
+        grass.material=leaf.clone();
+        grass.material.onBeforeCompile=leaf.onBeforeCompile;
+      }
       grass.receiveShadow=true;
       grass.computeBoundingSphere();
       scene.add(grass);
@@ -165,6 +170,7 @@
     }
     // The extra 3 m of coverage keeps the update boundary beyond the
     // shader's fade-out. Stable per-tile seeds prevent jitter on re-entry.
+    const bed=groups.find(g=>g.material!==leaf);
     let garden,anchorX,anchorZ,previousReach;
     function refreshGarden({x,z},reach) {
       if(!courts?.grass.size) return;
@@ -212,6 +218,7 @@
       breeze.value+=dt*(weather==='wind'?5:2);
       const reach=range.value=aerial || quality==='low' ? 0 : quality==='high' ? 19 : 12;
       leaf.color.set(season==='autumn'?0xffcb8e:season==='winter'?0xc9af94:0xffffff);
+      if(bed) bed.material.color.set(season==='winter'?0xdaa57f:season==='autumn'?0xeac17b:0x95cf8d);
       refreshGarden(camera.position,reach);
       for(const patch of groups)
         patch.visible=reach>0 && patch.boundingSphere.distanceToPoint(camera.position)<reach;
@@ -472,7 +479,9 @@
       bool east=abs(a.y)<2.04 && abs(a.x)<20.85;
       bool south=abs(b.y)<2.05 && abs(b.x)<18.05;
       vec2 lab=vec2(uv.x-81.7,uv.y-(572.88+(uv.x-50.79)*.02229));
-      bool sidewalk=abs(lab.y)<1.32 && uv.x>51. && uv.x<133.9;
+      // The granite courses continue up to the face of the garden seat.
+      float southLimit=(uv.x>87.46 && uv.x<95.12)?uv.y-571.74:1.32+lab.y;
+      bool sidewalk=southLimit>0. && lab.y<1.32 && uv.x>51. && uv.x<133.9;
       bool landing=uv.x>76.5 && uv.x<86.12 && uv.y>562.4 && lab.y<=-1.28;
       bool link=abs(lab.x)<1.55 && lab.y>1.29 && lab.y<5.6;
       bool shoulder=uv.x>131.45 && uv.x<285.32 && abs(uv.y-579.54-(uv.x-155.33)*.043)<1.25;
@@ -481,10 +490,11 @@
       if(landing) pitch=vec2(.74,.555);
       if(sidewalk||link||shoulder) pitch=vec2(.62,.43);
       if(plaza && uv.y>480.) q.y-=85.13;
+      if(east) pitch=vec2(.136);
       vec2 tile=q/pitch;
-      if(east||south) tile.x+=.5*mod(floor(tile.y),2.);
       vec2 stamp=max(vec2(.001),fwidth(uv)/pitch);
-      bool inset=plaza || east || south || sidewalk || landing || link || shoulder;
+      if(south) original=pavingBond(b,ao,true,false);
+      bool inset=plaza || east || sidewalk || landing || link || shoulder;
       if(inset) {
         vec2 edges=.5-abs(fract(tile)-.5);
         vec2 seam=(1.-smoothstep(vec2(.001),.56*stamp+.007,edges))*min(vec2(1.),.032/stamp);
@@ -492,6 +502,15 @@
         float fleck=texture2D(paverGrain,q*1.67).r;
         float wear=texture2D(paverGrain,q*.107).r;
         vec3 slab=mix(vec3(.29,.289,.28),vec3(.436,.433,.404),seed*.62+.38*wear);
+        if(east) {
+          float fade=smoothstep(.23,.97,max(stamp.x,stamp.y));
+          float tone=mix(seed,.5,fade);
+          slab=mix(vec3(.39,.347,.286),vec3(.555,.496,.419),tone);
+          float band=abs(floor(tile.y)+.5);
+          if(band>12.) slab*=vec3(.83,.554,.521);
+          slab*=.82+.18*smoothstep(.0,.52,2.04-abs(q.y));
+          seam=(1.-smoothstep(vec2(.006),.023+.54*stamp,edges))*min(vec2(1.),.09/stamp);
+        }
         if(plaza) {
           float dark=max(1.-step(.51,abs(mod(tile.y,12.)-6.5)),1.-step(.5,abs(abs(tile.x)-4.5)));
           slab=mix(slab,vec3(.158,.122,.115)*(.82+.37*seed),dark*.88);
@@ -505,7 +524,7 @@
           slab*=mix(.73,1.14,column*(1.-stripe));
           if(q.x<.25 || q.x>9.38 || q.y<.22 || q.y>9.45) slab*=.69;
         }
-        if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,1.32-abs(lab.y));
+        if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,min(1.32-lab.y,southLimit));
         if(landing || sidewalk || plaza || shoulder) {
           vec2 grit=floor(q*153.);
           float mica=mineralGrain(grit);
@@ -688,8 +707,239 @@
   // On the library–Nantang walk the wall is faced in irregular stones.
   // Clip a jittered grid into individual facets at load time. The joints
   // are recessed to catch the grazing winter light from both directions.
+  // Flush service covers are decoration, never raised collision geometry.
+  // The cast ribs and the weathered yellow surround share a single texture.
+  function utilityCovers(T,scene,world) {
+    const c=document.createElement('canvas');
+    c.width=c.height=512;
+    const g=c.getContext('2d');
+    const ring=(r,color,w)=>{
+      g.strokeStyle=color;g.lineWidth=w;
+      g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.stroke();
+    };
+    g.translate(256,256);
+    const under='#232121',shine='#817668';
+    g.fillStyle='#443f3a';g.fillRect(-256,-256,512,512);
+    ring(248,'#b59443',15);ring(236,under,10);ring(225,shine,4);
+    for(const r of [59,113,163,199,221]) {
+      ring(r-3,under,7);
+      ring(r,shine,3);
+    }
+    for(let i=0;i<48;i++) {
+      g.rotate(Math.PI/24);
+      for(let j=0;j<3;j++) {
+        if(j===0 && i%2) continue;
+        const r=[67,121,171][j],len=j===2?20:34;
+        g.fillStyle='#2a2928';g.fillRect(-6,r,12,len+3);
+        g.fillStyle='#776d60';g.fillRect(-6,r,3,len);
+        g.fillStyle='#73695e';g.fillRect(-6,r,11,3);
+      }
+      if(i%12===0) {
+        g.fillStyle=under;g.beginPath();g.arc(0,139,11,0,Math.PI*2);g.fill();
+        g.strokeStyle=shine;g.lineWidth=3;g.stroke();
+      }
+    }
+    ring(39,under,4);
+    ring(34,shine,4);
+    let seed=5593;
+    const random=()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
+    const data=g.getImageData(0,0,512,512);
+    for(let k=0;k<data.data.length;k+=4) {
+      const f=.65+random()*.7;
+      for(let i=0;i<3;i++) data.data[k+i]*=f;
+    }
+    g.putImageData(data,0,0);
+    const map=new T.CanvasTexture(c);
+    map.colorSpace=T.SRGBColorSpace;
+    map.anisotropy=4;
+    const mat=new T.MeshPhongMaterial({map,shininess:12,specular:0x382f28,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const disc=new T.CircleGeometry(.356,48).rotateX(-Math.PI/2);
+    const sites=[
+      // Paved access by the reading garden, residence lanes and gateways.
+      [81.1,569.18,.032],[105.7,573.99,.031],[-223.84,353.12,.034],
+      [-212.7,354.5,.034],[-223.84,328.05,.033],[-220.1,382.9,.034],
+      [-129.7,331.47,.026],[-102.55,387.39,.031],[-165.2,334.72,.031],
+      // Road deck sits slightly higher than the pedestrian paving.
+      [-230.72,376.4,.041],[-232.95,362.15,.041],[-95.36,384.1,.041]
+    ];
+    const mesh=new T.InstancedMesh(disc,mat,sites.length);
+    mesh.name='校园道路 · 铸铁井盖';
+    const centres=sites.map(([x,n,y])=>window.PixelAvenue.point(T,world,x,y,n));
+    const matrix=new T.Matrix4();
+    mesh.receiveShadow=true;
+    mesh.visible=false;
+    scene.add(mesh);
+    let last=-1;
+    return (pos,quality,aerial)=>{
+      const r=aerial?0:quality==='low'?14:38;
+      let mask=0;
+      for(let i=0;i<centres.length;i++) if(pos.distanceToSquared(centres[i])<r*r) mask|=1<<i;
+      if(mask===last) return;
+      last=mask;
+      mesh.visible=!!mask;
+      mesh.count=0;
+      for(let i=0;i<centres.length;i++) if(mask & (1<<i))
+        mesh.setMatrixAt(mesh.count++,matrix.makeRotationY(i*2.4).setPosition(centres[i]));
+      if(mask) {
+        mesh.instanceMatrix.needsUpdate=true;
+        mesh.computeBoundingSphere();
+      }
+    };
+  }
+
+  // All parts use the same local frame as the pedestrian and camera boxes.
+  // Batch by profile, including the small hardware on the nearer LOD.
+  function streetFurniture(T,scene,world,sites) {
+    const groups=[];
+    for(const b of sites) {
+      const frame=new T.Group(),parts=new Map();
+      frame.position.copy(window.PixelAvenue.point(T,world,b.x,0,b.n));
+      frame.rotation.y=world.northAngle;
+      frame.name=b.kind==='station'?'公寓楼侧 · 不可回收垃圾收集站':'生活区路口 · 地上消防栓';
+      scene.add(frame);
+      groups.push(frame);
+      const detail=new T.Group();
+      frame.add(detail);
+      frame.userData.focus=(pos,quality,aerial)=>{
+        const d=frame.position.distanceToSquared(pos);
+        frame.visible=d<(b.kind==='station'?115*115:65*65);
+        detail.visible=!aerial && d<(quality==='low'?12*12:36*36);
+      };
+      const box=(x,y,z,w,h,d,tint,rx=0,rz=0,type='box',fine=false)=>{
+        const id=type+(fine?'-detail':'');
+        if(!parts.has(id)) parts.set(id,{fine,type,items:[]});
+        const m=new T.Matrix4().makeRotationFromEuler(new T.Euler(rx,0,rz));
+        m.scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
+        parts.get(id).items.push([m,tint]);
+      };
+      const steel=0xb5bab9,edge=0x858c8e,iron=0x353637;
+      if(b.kind==='station') {
+        const w=b.halfWidth,l=b.halfLength;
+        box(0,.043,0,w*2+.14,.085,l*2+.08,0x918f88);
+        box(0,.087,0,w*2,.01,l*2,0x625f58);
+        // Follow the angled kerb. Each slab terminates under its lip.
+        const course=(w*2+.14)/6;
+        for(let j=0;j<6;j++) {
+          const x=(j-2.5)*course;
+          const depth=b.n-l-(353.92+(b.x+x+205.85)*.0433+1.957);
+          box(x,.046,l+depth/2,course-.006,.092,depth,j%2?0x98958e:0xa29f95);
+        }
+        // Sloped standing-seam roof, gutter, caps and two end frames.
+        const tilt=-.116;
+        box(0,2.166,0,w*2+.085,.044,l*2+.135,0x969fa1,tilt);
+        for(let i=-5;i<=5;i++) {
+          box(i*.43,2.116,0,.053,.07,l*2,edge,tilt);
+          box(i*.43,2.2,0,.026,.031,l*2+.09,steel,tilt,0,'box',true);
+        }
+        for(const sign of [-1,1]) {
+          const x=sign*(w-.048),z=sign*(l-.052),h=2.145+.091*sign;
+          box(0,h,z,2*w,.094,.085,steel);
+          box(0,h-.044,z+sign*.047,2*w,.022,.011,edge);
+          for(const i of [-1,1]) {
+            const u=x*i;
+            box(u,h/2,z,.065,h,.065,steel);
+            box(u,.157,z,.105,.142,.105,edge);
+            box(u,.1,z,.166,.034,.139,steel);
+            box(u-.023,h/2,z+.034,.009,h,.003,0xf0f3ed,0,0,'box',true);
+          }
+          for(const y of [.28,.9,1.32,1.56]) box(x,y,0,.049,.036,l*2,steel);
+          for(const [y,d] of [[.59,.59],[1.44,.2]]) box(x,y,0,.025,d,l*2-.132,edge);
+          box(sign*.74,1.06,-.758,.041,2.05,.045,steel);
+        }
+        box(0,.862,-.763,w*2-.08,1.42,.025,0x656c6e);
+        box(0,1.798,-.746,w*2-.11,.443,.05,steel);
+        box(0,1.79,-.715,w*2-.177,.365,.02,0x207f8f);
+        if(typeof document!=='undefined') {
+          const c=document.createElement('canvas');
+          c.width=1024;c.height=96;
+          const ctx=c.getContext('2d'),fill=ctx.createLinearGradient(0,0,1024,0);
+          fill.addColorStop(0,'#29895c');fill.addColorStop(.6,'#148f92');fill.addColorStop(1,'#1365aa');
+          ctx.fillStyle=fill;ctx.fillRect(0,0,c.width,c.height);
+          ctx.fillStyle='#f7fcfc';ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.font='bold 19px "Microsoft YaHei",sans-serif';ctx.fillText('新时代物业',81,47);
+          ctx.font='bold 61px "Microsoft YaHei",sans-serif';
+          Array.from('不可回收垃圾收集站').forEach((ch,i)=>ctx.fillText(ch,220+i*86,47));
+          const tex=new T.CanvasTexture(c);
+          tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+          const sign=new T.Mesh(new T.PlaneGeometry(w*2-.168,.373),new T.MeshLambertMaterial({map:tex}));
+          sign.position.set(0,1.79,-.701);
+          sign.receiveShadow=true;
+          frame.add(sign);
+        }
+        // Rear row is set back. The foreground carts face the walkway.
+        for(let row=0;row<2;row++) for(let i=-3;i<=3;i++) {
+          const x=i*.602+.013*Math.sin(i*4+row),z=(row?-.357:.317)+.031*Math.sin(i*3.7);
+          const color=row?0x394144:[0x4e5458,0x53585a,0x50575d][(i+3)%3];
+          const lid=row?[0x2c7964,0x9a4644,0x505559][(i+3)%3]:color;
+          const open=!row && i===3;
+          box(x,.632,z,.533,.88,.602,color,0,0,'tub');
+          box(x,1.062,z,.565,.065,.644,color);
+          box(x,1.097,z,.484,.012,.55,0x191d1e);
+          box(x,open?.781:1.123,open?z+.382:z,.556,.063,.645,lid,open?1.57:0);
+          if(!open) box(x,1.163,z,.443,.035,.45,lid);
+          box(x,.153,z-.188,.329,.122,.094,iron,0,0,'box',true);
+          box(x,1.042,z+.344,.039,.512,.039,iron,0,Math.PI/2,'round',true);
+          for(const side of [-1,1]) {
+            const u=x+side*.232;
+            box(u,.206,z+.214,.217,.061,.217,0x232327,0,Math.PI/2,'round');
+            box(x+side*.266,.206,z+.214,.092,.016,.092,edge,0,Math.PI/2,'round',true);
+            box(x+side*.17,1.047,z+.329,.048,.074,.111,color,0,0,'box',true);
+            box(x+side*.155,.872,z+.295,.022,.331,.044,color,.068,0,'box',true);
+          }
+        }
+      } else {
+        const red=0xb82b21;
+        const pipe=(y,d,h,tint)=>box(0,y,0,d,h,d,tint,0,0,'round');
+        pipe(.073,.3,.12,iron);
+        pipe(.32,.189,.44,red);
+        for(const y of [.138,.52,.568]) pipe(y,.249,.033,red);
+        pipe(.615,.203,.065,red);
+        box(0,.642,0,.199,.107,.199,red,0,0,'dome');
+        box(0,.694,0,.062,.052,.062,red);
+        for(const side of [-1,1]) {
+          box(.127*side,.408,0,.121,.129,.121,red,0,Math.PI/2,'round');
+          box(.173*side,.408,0,.153,.049,.153,0xd59823,0,Math.PI/2,'round');
+          box(.2*side,.408,0,.11,.034,.11,red,0,Math.PI/2,'round');
+          for(let j=0;j<4;j++) {
+            const a=j*Math.PI/4;
+            box(side*.116*Math.sin(a),.165,.116*side*Math.cos(a),.021,.025,.021,edge,0,0,'round',true);
+          }
+        }
+        box(0,.345,.102,.175,.123,.175,red,1.17,0,'round');
+        box(0,.371,.15,.14,.038,.14,iron,1.17,0,'round');
+      }
+      const finish=new T.MeshPhongMaterial({shininess:29,specular:0x393b3d});
+      for(const {items,fine,type} of parts.values()) {
+        const g=type==='round'?new T.CylinderGeometry(.5,.5,1,16):type==='dome'?
+          new T.SphereGeometry(.5,16,10):new T.BoxGeometry();
+        if(type==='tub') {
+          const pos=g.attributes.position;
+          for(let i=0;i<pos.count;i++) {
+            const scale=.92+.16*pos.getY(i);
+            pos.setXYZ(i,pos.getX(i)*scale,pos.getY(i),pos.getZ(i)*scale);
+          }
+          g.computeVertexNormals();
+          const tint=[];
+          for(let i=0;i<pos.count;i++) {
+            const v=pos.getY(i)<0?.38:.97;
+            tint.push(v,v,v);
+          }
+          g.setAttribute('color',new T.Float32BufferAttribute(tint,3));
+        }
+        const surface=type==='tub'?new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x212327}):finish;
+        const mesh=new T.InstancedMesh(g,surface,items.length);
+        items.forEach(([m,tint],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(tint));});
+        mesh.receiveShadow=true;
+        mesh.castShadow=!fine;
+        (fine?detail:frame).add(mesh);
+      }
+    }
+    return groups;
+  }
+
   function seatWall(T,scene,world,plan,textures) {
-    const {wall,seat}=plan,frame=new T.Group();
+    const {wall,seat,terrace}=plan,frame=new T.Group();
     frame.name='图书馆往南堂 · 拼石矮墙与木座';
     frame.position.copy(window.PixelAvenue.point(T,world,0,0,0));
     frame.rotation.y=world.northAngle;
@@ -731,15 +981,17 @@
       }
     }
     const boxes=[];
-    for(const b of [wall,seat]) {
-      const {x,n,halfWidth:w,halfLength:l}=b,top=b===wall?b.height:b.height-.069;
+    for(const b of [wall,seat,terrace]) {
+      const {x,n,halfWidth:w,halfLength:l}=b,top=b.height-(b===seat?.069:b===terrace?.03:0);
       boxes.push([x,top*.5,n,2*w,top,2*l,0x756956]);
       for(const sign of [1,-1]) {
         facing(2*l,top,(q,y,h)=>[x+sign*(w+h),y,-n+sign*(l-q)]);
+        if(b===terrace && sign===1) continue;
         facing(2*w,top,(q,y,h)=>[x+sign*(q-w),y,-n+sign*(l+h)]);
       }
+      if(b===terrace) boxes.push([x,top*.5,n+l-.009,w*2,top,.031,0xb49d7d]);
       if(b===wall) boxes.push([x,top,n,2*w+.03,.028,2*l+.02,0xc5b092]);
-      else for(let j=0;j<5;j++) for(let k=0;k<3;k++)
+      else if(b===seat) for(let j=0;j<5;j++) for(let k=0;k<3;k++)
         boxes.push([x+(k-1)*2*w/3,top+.033,n+(j-2)*.127,2*w/3-.009,.066,.12,j%2?0x704033:0x824834]);
     }
     const g=new T.BufferGeometry();
@@ -764,8 +1016,55 @@
       core.setMatrixAt(i,new T.Matrix4().makeScale(w,h,d).setPosition(x,y,-n));
       core.setColorAt(i,new T.Color(tint));
     });
+    core.material.onBeforeCompile=shader=>{
+      shader.uniforms.fibre={value:textures.stone};
+      shader.vertexShader='varying vec3 plank;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nplank=(instanceMatrix * vec4(position,1.)).xyz;');
+      shader.fragmentShader='varying vec3 plank;uniform sampler2D fibre;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`
+        #include <color_fragment>
+        if(plank.y>.412 && plank.y<.49 && plank.x>88.2) {
+          vec2 st=vec2(plank.x,plank.z+plank.y);
+          float grain=texture2D(fibre,st*vec2(.41,7.33)).r;
+          float patina=texture2D(fibre,st*vec2(.15,1.39)).r;
+          diffuseColor.rgb*=.46+.81*grain+.42*patina;
+          diffuseColor.rgb+=.046*smoothstep(.57,.81,patina);
+        }`);
+    };
     core.castShadow=core.receiveShadow=facets.receiveShadow=true;
     frame.add(core,facets);
+    const wood=new T.InstancedMesh(new T.CylinderGeometry(.008,.008,.003,8),
+      new T.MeshPhongMaterial({color:0x685344,shininess:25}),30);
+    let screw=0;
+    for(let j=-2;j<=2;j++) for(let k=-1;k<=1;k++) for(const side of [-1,1])
+      wood.setMatrixAt(screw++,new T.Matrix4().makeTranslation(
+        seat.x+k*2*seat.halfWidth/3+side*(seat.halfWidth/3-.085),seat.height-.002,-seat.n+j*.127));
+    wood.receiveShadow=true;
+    const {x,n,halfWidth:w,halfLength:l,height}=terrace;
+    const soil=new T.Mesh(new T.BoxGeometry(2*w,.03,2*l),new T.MeshLambertMaterial());
+    soil.position.set(x,height-.015,-n);
+    soil.receiveShadow=true;
+    soil.material.onBeforeCompile=shader=>{
+      shader.uniforms.mulch={value:textures.stone};
+      shader.vertexShader='varying vec2 bedUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nbedUV=position.xz;');
+      shader.fragmentShader='varying vec2 bedUV;uniform sampler2D mulch;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',`
+        #include <color_fragment>
+        float hummock=texture2D(mulch,bedUV*.46).r;
+        float stems=texture2D(mulch,bedUV*4.58).r;
+        float cut=length((bedUV+vec2(0.,.61))*vec2(.46,.92));
+        diffuseColor.rgb*=(.15+.92*stems+.78*hummock)*(.51+.49*smoothstep(.76,1.18,cut+.34*(hummock-.5)));`);
+    };
+    frame.add(soil,wood);
+    const centre=window.PixelAvenue.point(T,world,x,0,n);
+    frame.userData.focus=(pos,quality,aerial,season)=>{
+      const d=centre.distanceToSquared(pos);
+      frame.visible=d<190*190;
+      wood.visible=!aerial && quality!=='low' && d<24*24;
+      soil.material.color.set(season==='winter'?0xa28b67:season==='autumn'?0x988143:0x6f7d3b);
+    };
+    frame.userData.focus(centre,'high',false,'winter');
     return frame;
   }
 
@@ -836,6 +1135,26 @@
       const contact=scale*Math.min(1.42,.48+tree.length*.31);
       ctx.drawImage(stamp,pos.x-contact,pos.y-contact,contact*2,contact*2);
       ctx.drawImage(stamp,pos.x-r,pos.y-r,r*2,r*2);
+    }
+    const garden=courts?.eastWalk;
+    const solids=garden?[garden.wall,garden.seat,garden.terrace]:[];
+    // Foot contact for solid fixtures at noon and in low light. The AO
+    // canvas is in map axes, so project all four corners independently.
+    for(const b of [...(courts?.furniture||[]),...solids]) {
+      ctx.beginPath();
+      for(const [u,v] of [[-1,1],[1,1],[1,-1],[-1,-1]]) {
+        const p=window.PixelAvenue.point(T,world,b.x+u*b.halfWidth,0,b.n+v*b.halfLength);
+        const q=geo.toMap(p.x,p.z);
+        ctx.lineTo(q.x,q.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle='rgba(0,0,0,.25)';
+      ctx.fill();
+      ctx.strokeStyle='rgba(0,0,0,.15)';
+      for(const m of [.82,.38,.19]) {
+        ctx.lineWidth=m*scale;
+        ctx.stroke();
+      }
     }
     const ao=textures.footprints=new T.CanvasTexture(canvas);
     ao.flipY=false;
@@ -1292,14 +1611,19 @@
       surface.receiveShadow = true;
       scene.add(surface);
     }
-    if(courts?.eastWalk) seatWall(T,scene,world,courts.eastWalk,textures);
+    const covers=utilityCovers(T,scene,world);
+    const fixtures=streetFurniture(T,scene,world,courts?.furniture||[]);
+    const seating=courts?.eastWalk && seatWall(T,scene,world,courts.eastWalk,textures);
     const kerbs=kerbStones(T,scene,world,courts,textures,sky);
     const verge=avenueDetail(T,scene,world,sky,textures,courts);
     return (camera,quality,aerial,dt,weather,season)=>{
+      covers(camera.position,quality,aerial);
+      for(const prop of fixtures) prop.userData.focus(camera.position,quality,aerial);
+      seating?.userData.focus(camera.position,quality,aerial,season);
       kerbs.userData.focus(camera.position,quality,aerial);
       yards(camera.position,quality,aerial,season);
       verge(camera,quality,aerial,dt,weather,season);
     };
   }
-  window.PixelPaving3D = {build,avenueDetail,seatWall,kerbStones,streetEdges,treeWells,understory,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,seatWall,streetFurniture,kerbStones,streetEdges,treeWells,understory,medians,vergeAt};
 })();
