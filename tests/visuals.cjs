@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 global.window={};
-for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','paving3d','landscape3d','portrait3d','motion3d','sleeves3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d'])
+for (const file of ['assets3d/engine','campus','campus-details','campus-view','world3d','paving3d','landscape3d','portrait3d','motion3d','sleeves3d','actors3d','architecture3d','avenue3d','assets3d/district','grounds3d','campus3d'])
   require('../'+file+'.js');
 const T=window.PixelEngine.THREE;
 const world=window.PixelCampusView;
@@ -318,6 +318,17 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   assert.equal(mid.geometry.index.count*3,tips.geometry.index.count);
   assert.equal(mid.geometry.attributes.position,tips.geometry.attributes.position);
   assert.equal(mid.material,tips.material);
+  // Woody bases must reach the soil and survive reduction to middle LOD.
+  const body=scene.getObjectByName('华东路 · 修剪绿篱');
+  for(const layer of [tips,mid]) {
+    const {index,attributes:{position}}=layer.geometry;
+    assert.ok(index.array.some(i=>position.getY(i)<=0));
+    assert.ok(index.array.every(i=>i<position.count));
+    const source=layer===tips?0:1;
+    const tone=new T.Color(),original=new T.Color();
+    layer.getColorAt(0,tone);body.getColorAt(source,original);
+    assert.deepEqual(tone,original);
+  }
   update(eye,110,'winter','low',false);
   assert.ok(!tips.visible && !mid.visible);
   update(eye,110,'summer','high',false);
@@ -574,4 +585,100 @@ test('篱下枝叶按玩家位置缩减绘制范围，季节和画质来回切�
   eye.x=0;
   update(eye,110,'winter','high',false);
   assert.deepEqual(visible(),first);
+});
+
+test('窗玻璃按三维屋顶查高度，重叠楼层取最高处，院落与落叶季保持独立',()=>{
+  const root=new T.Group();
+  function roof(h,name,indexed) {
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute([0,h,0,10,h,0,0,h,10],3));
+    if(indexed) g.setIndex([0,2,1]);
+    const mesh=new T.Mesh(g,new T.MeshBasicMaterial({name}));
+    root.add(mesh);
+    return mesh;
+  }
+  root.position.set(14,0,8);
+  roof(15.5,'航拍屋顶A',true);
+  roof(9,'航拍屋顶B',false).position.x=4;
+  roof(23,'墙面',true);
+  const field=window.PixelLandscape.canopyMap(T,[{x:15,z:9,length:4,base:0,winterBare:true}],root);
+  const at=(x,z,c=1)=>field.image.data[2*((x+1023)/2+1024*(z+1023)/2)+c];
+  assert.equal(field.format,T.RGFormat);
+  assert.equal(at(19,9),31);
+  assert.equal(at(23,9),31); // shared diagonal belongs to the taller roof
+  assert.equal(at(25,9),18);
+  assert.equal(at(21,17),0);
+  assert.equal(at(1,1),0);
+  assert.ok(at(15,9,0)>0);
+  field.setDormant(true);
+  assert.equal(at(15,9),31);
+  assert.equal(at(15,9,0),0);
+  field.setDormant(false);
+  assert.ok(at(15,9,0)>0);
+});
+
+test('接触阴影只绘制一次主场景，按实际像素更新，能力不足回退并释放缓存',()=>{
+  const {contactLight}=window.PixelScene3D;
+  const calls=[],canvas={width:801,height:555},gl={
+    getExtension:()=>null,getInternalformatParameter:()=>[2]
+  };
+  let target=null;
+  const renderer={
+    getContext:()=>gl,domElement:canvas,setRenderTarget:t=>target=t,
+    render:object=>calls.push({object,target})
+  };
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,801/555,.075,1950);
+  const sky={day:{value:1},cloudCover:{value:0}};
+  assert.equal(contactLight(T,renderer,sky),null);
+  gl.getExtension=()=>true;
+  assert.equal(contactLight(T,renderer,sky),null);
+  gl.getInternalformatParameter=()=>new Int32Array([4,2]);
+  const fx=contactLight(T,renderer,sky);
+  assert.ok(fx.draw(scene,camera));
+  const [world,sample,resolve]=calls;
+  assert.equal(calls.length,3);
+  assert.equal(world.object,scene);
+  assert.equal(world.target.width,801);
+  assert.equal(sample.target.width,401);
+  assert.equal(sample.target.height,278);
+  assert.equal(resolve.target,null);
+  assert.equal(world.target.depthTexture,resolve.object.material.uniforms.depthMap.value);
+  assert.equal(sample.target.texture,resolve.object.material.uniforms.shadeMap.value);
+  canvas.width=2560;canvas.height=1440;
+  assert.equal(fx.draw(scene,camera),false);
+  assert.equal(world.target.width,1);
+  assert.equal(calls.length,3);
+  canvas.width=900;canvas.height=500;
+  assert.ok(fx.draw(scene,camera));
+  assert.equal(sample.target.width,450);
+  const released=new Set();
+  for(const obj of [world.target,sample.target,sample.object.material,resolve.object.material,resolve.object.geometry])
+    obj.addEventListener('dispose',()=>released.add(obj));
+  fx.dispose();
+  assert.equal(released.size,5);
+});
+
+test('图书馆门厅的玻璃、幕墙连接件和弯曲叶片共用原有入口与实例批次',()=>{
+  const sky={day:{value:1},cloudCover:{value:0},clearSky:{value:new T.Texture()},
+    crownsXZ:{value:window.PixelLandscape.canopyMap(T,[],new T.Group())}};
+  const root=window.PixelAvenue.foyer(T,new T.Group(),sky);
+  const glass=root.getObjectByName('门厅 · glass');
+  const leaves=root.getObjectByName('门厅 · leaves');
+  const pots=root.getObjectByName('门厅 · plants');
+  assert.equal(glass.count,window.PixelAvenue.lobby.panes);
+  assert.ok(glass.material.transparent && !glass.material.depthWrite);
+  assert.ok(leaves.isInstancedMesh && leaves.material.side===T.DoubleSide);
+  assert.equal(leaves.geometry.attributes.position.count,24);
+  assert.ok(leaves.geometry.attributes.normal.array.every(Number.isFinite));
+  const leaf=new T.Matrix4(),stem=new T.Matrix4();
+  for(let i=0;i<leaves.count;i++){
+    leaves.getMatrixAt(i,leaf);
+    pots.getMatrixAt(i+3*(1+Math.floor(i/39)),stem);
+    const tip=new T.Vector3(0,.5,0).applyMatrix4(stem);
+    assert.ok(tip.distanceTo(new T.Vector3().setFromMatrixPosition(leaf))<.0001);
+  }
+  const shader={uniforms:{},fragmentShader:'#include <opaque_fragment>'};
+  glass.material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.libraryHeights,sky.crownsXZ);
+  assert.equal(shader.uniforms.libraryDay,sky.day);
 });

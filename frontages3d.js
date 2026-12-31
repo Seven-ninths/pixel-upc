@@ -303,13 +303,19 @@
           vec3 clouds=mix(texture2D(dayMap,skyUV).rgb,texture2D(eveningMap,skyUV+vec2(.26,0.)).rgb,dusk);
           vec3 mirror=mix(vec3(.13,.225,.333),clouds*clouds,.57);
           float skyline=.115+.115*hashTile(vec2(floor(ray.x*20.),floor(ray.z*20.)));
-          float foliage=0.;
+          float foliage=0.,opposite=0.,bands=0.;
           for(int i=1;i<5;i++){
             vec3 sampleSite=wallSite+ray*(float(i)*5.8);
-            float top=25.5*texture2D(canopy,.5+sampleSite.xz/2048.).r;
+            vec2 heights=textureLod(canopy,.5+sampleSite.xz/2048.,0.).rg*vec2(25.5,127.5);
+            float top=heights.x;
+            float hit=smoothstep(1.6,3.2,facing*float(i)*5.8)*smoothstep(.15,1.6,sampleSite.y)*
+              smoothstep(-.7,1.,heights.y-sampleSite.y)*smoothstep(1.,4.,heights.y);
+            bands+=hit*(1.-opposite)*smoothstep(.16,.28,abs(fract(sampleSite.y/3.35)-.5));
+            opposite+=hit*(1.-opposite);
             foliage=max(foliage,smoothstep(.05,1.3,top-sampleSite.y)*step(.1,top));
           }
           mirror=mix(vec3(.035,.067,.085)*(.79+.45*seed),mirror,smoothstep(skyline-.09,skyline+.11,ray.y));
+          mirror=mix(mirror,vec3(.051,.063,.074)+vec3(.067,.058,.047)*bands,.87*opposite);
           mirror=mix(mirror,vec3(.026,.048,.039)*(grain+.58),foliage*.77);
           float parallax=dot(viewRay.xz,vec2(N.z,-N.x))*.12/max(.27,facing);
           float curtains=smoothstep(.32,.38,abs(wallLocal.x+parallax)) * step(.41,seed);
@@ -352,8 +358,8 @@
               (1.-blind*(.92-.30*fold))*(1.+.56*ceiling)*(.67+.33*facing);
           }
           float clarity=(kind>3.5?.33:.22)+.52*fresnel;
-          outgoingLight=(room+mirror*clarity*(.09+.91*day))*(.59+.41*shade);
-          outgoingLight+=vec3(1.,.89,.74)*pow(glint,126.)*(1.-overcast)*day*.59;
+          outgoingLight=(room+mirror*clarity*(.09+.91*day))*(.43+.57*shade);
+          outgoingLight+=vec3(1.,.89,.74)*pow(glint,126.)*(1.-overcast)*(1.-opposite)*day*.59;
           outgoingLight+=day*rim*vec3(.056,.068,.077);
         } else if(kind>4.5 && kind<6.5) {
           outgoingLight+=vec3(.073,.086,.101)*day*(.13+.74*fresnel+.46*rim);
