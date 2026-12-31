@@ -488,6 +488,7 @@
     shoulder:[[131.5,574.68],[133.1,575.46],[135.5,579.05],[155.33,579.54],
       [213.34,581.89],[284.4,585.09]],
     wall:{x:87.7,n:568.21,halfWidth:.205,halfLength:3.52,height:1.29},
+    terrace:{x:91.5,n:568.74,halfWidth:3.56,halfLength:2.54,height:.37},
     seat:{x:91.55,n:571.62,halfWidth:3.28,halfLength:.305,height:.48}
   };
   function precincts(T,world,geo,existing,candidates=[]) {
@@ -610,6 +611,15 @@
         grass.get(key).xz.push(X+c*e-s*y,Z-s*e-c*y);
       }
     }
+    // Position at the edge of the service strip, not in the through walk.
+    // The canopy faces south. Bounds include the wheels and folded lid.
+    const furniture=[
+      {kind:'station',x:-217.18,n:356.91,halfWidth:2.24,halfLength:.82,height:2.31},
+      {kind:'hydrant',x:-221.86,n:335.76,halfWidth:.22,halfLength:.18,height:.72}
+    ];
+    const station=furniture[0];
+    const hardstand=(e,n)=>Math.abs(e-station.x)<station.halfWidth+.1 &&
+      n>station.n-1.83 && n<station.n+station.halfLength+.12;
     // Cut a continuous clear strip through the existing parcel foliage.
     const inWalk=(e,n)=>e>-226.4 && e<-184.9 && Math.abs(n-352.81-(e+231.4)*.0433)<2.19;
     for(let i=plants.length-1;i>=0;i--) {
@@ -618,7 +628,9 @@
     for(const tile of grass.values()) {
       const p=tile.xz;
       let k=0;
-      for(let i=0;i<p.length;i+=2) if(!inWalk(...local({x:p[i],z:p[i+1]}))) {
+      for(let i=0;i<p.length;i+=2) {
+        const [e,n]=local({x:p[i],z:p[i+1]});
+        if(inWalk(e,n) || hardstand(e,n)) continue;
         p[k++]=p[i];p[k++]=p[i+1];
       }
       p.length=k;
@@ -652,6 +664,7 @@
       for(let i=0;i<count;i++) {
         const e=x+i*step,y=n+.21*Math.sin(2.24*i);
         if(!free(e,y,.59) || inWalk(e,y)) continue;
+        if(furniture.some(b=>Math.abs(b.x-e)<b.halfWidth+.84 && Math.abs(b.n-y)<b.halfLength+.84)) continue;
         const p=point(T,world,e,0,y);
         if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.05) continue;
         plants.push({x:p.x,z:p.z,base:0,length:.84+.15*Math.cos(i*1.23),kind:'hedge',foundation:true});
@@ -673,6 +686,15 @@
     for(let j=0;j<12;j++) {
       const p=point(T,world,86.79,0,564.5+.683*j);
       plants.push({x:p.x,z:p.z,base:0,length:.36,kind:'hedge',rust:true,hedgeAngle:world.northAngle+Math.PI/2});
+    }
+    // Plant the open ground beyond the raised bed in loose groups,
+    // leaving the two side paths and existing canopies undisturbed.
+    for(const [x,n,h] of [[99.2,565.3,3.38],[100.6,553.9,4.17],[105.8,554.7,3.65],
+      [107.2,563.5,3.72],[120,566,3.29],[123.5,561,4.21],[120,557,3.46],
+      [128.7,558.9,3.93],[133,553,3.52],[93.7,551.2,3.25]]) {
+      const count=plants.length;
+      tree(x,n,h);
+      if(plants.length>count) plants.at(-1).conifer=true;
     }
     // Small evergreen groups among the bare park trees. Stay off mapped
     // walks, the two cross streets and the back of the stone seat.
@@ -870,7 +892,7 @@
       if(!free(x,n,1.12) || geo.blocked(p.x,p.z,0)) continue;
       libraryBikes.push({id:0,slot:i,x,n,row:Math.PI/2,angle:Math.PI/2+.13*Math.cos(i*5)});
     }
-    return {plants:extra.concat(plants),lobby,libraryBikes,courtBikes,forecourtBeds,sideGardens,eastWalk,zones,roads,walls,cycles,grass,pitch,lots,cars};
+    return {plants:extra.concat(plants),lobby,libraryBikes,courtBikes,forecourtBeds,sideGardens,eastWalk,furniture,zones,roads,walls,cycles,grass,pitch,lots,cars};
   }
 
   // Two shared meshes for the mapped parking areas. Only the sites come
@@ -1384,6 +1406,8 @@
   // arbitrary world coordinates or start a student session.
   function walkStart(T,world,geo,key) {
     const pose=key==='nantang'?[79.1,573.39,1.79]:
+      key==='garden'?[96.7,573.87,-2.38]:key==='huadong'?[-221.5,352.83,.8]:
+      key==='passage18'?[-129.87,335.07,3.1]:
       key==='huicui'?[-229.7,370.4,-1.29]:key==='dorm'?[-219,384,1.04]:
       key==='avenue'?[-226.3,382,-.02]:key==='gate'?[12,97,.25]:
       key==='plaza'?[9.3,411.6,0]:key==='library'?[-9.6,548.2,-.94]:null;

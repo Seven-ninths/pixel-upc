@@ -188,7 +188,8 @@
         indexPost(p.x,p.z,0,3.46,clearance+.173,turns);
         indexCameraBox(p.x,p.z,world.northAngle,.16,.16,0,3.46);
       }
-      const walls=plan.eastWalk?[plan.eastWalk.wall,plan.eastWalk.seat]:[];
+      const walls=plan.eastWalk?[plan.eastWalk.wall,plan.eastWalk.seat,plan.eastWalk.terrace]:[];
+      if(plan.furniture) walls.push(...plan.furniture);
       for(const {x,n,halfWidth:w,halfLength:h,lamp,height:top=.74} of [...(plan.forecourtBeds||[]),...walls]) {
         const site=(u,v)=>window.PixelAvenue.point(THREE,world,x+u,0,n+v);
         const p=site(0,0), angle=world.northAngle;

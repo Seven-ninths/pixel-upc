@@ -81,12 +81,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=9bbc277', window.PixelArchitecture], ['avenue3d.js?v=9bbc277', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=9bbc277', window.PixelGrounds],
+      ['architecture3d.js?v=3f1a5ec', window.PixelArchitecture], ['avenue3d.js?v=3f1a5ec', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=3f1a5ec', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=9bbc277', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=9bbc277', window.PixelPortrait], ['actors3d.js?v=9bbc277', window.PixelActors3D],
-      ['world3d.js?v=9bbc277', window.PixelWorld3D], ['paving3d.js?v=9bbc277', window.PixelPaving3D],
+      ['landscape3d.js?v=3f1a5ec', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=3f1a5ec', window.PixelPortrait], ['actors3d.js?v=3f1a5ec', window.PixelActors3D],
+      ['world3d.js?v=3f1a5ec', window.PixelWorld3D], ['paving3d.js?v=3f1a5ec', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([

@@ -274,6 +274,20 @@
         } else {
           diffuseColor.rgb*=.97+.26*(grain-.5)+.26*rim;
         }
+        if(kind>7.5) {
+          // The passage is open at both ends. Concrete darkens towards
+          // the midpoint and where the soffit meets the two side walls.
+          float depth=inset.z;
+          float edge=wallSize.y>1.?inset.y:inset.x;
+          float bounce=.46+.54*exp(-depth*.246);
+          float corner=.45+.55*smoothstep(.0,.6,edge);
+          float stain=.75+.32*coarse+.28*grain+.21*(streak-.5);
+          diffuseColor.rgb*=bounce*corner*stain;
+          float endLight=.13+.87*smoothstep(.22,.98,abs(wallLocal.z)*2.);
+          float lamp=exp(-.082*pow(abs(depth-5.4),2.));
+          totalEmissiveRadiance+=(1.-day)*vec3(.013,.123,.188)*(.48*endLight+lamp)
+            *corner*stain*(.46+.54*smoothstep(.04,2.17,wallSite.y));
+        }
         diffuseColor.rgb*=edgeAO*(1.-.13*wet);
       `).replace('#include <opaque_fragment>',`
         vec3 N=normalize(wallNormal);
@@ -301,6 +315,13 @@
           float curtains=smoothstep(.32,.38,abs(wallLocal.x+parallax)) * step(.41,seed);
           float fold=.65+.26*cos((wallLocal.x+parallax)*65.);
           float shade=smoothstep(.045,.29,trimEdge)*(.68+.29*lip);
+          if(abs(wallLocal.z)>.49) {
+            float sideSun=dot(sunDir.xz,vec2(N.z,-N.x));
+            vec2 offset=vec2(sideSun,sunDir.y)*.156/max(.3,dot(N,sunDir));
+            vec2 aperture=wallSize.xy*.5-abs(wallLocal.xy*wallSize.xy+offset);
+            float shadeBand=1.-smoothstep(-.026,.024,min(aperture.x,aperture.y));
+            shade*=1.-.54*shadeBand*day*(1.-overcast)*smoothstep(.01,.32,dot(N,sunDir));
+          }
           vec3 room=outgoingLight*(.33+.64*seed)+curtains*fold*vec3(.118,.11,.09)*day;
           // The window centre, not the fragment height, selects occupancy.
           // Recessed glass stays behind the actual balcony rails and laundry.
@@ -324,7 +345,7 @@
                 vec3(.34,.55,.66)*tube*step(.4,seed);
             }
             float edge=abs(wallLocal.x+parallax);
-            float blind=smoothstep(.17+.18*hue,.202+.18*hue,edge);
+            float blind=kind>3.2 && kind<3.4?0.:smoothstep(.17+.18*hue,.202+.18*hue,edge);
             float roomDepth=.51+.59*smoothstep(-.46,.23,wallLocal.y);
             float ceiling=smoothstep(.21,.26,wallLocal.y)*(1.-smoothstep(.26,.33,wallLocal.y));
             room+=light*lit*(1.-day)*(.35+1.35*hue)*roomDepth*
@@ -644,6 +665,9 @@
       shader.uniforms.day=sky.day;
       shader.fragmentShader='uniform float day;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
         float spec=pow(abs(normal.x),32.);
+        float line=pow(abs(dot(normal,normalize(vec3(.76,.0,.65)))),81.);
+        outgoingLight*=.63+.65*smoothstep(-.29,.72,normal.x);
+        outgoingLight+=line*mix(vec3(.93,.62,.22),vec3(.71,.84,.93),day);
         float stripe=pow(max(0.,dot(normal,normalize(vec3(-.44,0.,.9)))),185.);
         outgoingLight+=vec3(.24,.36,.43)*spec+vec3(.91,.68,.39)*stripe*(1.-.42*day);
         #include <opaque_fragment>`);
@@ -952,7 +976,7 @@
       box(0,3.18,1.031,w,.99,.698,lobby.color);
       for(const y of [2.679,3.681]) box(0,y,1.338,w,.035,.119,0xbfa56c);
     }
-    const pass=facade(...gate);
+    const pass=facade(...gate),passStart=parts.length;
     // Break up the two uniform walls with formwork seams, aggregate and
     // soft occlusion near the ceiling. These surfaces share the street batch.
     for(const side of [-1,1]) {
@@ -976,6 +1000,12 @@
       pass.box(side*3.021,.162,-11.51,.087,.26,23.31,0x5d5b54);
       pass.box(side*2.978,1.62,-.33,.076,3.27,.082,steel);
       for(let i=0;i<6;i++) pass.box(side*3.027,1.64,-1.7-i*3.5,.067,3.25,.049,0x8d8577);
+    }
+    // Identify the long lining and floor planes by their length. Keep
+    // trims, the lintel and glazed upper storey in their usual finishes.
+    for(let i=passStart;i<parts.length;i++) {
+      const e=parts[i][0].elements;
+      if(Math.hypot(e[8],e[10])>22) parts[i][2]=8;
     }
     const streetParts=parts.splice(0);
     for(const [i,store] of world.shops.entries()) {
@@ -1267,7 +1297,7 @@
     ]);
     const trimGeo=mesh.geometry.clone();
     trimGeo.setAttribute('finish',new T.InstancedBufferAttribute(
-      Float32Array.from(streetParts,([,tint])=>finishes.get(tint)??0),1));
+      Float32Array.from(streetParts,([,tint,override])=>override??finishes.get(tint)??0),1));
     const detail=new T.InstancedMesh(trimGeo,streetFinish(T,sky,textures),streetParts.length);
     streetParts.forEach(([m,color],i)=>{detail.setMatrixAt(i,m);detail.setColorAt(i,new T.Color(color));});
     detail.name='荟萃路口 · 餐厅廊架与公寓阳台';

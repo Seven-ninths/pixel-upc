@@ -543,14 +543,16 @@
       }
     }
     stroke(128,0,0,248,180,2);
-    for(let i=0;i<48;i++) {
-      const y=3+i*4.6,side=i%2?1:-1,h=(.66+.34*rand())*Math.sin((y+14)*.0124);
-      const dx=side*h*98,dy=Math.min(234-y,12+rand()*41);
-      stroke(128,y,dx,dy,153,1);
-      for(let j=0;j<64;j++) {
-        const t=rand(),angle=rand()*2.9-.94,length=5+27*rand();
+    // Short needle fans at irregular intervals. Leave strips of sky
+    // between shoots, including when the mip pyramid averages thin gaps.
+    for(let i=0;i<24;i++) {
+      const y=4+i*9.1+rand()*7,side=i%2?1:-1;
+      const dx=side*(46+rand()*54)*Math.sin((y+27)*.0114),dy=Math.min(237-y,23+rand()*58);
+      stroke(128,y,dx,dy,155,1);
+      for(let j=0;j<44;j++) {
+        const t=rand(),angle=rand()*2.55-.87,length=6+18*rand();
         stroke(128+t*dx,y+t*dy,side*length*Math.cos(angle),length*Math.sin(angle),
-          71+rand()*179,j%4?0:1);
+          100+rand()*155,j%3?0:1);
       }
     }
     const texture=new T.DataTexture(pixels,size,size);
@@ -567,7 +569,7 @@
     let seed=8162;
     const rand=()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
     const pos=[],rgb=[],uv=[],indices=[],outline=[];
-    const wood=new T.Color(0x504035),deep=new T.Color(0x1c3125),sun=new T.Color(0x839456);
+    const wood=new T.Color(0x504035),deep=new T.Color(0x213829),sun=new T.Color(0x92a376);
     function vertex(p,c,u=.5,v=.5) {
       uv.push(u,v);
       pos.push(p.x,p.y,p.z);
@@ -589,28 +591,28 @@
     }
     branch(new T.Vector3(0,.62,0),new T.Vector3(0,2.34,0),.029,.002);
     for(let i=0;i<13;i++) {
-      const t=i/13,h=.62+1.67*t,w=.81*(1-.91*t**1.58);
+      const t=i/13,h=.62+1.67*t,w=.865*(1-.88*t**1.41);
       const count=8-Math.floor(t*4),spin=rand()*6.28;
       for(let j=0;j<count;j++) {
         // Long lower branches sag in the middle. New growth turns up.
         const a=spin+(j+.39*rand())*6.28/count;
         const out=new T.Vector3(Math.cos(a),0,Math.sin(a)),side=new T.Vector3(-out.z,0,out.x);
-        const origin=new T.Vector3(0,h+rand()*.09,0),span=w*(.61+.43*rand());
+        const origin=new T.Vector3(0,h+rand()*.09,0),span=w*(.54+.54*rand());
         const elbow=origin.clone().addScaledVector(out,span*.52);
-        elbow.y+=span*(.26*t-.24*rand());
+        elbow.y+=span*(.14*t-.19*rand());
         const end=elbow.clone().addScaledVector(out,span*.48).addScaledVector(side,.14*span*(rand()-.5));
-        end.y+=.024+span*(.05+.19*rand());
+        end.y+=.008+span*(.11*t+.19*rand()-.082);
         branch(origin,elbow,.009-.005*t,.005);
         branch(elbow,end,.005,.001);
         const tone=deep.clone().lerp(sun,.22+.35*rand()+.22*t);
         for(let k=0;k<15;k++) {
           const u=.12+k*.062,sign=k%2?1:-1;
           const root=u<.52?origin.clone().lerp(elbow,u/.52):elbow.clone().lerp(end,(u-.52)/.48);
-          const size=(.106+.107*rand())*(1-.52*t);
+          const size=(.095+.092*rand())*(1-.5*t);
           const tip=root.clone().addScaledVector(out,size*.94).addScaledVector(side,size*sign*(1.14-u*.8));
-          tip.y+=size*(.08+.47*rand()+.41*t);
+          tip.y+=size*(-.32+.58*rand()+.43*t);
           const width=side.clone().multiplyScalar(.3+.19*rand()).addScaledVector(out,-sign*(.40-.26*u));
-          width.y=rand()*.73-.36;
+          width.y=rand()*.68-.34;
           width.multiplyScalar(size);
           const color=tone.clone().multiplyScalar(.75+.46*rand());
           const top=color.clone().lerp(sun,.48);
@@ -619,7 +621,7 @@
           const b=pos.length/3;
           for(const v of [-1,1]) {
             const edge=middle.clone().addScaledVector(width,v);
-            edge.y-=size*.04;
+            edge.y+=size*.103;
             vertex(root.clone().addScaledVector(width,.85*v),deep,.5+v*.5,0);
             vertex(edge,color,.5+v*.5,.5);
             vertex(tip.clone().addScaledVector(width,.94*v),top,.5+v*.5,1);
@@ -638,7 +640,14 @@
     const distant=new T.BufferGeometry();
     for(const [name,attr] of Object.entries(geometry.attributes)) distant.setAttribute(name,attr);
     distant.setIndex(outline);
-    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:needles(T),alphaTest:.42});
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:needles(T),alphaTest:.34});
+    // Very small needles scatter light through both sides. Keep the crown
+    // shaded at its base while avoiding black planes at grazing angles.
+    mat.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
+        #include <normal_fragment_begin>
+        normal=normalize(normal+.72*mat3(viewMatrix)*vec3(0.,1.,0.));`);
+    };
     const layers=[geometry,distant].map(geo=>{
       const layer=new T.InstancedMesh(geo,mat,trees.length);
       layer.name='主楼步道 · 常绿针叶树';
@@ -933,7 +942,7 @@
     // branch generator seed or grow another set of leaves for distant trees.
     function dryLeaf(p,az,scale) {
       const i=vertices.length/3,c=Math.cos(az),s=Math.sin(az);
-      const tone=new T.Color(variant===1?0x926444:0xa07548);
+      const tone=new T.Color(variant===1?0xb3753c:0xce904c).multiplyScalar(.92+.26*Math.sin(az*13));
       for(const [u,v,w] of [[0,0,0],[-.68,.5,-.24],[0,.54,.15],[.71,.62,-.09],[-.27,1.07,.21],[.22,1.34,.29]]) {
         vertices.push(p.x+scale*(c*u-s*w),p.y-scale*v,p.z+scale*(s*u+c*w));
         colors.push(tone.r,tone.g,tone.b);
@@ -980,9 +989,13 @@
           tube([tip,spur],.00158,.00075,3,twig);
         }
         const bud=Math.sin(az*23+len*171+variant);
-        if(bud>.91 && variant!==2) {
-          dryLeaf(a,h,.021+.01*bud);
-          if(bud>.964) dryLeaf(b,az,.024);
+        if(bud>(variant===1?.69:.87) && variant!==2) {
+          dryLeaf(a,h,.025+.013*bud);
+          if(bud>.86) dryLeaf(b,az,.032);
+          if(bud>.966) {
+            dryLeaf(a,h-1.3,.028);
+            dryLeaf(chain[2],az+.8,.037);
+          }
         }
         if(rand()<.21) {
           // Small, persistent seed heads below a few tips.
@@ -1069,10 +1082,11 @@
   }
 
   // Folded leaves and cropped woody shoots are confined to the planted
-  // side of the border. One static batch covers the interrupted beds.
+  // side of the border. Index only the nearby beds in the batch.
   function hedgeFloor(T,scene,sites,rand) {
-    const vertices=[],tones=[],faces=[],tint=new T.Color();
+    const vertices=[],tones=[],faces=[],tint=new T.Color(),ranges=[];
     for(const site of sites) {
+      const first=faces.length;
       const c=Math.cos(site.hedgeAngle),s=Math.sin(site.hedgeAngle);
       const vertex=(u,y,v,l)=>{
         vertices.push(site.x+c*u+s*v,site.base+y,site.z-s*u+c*v);
@@ -1097,6 +1111,7 @@
         vertex(u+bend*1.4,.29+rand()*.18,v-.016,.93);
         faces.push(k,k+1,k+2,k+1,k+3,k+2,k+3,k+2,k+4);
       }
+      ranges.push({site,first,end:faces.length});
     }
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -1105,7 +1120,29 @@
     const mesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
     mesh.receiveShadow=true;mesh.name='南堂方向 · 篱下落叶与枝茬';
     scene.add(mesh);
-    return mesh;
+    const source=g.index.array.slice(),anchor=new T.Vector3(Infinity,0,0);
+    g.index.setUsage(T.DynamicDrawUsage);
+    mesh.visible=false;
+    let lastRadius=0;
+    return (eye,radius)=>{
+      if(!radius) {mesh.visible=false;lastRadius=0;return;}
+      if(radius===lastRadius && anchor.distanceToSquared(eye)<4) return;
+      anchor.copy(eye);
+      lastRadius=radius;
+      let count=0;
+      for(const {site,first,end} of ranges) {
+        if((site.x-eye.x)**2+(site.z-eye.z)**2>radius*radius) continue;
+        g.index.array.set(source.subarray(first,end),count);
+        count+=end-first;
+      }
+      mesh.visible=count>0;
+      g.setDrawRange(0,count);
+      if(count) {
+        g.index.clearUpdateRanges();
+        g.index.addUpdateRange(0,count);
+        g.index.needsUpdate=true;
+      }
+    };
   }
 
   // Closely clipped, continuous hedges on the two sides of Huadong Road.
@@ -1134,13 +1171,18 @@
         const edge=Math.pow(Math.abs(z)/.605,4);
         const ripple=.019*Math.sin(17*x+9*z)+.013*Math.sin(27*z-7*x);
         pos.setXYZ(j,x,.29+y*1.09-.061*edge*t+ripple+n,z*(.81+.15*Math.sin(2.71*t)+n));
-      } else pos.setXYZ(j,x,.35+y-.035*Math.pow(z/.605,6)+n,z*(.94+.05*Math.sin(3.14*t)));
+      } else {
+        const tuft=.022*Math.sin(21*x-11*z)+.015*Math.sin(32*z+8*x);
+        const taper=square?.94+.05*Math.sin(3.14*t):.71+.25*Math.sin(2.44*t);
+        pos.setXYZ(j,x,.35+y-.035*Math.pow(z/.605,6)+n+tuft*t,z*(taper+n));
+      }
       color.set(round?0x2c421c:0x425121).multiplyScalar(.27+.81*t+.18*rand());
       if(rust) color.set(0x42322b).multiplyScalar(.18+.83*t+.32*rand());
       shades.push(color.r,color.g,color.b);
     }
     body.setAttribute('color',new T.Float32BufferAttribute(shades,3));
     body.computeVertexNormals();
+    const shadeLeaf=new T.Color(0x364520);
     const count=bank?480:round?1930:rust?1104:780;
     for(let j=0;j<count;j++) {
       const side=j%4<2?0:j%4===2?1:-1;
@@ -1172,6 +1214,12 @@
       color.set([0x77902f,0x566825,0x92a543,0x96a23a,0x66752e][Math.floor(rand()*5)]).multiplyScalar(.23+1.52*y);
       if(rust) color.set([0x794433,0x604335,0x7e4538,0x464524,0x6b372a,0x55332a,0x34452c][Math.floor(rand()*7)])
         .multiplyScalar((.46+.95*rand())*(.32+1.75*y));
+      if(!round && !rust && !bank) {
+        // Recessed, cool green leaves, with lighter outer growth.
+        const level=Math.min(1,Math.max(0,(y-.22)*2.43));
+        color.lerp(shadeLeaf,.65*(1-level));
+        color.multiplyScalar(.55+.59*level+.16*Math.sin(x*21-z*14));
+      }
       if(round) color.set(0x596e2a).multiplyScalar((.39+rand()*.93)*(.19+y*.89));
       for(const [s,t] of [[0,-1],[-.91,-.31],[-.76,.53],[0,1],[.82,.48],[.92,-.26]]) {
         leaf.push(x+s*u.x+t*v.x,y+t*v.y+.009*Math.abs(s),z+s*u.z+t*v.z);
@@ -1235,6 +1283,10 @@
     const borderTiles=bank?treeTiles():null,borderSites=[];
     for(const [i,t] of sites.entries()) {
       const size=bank?new T.Vector3(t.bankAngle===undefined?1.29:1.91,.54+1.21*t.length,.77+.27*rand()):rust?new T.Vector3(1,.62+.21*rand(),1.02):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
+      if(round) {
+        const phase=Math.sin(t.x*.741+t.z*.93);
+        size.set(1.12+.12*phase,t.length*(.94+.17*phase),1.08-.13*phase);
+      }
       const m=new T.Matrix4().makeRotationY(bank?t.bankAngle??rand()*6.28:round?rand()*6.28:t.hedgeAngle).scale(size);
       m.setPosition(t.x,t.base+(square&&!rust?.117:0),t.z);
       core.setMatrixAt(i,m);
@@ -1277,7 +1329,7 @@
         }
         core.visible=core.count>0;
       }
-      if(litter) litter.visible=winter && !aerial && quality!=='low' && d<57;
+      litter?.(eye,winter && !aerial && quality!=='low' && d<42 ? (quality==='high'?36:24) : 0);
       core.material.color.set(winter?(rust?0xffffff:square?0xffeab5:0xf3e6c7):rust?0x80ff86:0xffffff);
       const reach=quality==='high'?33:21;
       if(aerial || quality==='low' || d>=reach) {
@@ -1337,11 +1389,15 @@
         float fissures=texture2D(woodGrain,st*vec2(12.3,.76)+.12*fleck).r;
         float shade=.14+.86*ridges+.63*fleck+.31*splits-.35*(1.-smoothstep(.32,.52,fissures));
         shade*=.69+.38*smoothstep(.27,.54,splits+.13*fleck);
+        // Preserve warm ochre on the curled leaves that share this batch.
+        float autumn=step(.264,diffuseColor.r)*step(diffuseColor.b*3.4,diffuseColor.r);
+        vec3 ochre=diffuseColor.rgb*(.71+.67*fleck);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.107,.094,.08),.53)*max(.08,shade);
         // Irregular pale bark scales show above the rough lime line.
         float patchValue=texture2D(woodGrain,st*vec2(.74,.39)+.09*fleck).r;
         float peel=smoothstep(.49,.59,patchValue+.24*(fleck-.48)+.22*(splits-.5));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.245,.17)*(.34+fleck),.58*peel);
+        diffuseColor.rgb=mix(diffuseColor.rgb,ochre,autumn);
         float lime=whitewash*(1.-smoothstep(1.03,1.046,barkSite.y+.117*(fleck-.5)+.035*(fissures-.5)+.066*sin(barkSite.x+barkSite.z)));
         float chips=smoothstep(.32,.506,ridges+.52*(fissures-.48));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.86,.78)*(.73+.49*fleck),lime*(.28+.72*chips));

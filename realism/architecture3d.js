@@ -1132,6 +1132,20 @@
       light+=on*(tube+vec3(.089,.113,.13)*(.25+variant));
       light=mix(light,vec3(dot(light,vec3(.28,.59,.13)))*vec3(1.,.975,.918),.79*(1.-day));
     }
+    // Trace the sunlight back to the outer edge of the recessed opening.
+    // Unlike room parallax, the penumbra moves with the sun, not the eye.
+    float incidence=dot(solar,n);
+    vec2 sunPlane=vec2(dot(solar.xz,vec2(n.z,-n.x)),solar.y);
+    vec2 jambDepth=vec2(.046,.058)*(1.-.63*curtain);
+    vec2 clearPane=halfPane-abs(rel+jambDepth*sunPlane/max(.28,incidence));
+    vec2 through=smoothstep(-aa-.007,aa+.012,clearPane);
+    float direct=smoothstep(.03,.29,incidence)*highDetail*day*(1.-cloudCover);
+    float shadow=(1.-through.x*through.y)*direct;
+    light*=1.-.51*shadow;
+    diffuseColor.rgb*=1.-.38*shadow*opening;
+    // Thin warm reflections on the sunward edges of the horizontal bars.
+    float lipGlint=1.-smoothstep(.001,.004+aa.y,abs(uv.y-.16));
+    light+=vec3(.19,.155,.118)*direct*lipGlint*min(1.,.009/aa.y);
     totalEmissiveRadiance+=light*pane*(1.-.9*metal)*recess;
   `;
   function apply(mat,sky,textures) {
