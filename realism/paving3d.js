@@ -530,7 +530,14 @@
           float mica=mineralGrain(grit);
           slab*=(plaza?1.03:1.14)+(mica-.5)*.48*(1.-smoothstep(.32,1.9,153.*max(stamp.x*pitch.x,stamp.y*pitch.y)));
         }
-        slab*=.48+fleck*.77+.26*wear;
+        // Fine aggregate survives a few metres beyond the mica. Attenuate
+        // both the sand and the chamfer before they become subpixel.
+        float footprint=max(stamp.x*pitch.x,stamp.y*pitch.y);
+        float sand=mineralGrain(floor(q*58.+.34));
+        float detail=1.-smoothstep(.007,.033,footprint);
+        float bevel=(1.-smoothstep(.004,.013+.45*footprint,min(edges.x*pitch.x,edges.y*pitch.y)));
+        slab*=.58+fleck*.62+.215*wear+detail*(.29*(sand-.5)+.134*bevel);
+        if(plaza) slab*=vec3(1.086,1.048,1.027);
         original=slab*ao*(1.-.55*max(seam.x,seam.y));
       }
       return original;

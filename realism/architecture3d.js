@@ -994,7 +994,12 @@
     float below=(1.-smoothstep(-.05,.014,rel.y+halfPane.y))*smoothstep(.02,.16,f.y);
     float runoff=texture2D(stoneMap,facadeUV*vec2(1.83,.068)).r;
     cladding*=1.-.41*drip*below*(.42+runoff)*highDetail;
-    cladding*=.967+.069*runoff;
+    // Pale weathering gathers at panel joints and exposed brick edges.
+    float mineral=texture2D(stoneMap,facadeUV*1.48).r;
+    float closeWall=1.-smoothstep(.018,.095,fwidth(facadeUV.y));
+    cladding*=.93+.142*runoff+closeWall*(.28*(mineral-.5)+.109*(age-.5));
+    cladding*=1.-.26*brick*mortar*(1.-smoothstep(.04,.21,fwidth(brickUV.y)));
+    cladding*=mix(vec3(1.),vec3(.92,.967,1.),(1.-highDetail*.31)*smoothstep(.78,.97,f.y));
     vec3 stone=mix(cladding,diffuseColor.rgb,.085);
     vec3 eye=normalize(cameraPosition-site);
     vec3 ray=reflect(-eye,n);
@@ -1013,22 +1018,32 @@
     reflected+=vec3(.021,.045,.085)*skyHeight;
     // Trace the actual near canopy height field along the reflected ray.
     // A coarse ground bounce takes over below the foliage and at a distance.
-    float leaves=0.;
-    if(pane>.01 && site.y<26. && day>.025 && ray.y<.78 && highDetail>.05) {
+    float leaves=0.,opposite=0.,storeys=0.;
+    if(pane>.01 && site.y<39. && day>.025 && ray.y<.78 && highDetail>.05) {
       for(int k=0;k<5;k++) {
         float t=3.5+float(k)*(2.9+float(k)*.72);
         vec3 hit=site+t*ray;
-        float top=texture2D(crownsXZ,hit.xz/2048.+.5).r*25.5;
+        vec2 heights=textureLod(crownsXZ,hit.xz/2048.+.5,0.).rg*vec2(25.5,127.5);
+        float top=heights.x;
+        // Sample the first opposite roof, skipping grazing rays that
+        // are still inside the facade's own two-metre map cell.
+        float mass=smoothstep(1.7,3.4,t*dot(ray,n))*smoothstep(.25,1.7,hit.y)*
+          smoothstep(-.85,.85,heights.y-hit.y)*smoothstep(1.,4.,heights.y);
+        float windowBand=smoothstep(.12,.27,abs(fract(hit.y/3.45)-.5));
+        storeys+=(1.-opposite)*mass*windowBand;
+        opposite+=(1.-opposite)*mass;
         float inside=smoothstep(1.4,3.1,top)*smoothstep(-.68,.55,top-hit.y);
-        leaves=max(leaves,inside*smoothstep(.26,.55,hit.y/max(1.,top)));
+        leaves=max(leaves,(1.-opposite)*inside*smoothstep(.26,.55,hit.y/max(1.,top)));
       }
       leaves*=highDetail*(.84+.16*grain);
+      vec3 wing=vec3(.043,.059,.073)+storeys*vec3(.072,.061,.052);
+      reflected=mix(reflected,wing*(.76+.43*grain),opposite*highDetail*.87);
     }
     vec3 leafReflection=mix(vec3(.023,.048,.032),vec3(.091,.131,.065),skyHeight);
     reflected=mix(reflected,leafReflection,leaves*.84);
     reflected=mix(reflected,vec3(dot(reflected,vec3(.25,.61,.14)))*vec3(.87,.96,1.08),cloudCover*.63);
     float spec=pow(max(0.,dot(ray,solar)),185.);
-    reflected+=vec3(1.,.81,.59)*spec*(1.-cloudCover)*(1.-leaves)*.59;
+    reflected+=vec3(1.,.81,.59)*spec*(1.-cloudCover)*(1.-leaves)*(1.-opposite)*.59;
     float topShade=1.-.5*smoothstep(.61,.97,f.y);
     float sideShade=smoothstep(.0,.142,min(f.x,1.-f.x));
     float surround=topShade*(.55+.45*sideShade);
@@ -1146,6 +1161,19 @@
     // Thin warm reflections on the sunward edges of the horizontal bars.
     float lipGlint=1.-smoothstep(.001,.004+aa.y,abs(uv.y-.16));
     light+=vec3(.19,.155,.118)*direct*lipGlint*min(1.,.009/aa.y);
+    if(curtain>.5) {
+      // Shallow parallel fins in the upper part of the library bays.
+      // Filter both the bright leading edge and its longer cast shadow.
+      float phase=abs(fract((f.y-.63)*10.+.5)-.5);
+      float fade=(1.-smoothstep(.012,.067,aa.y))*smoothstep(.57,.63,f.y)*highDetail;
+      float lip=(1.-smoothstep(.041,.093+aa.y*6.,phase))*fade;
+      float shelter=(1.-smoothstep(.05,.30+aa.y*5.,phase))*fade;
+      light*=1.-.36*direct*shelter;
+      float tint=day*(1.-.47*cloudCover);
+      light*=mix(vec3(1.),vec3(.52,.62,.72),tint);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.21,.23),lip*pane);
+      light=mix(light,vec3(.047,.055,.063)*day+.102*direct,lip);
+    }
     totalEmissiveRadiance+=light*pane*(1.-.9*metal)*recess;
   `;
   function apply(mat,sky,textures) {

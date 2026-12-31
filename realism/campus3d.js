@@ -81,12 +81,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=3f1a5ec', window.PixelArchitecture], ['avenue3d.js?v=3f1a5ec', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=3f1a5ec', window.PixelGrounds],
+      ['architecture3d.js?v=a2e99e5', window.PixelArchitecture], ['avenue3d.js?v=a2e99e5', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=a2e99e5', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=3f1a5ec', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=3f1a5ec', window.PixelPortrait], ['actors3d.js?v=3f1a5ec', window.PixelActors3D],
-      ['world3d.js?v=3f1a5ec', window.PixelWorld3D], ['paving3d.js?v=3f1a5ec', window.PixelPaving3D],
+      ['landscape3d.js?v=a2e99e5', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=a2e99e5', window.PixelPortrait], ['actors3d.js?v=a2e99e5', window.PixelActors3D],
+      ['world3d.js?v=a2e99e5', window.PixelWorld3D], ['paving3d.js?v=a2e99e5', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -108,7 +108,7 @@
     const light = new T.HemisphereLight(0xe9f6ff, 0xf5daba, 1.9);
     const sun = new T.DirectionalLight(0xfff6dd, 2);
     const skyColors = {
-      crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[])},
+      crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[],root)},
       clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0}, wet:{value:0},
       horizon: { value: fog.color }, rainTime: { value: -1 }, winterSky:{value:0},
       sunDir: { value: new T.Vector3() }, dusk: { value: 0 }, day: { value: 1 }
@@ -368,12 +368,16 @@
         if(winter && !overcast && day>0) {
           const lowSun=clamp((.49-altitude)*2.45,0,1);
           // Warm direct light and cool scattered skylight separate the two sides of a facade.
-          light.color.set(0xb0cdff).lerp(night,1-day);
-          light.intensity=.72+day*(.71-.17*lowSun);
+          light.color.set(0xb4d0ff).lerp(night,1-day);
+          light.intensity=.72+day*(.69-.12*lowSun);
           sun.color.set(0xffefd6).lerp(new T.Color(0xffbe7e),lowSun);
-          sun.intensity=.30+day*(3.28+.47*lowSun);
+          sun.intensity=.30+day*(3.91+.55*lowSun);
           fog.color.lerp(new T.Color(0xd4e4ed),day*.62);
         }
+        // Bounce in a shaded courtyard is cooler and weaker than the
+        // direct sun. Keep the lower hemisphere from lighting soffits
+        // as brightly as the upper storey, even without the depth pass.
+        light.groundColor.set(0xa39b97).lerp(new T.Color(0xc2b6a4),day*.84);
         if (day < .05) sun.color.set(0x9bcaff);
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
@@ -496,6 +500,128 @@
     };
   }
 
+  // A half-resolution depth pass restores contact under ledges, wheels
+  // and shrubs. Use the scene's existing depth, never render it twice.
+  // Leave the normal canvas path (including MSAA) on constrained devices.
+  function contactLight(T,renderer,sky) {
+    const gl=renderer.getContext();
+    if(!gl.getExtension('EXT_color_buffer_float')) return null;
+    const samples=[gl.RGBA16F,gl.DEPTH_COMPONENT24].map(format=>
+      gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES));
+    if(!samples.every(counts=>counts?.includes(4))) return null;
+    const depth=new T.DepthTexture(1,1,T.UnsignedIntType);
+    const frame=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4,depthTexture:depth});
+    const occlusion=new T.WebGLRenderTarget(1,1,{format:T.RGFormat,type:T.HalfFloatType,depthBuffer:false});
+    const quad=new T.PlaneGeometry(2,2);
+    const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
+    const uniforms={
+      colour:{value:frame.texture},depthMap:{value:depth},shadeMap:{value:occlusion.texture},
+      clipAB:{value:new T.Vector2()},extent:{value:new T.Vector2()},
+      pixel:{value:new T.Vector2()},day:sky.day,cloud:sky.cloudCover
+    };
+    function pass(code) {
+      const material=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
+        vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
+        fragmentShader:`
+          varying vec2 st;
+          uniform sampler2D colour,depthMap,shadeMap;
+          uniform vec2 clipAB,extent,pixel;
+          uniform float day,cloud;
+          float depthAt(vec2 uv) {
+            return clipAB.x/max(1.e-6,1.-textureLod(depthMap,uv,0.).r*clipAB.y);
+          }
+        `+code});
+      const mesh=new T.Mesh(quad,material);
+      mesh.frustumCulled=false;
+      return mesh;
+    }
+    const sample=pass(`
+      vec3 positionAt(vec2 uv) {
+        return vec3((uv*2.-1.)*extent,-1.)*depthAt(uv);
+      }
+      // At silhouettes use the neighbour on the same side of the edge.
+      vec3 tangentAt(vec3 p,vec2 stepUV) {
+        vec3 a=positionAt(st+stepUV)-p, b=p-positionAt(st-stepUV);
+        return abs(a.z)<abs(b.z)?a:b;
+      }
+      void main() {
+        vec3 p=positionAt(st);
+        float d=-p.z;
+        if(d>72.) { gl_FragColor=vec4(0.,d,0.,1.);return; }
+        vec3 N=normalize(cross(tangentAt(p,vec2(pixel.x,0.)),tangentAt(p,vec2(0.,pixel.y))));
+        float radius=clamp(.085+.063*d,.16,1.32);
+        float reach=clamp(radius/(2.*d*extent.y*pixel.y),4.,56.);
+        float phase=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        vec2 dir=vec2(cos(phase),sin(phase));
+        float sum=0.;
+        for(int i=0;i<10;i++) {
+          float r=(float(i)+.5)/10.;
+          vec2 uv=st+pixel*floor(dir*(1.4+reach*r*r)+.5);
+          vec3 v=positionAt(uv)-p;
+          float len2=max(1.e-6,dot(v,v));
+          float upper=(dot(N,v)-.0011*d)*inversesqrt(len2);
+          sum+=max(0.,upper-.095)*max(0.,1.-len2/(radius*radius));
+          dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+        }
+        float ao=min(.64,sum*.227)*(1.-smoothstep(37.,72.,d));
+        gl_FragColor=vec4(ao,d,0.,1.);
+      }`);
+    const resolve=pass(`
+      void main() {
+        vec3 rgb=texture2D(colour,st).rgb;
+        float d=depthAt(st);
+        if(d<72.) {
+          // Bilateral upsample keeps the shade on its receiver and off
+          // foreground railings. Depth tolerance follows perspective.
+          vec2 sum=vec2(0.,.04);
+          for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+            vec2 q=vec2(float(x),float(y));
+            vec2 tap=textureLod(shadeMap,st+pixel*q*2.,0.).rg;
+            float distanceRatio=(tap.y-d)/(.028*d+.015);
+            float w=1./((1.+distanceRatio*distanceRatio)*(1.+dot(q,q)*.71));
+            sum+=vec2(tap.x,1.)*w;
+          }
+          rgb*=1.-sum.x/sum.y*(.82+.18*day);
+        }
+        // A soft shoulder retains sunlit limestone and white paint
+        // without dimming the dark glass or crushing winter shadows.
+        rgb=max(rgb,vec3(0.));
+        float clear=day*(1.-cloud);
+        float l=dot(rgb,vec3(.2126,.7152,.0722));
+        rgb=mix(vec3(l),rgb,.96-.037*clear);
+        rgb*=1.+clear*.073;
+        vec3 hot=max(rgb-.69,vec3(0.));
+        rgb=min(rgb,vec3(.69))+.31*hot/(.31+hot);
+        gl_FragColor=vec4(rgb,1.);
+        #include <colorspace_fragment>
+      }`);
+    function draw(scene,camera) {
+      const {width:w,height:h}=renderer.domElement;
+      if(w<2||h<2||w*h>2700000) {
+        if(frame.width>1) {frame.setSize(1,1);occlusion.setSize(1,1);}
+        return false;
+      }
+      frame.setSize(w,h);
+      occlusion.setSize(Math.ceil(w*.5),Math.ceil(h*.5));
+      const p=camera.projectionMatrix.elements;
+      uniforms.clipAB.value.set(camera.near,1-camera.near/camera.far);
+      uniforms.extent.value.set(1/p[0],1/p[5]);
+      uniforms.pixel.value.set(1/w,1/h);
+      renderer.setRenderTarget(frame);
+      renderer.render(scene,camera);
+      renderer.setRenderTarget(occlusion);
+      renderer.render(sample,ortho);
+      renderer.setRenderTarget(null);
+      renderer.render(resolve,ortho);
+      return true;
+    }
+    function dispose() {
+      frame.dispose();occlusion.dispose();quad.dispose();
+      sample.material.dispose();resolve.material.dispose();
+    }
+    return {draw,dispose};
+  }
+
   async function create({canvas, world, progress, blocked, destinations, selectStudent, lost}) {
     if (!canvas.getContext('webgl2', {antialias:true, alpha:false, powerPreference:'high-performance'}))
       throw Error('当前浏览器没有可用的 WebGL 2');
@@ -533,8 +659,15 @@
     function jump() {
       return active && !aerial && motion.requestJump();
     }
+    let ambient;
     function renderFrame() {
-      renderer.render(scene,camera);
+      if(preset==='high') {
+        if(ambient===undefined) ambient=contactLight(T,renderer,env.skyColors);
+      } else if(ambient) {
+        ambient.dispose();
+        ambient=undefined;
+      }
+      if(!ambient?.draw(scene,camera)) renderer.render(scene,camera);
       if(showArms) sleeves.draw(renderer);
     }
     const walkers=window.PixelAvenue.pedestrians(T,world);
@@ -1017,6 +1150,7 @@
         labels.replaceChildren();
         cast.dispose();
         sleeves?.dispose();
+        ambient?.dispose();
         shade?.dispose();
         geo.dispose();
         disposeScene(scene,textures);
@@ -1043,5 +1177,5 @@
     });
     for(const item of resources) item.dispose();
   }
-  window.PixelScene3D = { create, disposeScene };
+  window.PixelScene3D = { create, disposeScene, contactLight };
 })();

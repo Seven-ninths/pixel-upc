@@ -2,15 +2,17 @@
 
 [唐岛湾实景版](https://seven-ninths.github.io/pixel-upc/realism/) · [备用入口](https://sun-jh-hh.github.io/pixel-upc-realism/realism/)
 
-[荟萃餐厅](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=huicui&v=3f1a5ec) · [宿舍庭院](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=dorm&v=3f1a5ec) · [荟萃路](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=avenue&v=3f1a5ec) · [南门主路](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=gate&v=3f1a5ec)
+[荟萃餐厅](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=huicui&v=a2e99e5) · [宿舍庭院](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=dorm&v=a2e99e5) · [荟萃路](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=avenue&v=a2e99e5) · [南门主路](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=gate&v=a2e99e5)
 
-步行、骑行及切换四季时都能看到更新后的树木、绿篱、铺装与建筑。树位、立面和停车位置按照片估算。近处的叶片和路缘分段会随画质与距离调整。
+步行、骑行及切换四季时都能看到更新后的树木、绿篱、铺装与建筑。
+
+从[主楼步道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=plaza&v=a2e99e5)看冬季树枝和绿篱，沿弧形门廊移动可观察天空与楼群在玻璃上的倒影。支持的设备在高清画质下会显示更细的近景接触阴影。树位、立面和停车位置按照片估算。近处的叶片和路缘分段会随画质与距离调整。
 
 冬季从主楼前的步道向右看，可以看见针叶树和分段绿篱。走进 8、9 号公寓的院子，可以沿宽树池和自行车停车带穿行。餐厅玻璃后的桌椅和顶灯为模拟布景。
 
 选择均衡或高清画质，在晴天下午背对太阳、低头看路面，可以看见随步伐移动的第一人称投影。
 
-[南堂方向木座](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=garden&v=3f1a5ec) · [华东路人行道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=huadong&v=3f1a5ec) · [18 号楼下通道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=passage18&v=3f1a5ec)
+[南堂方向木座](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=garden&v=a2e99e5) · [华东路人行道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=huadong&v=a2e99e5) · [18 号楼下通道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=passage18&v=a2e99e5)
 
 从图书馆往南堂走，路边的木座和拼石墙围出一块抬高的草地。华东路宿舍楼侧可看到分类收集站，18 号公寓下方可穿过四根金属柱之间的通道。设施点位和尺寸根据照片估算。
 
@@ -24,9 +26,9 @@
 
 从地面按住 **Shift** 连按三次 **G** 查看荟萃苑南阶，再依次看九号公寓、华东路人行道和十八号公寓。从地面反向切换第 7 至 9 次可看后勤服务大厅、十八号楼下通道和风华路警务室。冬季晴天可选 15:40 看午后斜阳，或选 20:20 看夜景。沿 18 号公寓靠 19 号公寓一端的步道，可以从四根挡车柱之间穿过楼下。
 
-从地面按住 **Shift** 反向切换 **G**，第 10、11 次分别查看主楼前和图书馆往南堂的步道。也可直接进入[主楼前林荫步道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=plaza&v=3f1a5ec)或[图书馆往南堂](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=nantang&v=3f1a5ec)，自由漫游时以冬季晴天 09:36 的第一人称视角开始。
+从地面按住 **Shift** 反向切换 **G**，第 10、11 次分别查看主楼前和图书馆往南堂的步道。也可直接进入[主楼前林荫步道](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=plaza&v=a2e99e5)或[图书馆往南堂](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=nantang&v=a2e99e5)，自由漫游时以冬季晴天 09:36 的第一人称视角开始。
 
-[图书馆夜景](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=library&v=3f1a5ec)从冬季 20:20 的广场开始。可以走上弧形台阶，沿玻璃外廊看门厅和西翼亮窗。入口的曲线、树木间距和灯光按照片估算，室内仅供从外面观看。已有学生存档会保留原位置和时间。
+[图书馆夜景](https://sun-jh-hh.github.io/pixel-upc-realism/realism/?view=3d&walk=library&v=a2e99e5)从冬季 20:20 的广场开始。可以走上弧形台阶，沿玻璃外廊看门厅和西翼亮窗。入口的曲线、树木间距和灯光按照片估算，室内仅供从外面观看。已有学生存档会保留原位置和时间。
 
 按 **G** 浏览 43 个视频机位，**Shift + G** 反向切换，**B** 返回地面。第 24 至 27 个机位依次为玉兰苑沿街、逸夫会议中心、文理楼和南门中轴。
 
@@ -34,4 +36,4 @@
 
 游戏入口在 `realism/`，存档保存在当前浏览器，与原版分别保存。建筑外观、店面与入口为示意。学校资料与地图来源可在地标卡片中查看。人物、课程和消费为游戏模拟。
 
-[实景版源码 3f1a5ec](https://github.com/Seven-ninths/pixel-upc/tree/3f1a5ec1c6093c010146009458d57fe67aaf76aa) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)
+[实景版源码 a2e99e5](https://github.com/Seven-ninths/pixel-upc/tree/a2e99e5bd847df213772c33ba99da23440fb76e9) · [原版源代码](https://github.com/Seven-ninths/pixel-upc/tree/main) · [模型来源与署名](realism/assets3d/README.md) · [Three.js 许可证](realism/assets3d/THREE-LICENSE.txt)

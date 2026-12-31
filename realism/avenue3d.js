@@ -180,7 +180,14 @@
       strip('room',5.44,2.13,.16,.33,0xb3b7b5);
       for(const y of [deck+.04,1.93,3.41,4.89,6.35]) {
         strip('joinery',y,-.017,.021,.025,metal);
-        block('joinery',a,y,front(a)-.043,.091,.077,.059,graphite);
+        // Point-fixing plates straddle each pane joint. Keep the arms
+        // flush against the glass and clear of the walking surface.
+        block('joinery',a,y,front(a)-.043,.068,.068,.055,graphite,theta);
+        if(y>1. && y<6.) for(const side of [-1,1]) {
+          const u=a+.087*side;
+          block('joinery',u,y,front(u)-.042,.161,.018,.023,steel,theta);
+          beam('columns',v(u,y,front(u)-.077),v(u,y,front(u)-.044),.024,metal);
+        }
       }
       block('joinery',a,3.42,front(a)-.022,.02,5.94,.028,metal);
       for(const z of [.48,1.44]) strip('light',6.32,z,.061,.42,0xffffff);
@@ -196,7 +203,11 @@
     for(let i=-2;i<=2;i++) {
       const x=gate+i*1.22;
       block('joinery',x,1.95,front(x)-.085,.081,3.01,.12,graphite);
-      if(i) block('joinery',x-Math.sign(i)*.14,1.64,front(x)-.22,.042,.84,.043,steel);
+      if(i) {
+        const u=x-Math.sign(i)*.14,n=front(u);
+        beam('columns',v(u,1.22,n-.21),v(u,2.06,n-.21),.023,steel);
+        for(const y of [1.28,2.]) beam('columns',v(u,y,n-.21),v(u,y,n-.02),.018,metal);
+      }
     }
     block('joinery',gate,3.38,n0-.24,5,.19,.42,graphite);
     block('joinery',gate,3.67,n0-2.46,6.42,.079,4.55,0x536c73);
@@ -231,16 +242,30 @@
       block('room',x,3.64,n,1.,.22,.24,0xa79d8d);
       block('light',x,3.17,n-.14,.72,.065,.12,0xffedd6);
     }
-    const foliage=new T.IcosahedronGeometry(1,1);
+    // Folded blades arch out from a common stem, with the tips bending
+    // towards the floor. One shared mesh for the entire row of pots.
+    const foliage=new T.BufferGeometry(),blades=[],triangles=[];
+    for(let j=0;j<=7;j++) {
+      const t=j/7,w=Math.pow(Math.sin(Math.PI*t),.76),k=j*3;
+      const y=.73*t+.27*Math.sin(2.48*t),z=.57*t*t;
+      blades.push(-w,y,z,w*.08,y+.066*w,z-.051*w,w,y,z);
+      if(j) triangles.push(k-3,k,k+1,k-3,k+1,k-2,k-2,k+1,k+2,k-2,k+2,k-1);
+    }
+    foliage.setAttribute('position',new T.Float32BufferAttribute(blades,3));
+    foliage.setIndex(triangles);
+    foliage.computeVertexNormals();
     for(const x of [-41,-38,-35.5,-30.7,-23.3,-21.5,-14.7,-12,-10.4]) {
       const n=front(x)+.68;
       beam('plants',v(x,deck,n),v(x,deck+.53,n),.208,0x858c89);
-      for(let k=0;k<27;k++) {
-        const az=k*2.4+x,r=.21+.24*Math.sin(k*4.31+x),h=1.58+.34*Math.cos(az*4);
+      beam('plants',v(x,deck+.486,n),v(x,deck+.535,n),.226,0xbab9ac);
+      beam('plants',v(x,deck+.536,n),v(x,deck+.543,n),.179,0x392e23);
+      for(let k=0;k<39;k++) {
+        const az=k*2.4+x,r=.18+.084*Math.sin(k*4.31+x),h=1.31+.26*Math.cos(az*4);
         const p=v(x+r*Math.cos(az),h,n+r*Math.sin(az));
         beam('plants',v(x,.94,n),p,.016,0x44502b);
-        const leaf=new T.Matrix4().makeRotationY(az).multiply(new T.Matrix4().makeRotationZ(.46+k*.069));
-        solid('leaves',foliage,leaf.scale(new T.Vector3(.052,.317,.024)).setPosition(p),k%3?0x386140:0x56744a);
+        const leaf=new T.Matrix4().makeRotationY(az+1.57).multiply(new T.Matrix4().makeRotationX(.32+.67*Math.sin(k*3.7)));
+        const span=.48+.16*Math.cos(k*2.18+x);
+        solid('leaves',foliage,leaf.scale(new T.Vector3(.045+.021*Math.sin(az*3),span,span*.89)).setPosition(p),k%3?0x386140:0x56744a);
       }
     }
     // Thin horizontal fins continue around the end of the west wing.
@@ -258,17 +283,32 @@
       const glass=name==='glass';
       const mat=glass?new T.MeshPhongMaterial({transparent:true,opacity:.175,depthWrite:false,
         shininess:83,specular:0x89a9b5}):surface(glow[name]);
+      if(name==='leaves') mat.side=T.DoubleSide;
       if(glass) mat.onBeforeCompile=shader=>{
-        shader.uniforms.libraryDay=sky.day;
-        shader.fragmentShader='uniform float libraryDay;\n'+shader.fragmentShader.replace(
+        Object.assign(shader.uniforms,{libraryDay:sky.day,libraryCover:sky.cloudCover,
+          librarySky:sky.clearSky,libraryHeights:sky.crownsXZ});
+        shader.fragmentShader='uniform float libraryDay,libraryCover; uniform sampler2D librarySky,libraryHeights;\n'+shader.fragmentShader.replace(
           '#include <opaque_fragment>',`
+          // The glass is curved. Convert the reflected direction back
+          // into world space before looking up the sky and the plaza.
           vec3 gaze=normalize(vViewPosition);
-          vec3 viewRay=reflect(-gaze,normal);
+          vec3 viewRay=inverseTransformDirection(reflect(-gaze,normal),viewMatrix);
+          vec3 origin=cameraPosition-inverseTransformDirection(gaze,viewMatrix)*length(vViewPosition);
           float grazing=pow(1.-abs(dot(gaze,normal)),3.);
-          float skyline=smoothstep(.04,.31,viewRay.y);
-          float linearLight=smoothstep(.83,.98,cos(viewRay.x*27.))*smoothstep(.03,.15,viewRay.y);
-          outgoingLight+=vec3(.43,.54,.61)*(.27+.41*skyline+linearLight*.31+libraryDay*skyline);
-          diffuseColor.a=.115+.55*grazing+.19*libraryDay;
+          vec2 skyUV=vec2(.42-atan(-viewRay.z,viewRay.x)*.159155,asin(clamp(viewRay.y,0.,1.))*.63662);
+          vec3 skyColour=texture2D(librarySky,skyUV).rgb;
+          vec3 reflected=mix(vec3(.129,.14,.136),skyColour*skyColour,smoothstep(-.12,.24,viewRay.y));
+          float silhouette=0.;
+          for(int i=1;i<=5;i++) {
+            vec3 p=origin+viewRay*float(i)*9.;
+            vec2 top=textureLod(libraryHeights,.5+p.xz/2048.,0.).rg*vec2(25.5,127.5);
+            float h=max(top.x,top.y);
+            silhouette=max(silhouette,smoothstep(-.63,1.13,h-p.y)*smoothstep(.18,1.7,p.y));
+          }
+          reflected=mix(reflected,vec3(.053,.079,.092),silhouette*.86);
+          reflected=mix(reflected,vec3(dot(reflected,vec3(.28,.57,.15))),libraryCover*.8);
+          outgoingLight=mix(outgoingLight*.41+.048,reflected,libraryDay);
+          diffuseColor.a=.077+.42*grazing+.315*libraryDay;
           #include <opaque_fragment>`);
       };
       const mesh=new T.InstancedMesh(shape,mat,items.length);
@@ -326,7 +366,12 @@
       for (let k=0;k<rows;k++) {
         for (let i=1;i<4;i++) box(start+(k+i/4)*w,y+10.7,579.34,.075,21.4,.175,0x596f7e);
       }
-      for (let j=0;j<5;j++) box((49+start)/2,y+j*4.28+3.1,579.33,rows*w,.078,.18,0x667b86);
+      for(let j=0;j<5;j++) {
+        const top=y+j*4.28+3.1;
+        // Paired blades project past the mullions on the south elevation.
+        box((49+start)/2,top,579.27,rows*w,.078,.34,0x51626e);
+        box((49+start)/2,top+.31,579.23,rows*w,.078,.41,0x768994);
+      }
     }
     // From the south the higher headhouse stands directly above the core.
     box(21,75.31,595,24,2.34,12,0x98a7b0);
