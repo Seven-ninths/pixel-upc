@@ -81,12 +81,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=a2e99e5', window.PixelArchitecture], ['avenue3d.js?v=a2e99e5', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=a2e99e5', window.PixelGrounds],
+      ['architecture3d.js?v=ba60770', window.PixelArchitecture], ['avenue3d.js?v=ba60770', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=ba60770', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=a2e99e5', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=a2e99e5', window.PixelPortrait], ['actors3d.js?v=a2e99e5', window.PixelActors3D],
-      ['world3d.js?v=a2e99e5', window.PixelWorld3D], ['paving3d.js?v=a2e99e5', window.PixelPaving3D],
+      ['landscape3d.js?v=ba60770', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=ba60770', window.PixelPortrait], ['actors3d.js?v=ba60770', window.PixelActors3D],
+      ['world3d.js?v=ba60770', window.PixelWorld3D], ['paving3d.js?v=ba60770', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -312,7 +312,7 @@
         fog.near+=haze*(6-fog.near);
         fog.far-=haze*Math.max(0, fog.far-483);
       }
-      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial);
+      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial,camera);
       // Street-level film views share the pedestrian shadow footprint.
       const wide=aerial && camera.position.y>13;
       const size=wide?170:high?34:43;

@@ -869,6 +869,34 @@
       if(stem) stem.paved=true;
       else tree(x,n,3.9+.26*Math.sin(n),true);
     }
+    // The winter photographs show low, multi-stemmed trees behind the
+    // clipped garden edge. Keep them within the beds, with an open strip
+    // at both ends. The exact positions are estimated, not surveyed.
+    for(const {ring} of sideGardens) {
+      const [[west,lo],[east],[,hi]]=ring;
+      for(let j=0,n=lo+2.6;n<hi-2.3;j++,n+=3.9) {
+        const x=east-2.02-.96*Math.cos(n*.4);
+        const u=n+.46*Math.sin(j*2.3+lo);
+        const p=point(T,world,x,0,u);
+        if(free(x,u,1.35) && !geo.blocked(p.x,p.z,0) && Math.abs(geo.height(p.x,p.z,0))<.067 &&
+          canopy.every(([e,y])=>(x-e)**2+(u-y)**2>10.9)) {
+          plants.push({x:p.x,z:p.z,base:0,length:2.31+.27*Math.sin(n*3.6),
+            kind:'alley',winterBare:true,ornamental:true});
+          canopy.push([x,u]);
+        }
+      }
+      // A second, lower ribbon of foliage is separated from the outer
+      // hedge by exposed soil. Leave gaps between the groups at the pines.
+      for(let n=lo+1.24;n<hi-1.1;n+=1.23) {
+        const x=west+6.58+.21*Math.sin(n*.35);
+        if(Math.sin(n*.59)<-.54 || !free(x,n,.96) ||
+          canopy.some(([e,y])=>(x-e)**2+(n-y)**2<1.54)) continue;
+        const p=point(T,world,x,0,n);
+        if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.063) continue;
+        plants.push({kind:'hedge',base:0,x:p.x,z:p.z,length:.32+.056*Math.cos(n*2.33),
+          bankAngle:world.northAngle+Math.PI/2,bronze:true});
+      }
+    }
     for(const t of existing.concat(plants)) {
       if(t.length<1) continue;
       const [x,n]=local(t);

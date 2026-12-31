@@ -976,7 +976,10 @@
     cladding=mix(cladding,vec3(.195,.307,.309),plinth*.86);
     cladding*=1.-.21*plinth*smoothstep(.8,1.,f.y);
     vec2 tiles=abs(fract(facadeUV*vec2(.79,1.62))-.5);
-    float lines=smoothstep(.484,.5,max(tiles.x,tiles.y))*(1.-smoothstep(.022,.19,fwidth(facadeUV.y)));
+    vec2 panelAA=max(fwidth(facadeUV)*vec2(.79,1.62),vec2(.0002));
+    vec2 seam=(1.-smoothstep(vec2(.002),.007+.52*panelAA,.5-tiles))*min(vec2(1.),.016/panelAA);
+    // Large rainscreen joints do not run through the brick courses.
+    float lines=max(seam.x,seam.y)*(1.-brick*(1.-endWall));
     float age=texture2D(stoneMap,facadeUV*.031).r;
     float panelNoise=roomHash(floor(facadeUV*vec2(.79,1.62)));
     cladding*=.76+.195*grain+.12*age+.088*panelNoise-.24*lines;
@@ -1000,6 +1003,13 @@
     cladding*=.93+.142*runoff+closeWall*(.28*(mineral-.5)+.109*(age-.5));
     cladding*=1.-.26*brick*mortar*(1.-smoothstep(.04,.21,fwidth(brickUV.y)));
     cladding*=mix(vec3(1.),vec3(.92,.967,1.),(1.-highDetail*.31)*smoothstep(.78,.97,f.y));
+    // Dust settles on the bottom course. On raised sunlit mortar edges
+    // the thin rim points towards the same sun as the balcony shadows.
+    float splash=1.-smoothstep(.06,.49,site.y+.155*(mineral-.5)+.23*(runoff-.5));
+    cladding*=mix(vec3(1.),vec3(.73,.69,.65),splash);
+    float lip=(fract(brickUV.y)-.5)*2.*mortar;
+    float relief=dot(n,solar)*solar.y*day*(1.-cloudCover);
+    cladding*=1.+brick*(1.-endWall)*lip*.47*max(0.,relief)*closeWall;
     vec3 stone=mix(cladding,diffuseColor.rgb,.085);
     vec3 eye=normalize(cameraPosition-site);
     vec3 ray=reflect(-eye,n);
@@ -1018,13 +1028,37 @@
     reflected+=vec3(.021,.045,.085)*skyHeight;
     // Trace the actual near canopy height field along the reflected ray.
     // A coarse ground bounce takes over below the foliage and at a distance.
-    float leaves=0.,opposite=0.,storeys=0.;
+    float leaves=0.,opposite=0.,storeys=0.,twigs=0.;
+    float winterGlass=winterSky*day*(1.-smoothstep(23.,56.,distance(cameraPosition,site)));
     if(pane>.01 && site.y<39. && day>.025 && ray.y<.78 && highDetail>.05) {
       for(int k=0;k<5;k++) {
         float t=3.5+float(k)*(2.9+float(k)*.72);
         vec3 hit=site+t*ray;
         vec2 heights=textureLod(crownsXZ,hit.xz/2048.+.5,0.).rg*vec2(25.5,127.5);
         float top=heights.x;
+        // A winter reflection crosses a vertical slice at the tree, not
+        // at the wall. Reproject the sampled trunk onto the reflected ray.
+        if(winterGlass>.02 && k<4 && hit.y<21. && opposite<.95) {
+          vec2 cell=floor((hit.xz+1024.)*.25);
+          vec4 stem=textureLod(stemsXZ,(cell+.5)/512.,0.)*255.;
+          if(stem.b>1.) {
+            vec2 centre=cell*4.-1022.+(stem.rg-128.)/12.;
+            vec2 delta=centre-site.xz;
+            float distanceAlong=dot(delta,ray.xz)/max(.28,dot(ray.xz,ray.xz));
+            float lateral=dot(delta,normalize(vec2(ray.z,-ray.x)));
+            float code=floor(stem.a+.5);
+            float kind=mod(code,8.);
+            float base=(floor(code/8.)-8.)*.5;
+            vec2 local=vec2(lateral,site.y+distanceAlong*ray.y-base)*(24./stem.b);
+            vec2 tile=vec2(mod(kind,4.),floor(kind*.25));
+            vec2 pt=(vec2(96.,4.)+local*56.)/192.;
+            if(distanceAlong>1. && min(pt.x,pt.y)>.01 && max(pt.x,pt.y)<.99) {
+              float lod=clamp(log2(1.+.041*(distanceAlong+distance(site,cameraPosition))),0.,2.6);
+              float ink=textureLod(reflectedTwigs,(tile+pt)/vec2(4.,2.),lod).r;
+              twigs=max(twigs,ink*(1.-opposite)*(1.-smoothstep(12.,21.,distanceAlong)));
+            }
+          }
+        }
         // Sample the first opposite roof, skipping grazing rays that
         // are still inside the facade's own two-metre map cell.
         float mass=smoothstep(1.7,3.4,t*dot(ray,n))*smoothstep(.25,1.7,hit.y)*
@@ -1041,6 +1075,7 @@
     }
     vec3 leafReflection=mix(vec3(.023,.048,.032),vec3(.091,.131,.065),skyHeight);
     reflected=mix(reflected,leafReflection,leaves*.84);
+    reflected=mix(reflected,vec3(.016,.018,.021),.84*twigs*winterGlass);
     reflected=mix(reflected,vec3(dot(reflected,vec3(.25,.61,.14)))*vec3(.87,.96,1.08),cloudCover*.63);
     float spec=pow(max(0.,dot(ray,solar)),185.);
     reflected+=vec3(1.,.81,.59)*spec*(1.-cloudCover)*(1.-leaves)*(1.-opposite)*.59;
@@ -1193,6 +1228,7 @@
         dining:{value:Number(/dining_/.test(name))},plinth:{value:Number(housing && / · base$/.test(name))},housing:{value:Number(housing)},stair:{value:Number(stair)},
         bayPanel:{value:profile?[profile.glass/2,profile.height/2,1,/lab$/.test(name) ? .3:.081]:[0,0,0,0]},
         solar:sky.sunDir,cloudCover:sky.cloudCover,crownsXZ:sky.crownsXZ,
+        winterSky:sky.winterSky,stemsXZ:{value:textures.stemsXZ},reflectedTwigs:{value:textures.reflectedTwigs},
         bayTone:{value:profile ? [16,8,0].map(shift=>((profile.tint>>shift)&255)**2/65025):[0,0,0]},
         stoneMap:{value:textures.stone},curtain:{value:Number(curtain)},brick:{value:Number(brick)}});
       shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell;')+'\n'+
@@ -1204,7 +1240,8 @@
         uniform float day,dusk,curtain,brick,ribbon,booth,stair,housing,gallery,library,plinth,dining;
         uniform vec4 bayPanel;
         uniform vec3 bayTone;
-        uniform sampler2D dayMap,eveMap,crownsXZ;
+        uniform sampler2D dayMap,eveMap,crownsXZ,stemsXZ,reflectedTwigs;
+        uniform float winterSky;
         uniform vec3 solar; uniform float cloudCover;
         float roomHash(vec2 p) {
           vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
