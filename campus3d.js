@@ -312,7 +312,7 @@
         fog.near+=haze*(6-fog.near);
         fog.far-=haze*Math.max(0, fog.far-483);
       }
-      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial);
+      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial,camera);
       // Street-level film views share the pedestrian shadow footprint.
       const wide=aerial && camera.position.y>13;
       const size=wide?170:high?34:43;

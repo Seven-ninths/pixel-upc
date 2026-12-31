@@ -875,6 +875,13 @@ test('主楼前的铺装、冬季树位和碰撞对齐，行人和自行车能�
   }
   const kerb=window.PixelPaving3D.kerbStones(T,new T.Scene(),world,courts,{},{});
   assert.ok(kerb.count>beds.length*12);
+  const normals=kerb.geometry.attributes.normal,face=new T.Vector3(),other=new T.Vector3();
+  assert.equal(kerb.geometry.index,null);
+  for(let k=0;k<normals.count;k+=3) {
+    face.fromBufferAttribute(normals,k);
+    assert.ok(Math.abs(face.length()-1)<1e-5);
+    for(const j of [1,2]) assert.ok(face.equals(other.fromBufferAttribute(normals,k+j)));
+  }
   const matrix=new T.Matrix4(),p=new T.Vector3();
   for(let i=0;i<kerb.count;i++) {
     kerb.getMatrixAt(i,matrix);
@@ -1192,4 +1199,36 @@ test('宿舍区收集站、消防栓挡住人物、车轮和镜头，站前步�
       for(const side of [-1,1]) assert.ok(geo.wheelClear(loc,p(x+side*.1,n)));
     }
   }
+});
+
+test('主楼东侧低分枝树和草根在四块种植区内，地面通道不被占用',()=>{
+  const origin=window.PixelAvenue.point(T,world,0,0,0);
+  const c=Math.cos(world.northAngle),s=Math.sin(world.northAngle);
+  const within=(x,z,margin)=>{
+    const u=x-origin.x,v=z-origin.z;
+    const east=u*c-v*s,north=-u*s-v*c;
+    return courts.sideGardens.find(({ring})=>{
+      const [[west,lo],[right],[,hi]]=ring;
+      return east>west+margin && east<right-margin && north>lo+margin && north<hi-margin;
+    });
+  };
+  const trees=courts.plants.filter(t=>t.ornamental);
+  assert.ok(trees.length>5);
+  for(const t of trees) assert.ok(t.winterBare && within(t.x,t.z,1) && geo.blocked(t.x,t.z,0));
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const update=window.PixelPaving3D.avenueDetail(T,scene,world,{}, {},courts);
+  const tiles=scene.children.filter(g=>g.name==='主楼东侧 · 林下草丛');
+  const m=new T.Matrix4(),beds=new Set();
+  for(const tile of tiles) for(let i=0;i<tile.count;i++) {
+    tile.getMatrixAt(i,m);
+    const bed=within(m.elements[12],m.elements[14],.13);
+    assert.ok(bed && Math.abs(m.elements[13])<.01);
+    beds.add(bed);
+  }
+  assert.equal(beds.size,4);
+  camera.position.copy(window.PixelAvenue.point(T,world,18,1.61,427));
+  update(camera,'high',false,.016,'clear','winter');
+  assert.ok(tiles.some(g=>g.visible) && tiles.some(g=>!g.visible));
+  update(camera,'low',false,.016,'clear','winter');
+  assert.ok(tiles.every(g=>!g.visible));
 });

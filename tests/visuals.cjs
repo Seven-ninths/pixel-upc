@@ -682,3 +682,111 @@ test('图书馆门厅的玻璃、幕墙连接件和弯曲叶片共用原有入�
   assert.equal(shader.uniforms.libraryHeights,sky.crownsXZ);
   assert.equal(shader.uniforms.libraryDay,sky.day);
 });
+
+test('街边与庭院的树井按井宽铺草，升降画质后草根始终在土层上',()=>{
+  const scene=new T.Scene(),eye=new T.Vector3(0,1.6,0);
+  const sites=[{x:2,z:-3,base:.017,row:true},{x:5,z:-6,base:.031,row:true,yard:true}];
+  const update=window.PixelPaving3D.understory(T,scene,sites,.49);
+  const patch=scene.children[0],m=new T.Matrix4(),p=new T.Vector3();
+  for(const level of ['high','low','medium']) {
+    update(eye,level,false,'winter');
+    if(level==='low') {assert.ok(!patch.visible);continue;}
+    assert.ok(patch.visible && patch.count===2);
+    sites.forEach(({x,z,base,yard},i)=>{
+      patch.getMatrixAt(i,m);
+      const width=yard?1:.64;
+      for(const axis of [0,2]) assert.ok(Math.abs(p.setFromMatrixColumn(m,axis).length()-width)<1e-6);
+      assert.equal(p.setFromMatrixColumn(m,1).length(),1);
+      assert.ok(p.set(0,.067,0).applyMatrix4(m).distanceTo(new T.Vector3(x,base+.067,z))<1e-6);
+    });
+  }
+});
+
+test('庭院与街道绿篱共用可平铺的叶簇纹理，远处按层级过滤',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene(),textures={crowns:new T.Texture(),stone:new T.Texture()};
+  window.PixelLandscape.grove(T,scene,[
+    {x:3,z:2,base:0,length:.6,kind:'hedge'},
+    {x:3,z:4,base:0,length:.5,kind:'hedge',hedgeAngle:0},
+    {x:8,z:6,base:0,length:.51,kind:'hedge',hedgeAngle:0,inBed:true}
+  ],textures,{},{value:0},{value:0});
+  const map=textures.sprigs;
+  assert.ok(map.isDataTexture && map.generateMipmaps);
+  assert.equal(map.minFilter,T.LinearMipmapLinearFilter);
+  assert.ok(map.wrapS===T.RepeatWrapping && map.wrapT===T.RepeatWrapping);
+  for(const name of ['校园 · 成片绿篱','华东路 · 修剪绿篱','主楼前 · 冬青树池']) {
+    const shader={vertexShader:'',fragmentShader:'',uniforms:{}};
+    scene.getObjectByName(name).material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.sprig.value,map);
+  }
+});
+
+test('玻璃倒影索引保留最近的落叶树、树形和离地高度，常绿树不占用枝干图',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene(),maps={crowns:new T.Texture(),stone:new T.Texture()};
+  const trees=[
+    {x:-.25,z:2.5,base:0,length:4,winterBare:true},
+    {x:2.25,z:2,base:.5,length:3,winterBare:true,ornamental:true},
+    {x:22,z:2,base:0,length:5}
+  ];
+  window.PixelLandscape.grove(T,scene,trees,maps,{},{value:0},{value:0});
+  const field=maps.stemsXZ.image;
+  const at=(x,z)=>{
+    const i=(Math.floor((z+1024)/4)*field.width+Math.floor((x+1024)/4))*4;
+    return Array.from(field.data.slice(i,i+4));
+  };
+  assert.deepEqual(at(2,2),[131,128,72,76]);
+  assert.deepEqual(at(-2,2),[149,134,96,64]);
+  assert.deepEqual(at(22,2),[0,0,0,0]);
+  const {data,width}=maps.reflectedTwigs.image;
+  for(const row of [0,192]) {
+    assert.ok(data[(row+15)*width+96]>220);
+    let twigs=0;
+    for(let y=66;y<148;y++) for(let x=8;x<188;x++)
+      if(Math.abs(x-96)>6 && data[(row+y)*width+x]) twigs++;
+    assert.ok(twigs>100);
+  }
+  const material=new T.MeshLambertMaterial({name:'学生公寓实景 · dorm'});
+  const sky={winterSky:{value:1}};
+  assert.ok(window.PixelArchitecture.apply(material,sky,maps));
+  const shader={uniforms:{},fragmentShader:'',vertexShader:''};
+  material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.winterSky,sky.winterSky);
+  assert.equal(shader.uniforms.stemsXZ.value,maps.stemsXZ);
+  assert.equal(shader.uniforms.reflectedTwigs.value,maps.reflectedTwigs);
+});
+
+test('镜头原地转身或改变视角时重新选取叶梢和远枝，背光处仍保留投影树枝',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.04,1000);
+  camera.position.set(0,1.61,0);
+  const update=window.PixelLandscape.grove(T,scene,[
+    {x:0,z:9,base:0,length:3,winterBare:true},
+    {x:0,z:146,base:0,length:3,winterBare:true},
+    {x:0,z:11,base:0,length:.5,kind:'hedge',hedgeAngle:0},
+    {x:16,z:-10,base:0,length:.5,kind:'hedge',hedgeAngle:0}
+  ],{crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
+  const tips=scene.getObjectByName('华东路 · 近景叶片');
+  const mid=scene.getObjectByName(tips.name+' · 中景');
+  const wood=scene.getObjectByName('荟萃路 · 冬季落叶树枝');
+  const outline=scene.getObjectByName('荟萃路 · 冬季落叶树枝 2 · 轮廓');
+  const look=()=>update(camera.position,430,'winter','high',false,camera);
+  look();
+  assert.ok(!tips.visible && !mid.visible && !outline.visible);
+  assert.ok(wood.visible && wood.castShadow);
+  camera.rotation.y=Math.PI;
+  look();
+  assert.ok(tips.visible && !mid.visible && outline.visible && wood.visible);
+  assert.deepEqual(tips.instanceMatrix.updateRanges,[{start:0,count:16}]);
+  const rev=tips.instanceMatrix.version;
+  camera.rotation.y+=.013;
+  look();
+  assert.equal(tips.instanceMatrix.version,rev);
+  camera.rotation.y=0;
+  camera.aspect=4;
+  camera.updateProjectionMatrix();
+  look();
+  assert.ok(!tips.visible && mid.visible && !outline.visible && wood.visible);
+  update(camera.position,430,'winter','high',true,camera);
+  assert.ok(outline.visible && !mid.visible && !tips.visible);
+});

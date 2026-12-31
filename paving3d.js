@@ -98,15 +98,28 @@
     kerb.receiveShadow=true;
     scene.add(kerb);
 
-    const blades=[],tints=[];
-    for(let i=0;i<6;i++) {
+    // The lawn is made of bent blades, with the lower, darker portion
+    // inside the tuft. Give each clump several fine low shoots.
+    const blades=[],tints=[],bladeIndices=[];
+    for(let i=0;i<9;i++) {
       const a=2.4*i,c=Math.cos(a),s=Math.sin(a);
-      const y=.058+.066*rnd(),lean=.036+.05*rnd();
-      const x=.029*c,z=.029*s;
-      blades.push(x-.012*s,0,z+.012*c,x+.012*s,0,z-.012*c,x+c*lean,y,z+s*lean);
-      tints.push(.32,.42,.23,.41,.47,.25,.97,1,.58);
+      const y=(.049+.075*rnd())*(i>=6?.59:1),lean=.043+.073*rnd();
+      const x=.023*c,z=.023*s,w=.0041+.0029*Math.cos(i*5.6),k=blades.length/3;
+      if(i>=6) {
+        // Short shoots below the main blades need only one triangle.
+        blades.push(x+w*s,0,z-w*c,x-w*s,0,z+w*c,x+c*lean,y,z+s*lean);
+        tints.push(.26,.32,.18,.33,.39,.22,.95,1,.73);
+        bladeIndices.push(k,k+1,k+2);
+        continue;
+      }
+      for(const [side,h,f,t] of [[-1,0,0,.32],[1,0,0,.46],[-.65,.72,.32,.96],[.64,.68,.39,.72],[0,1,1,1.23]]) {
+        blades.push(x+c*lean*f-side*w*s,y*h,z+s*lean*f+side*w*c);
+        tints.push(t*(.82+.19*h),t,t*(.57+.21*h));
+      }
+      bladeIndices.push(k,k+1,k+2,k+2,k+1,k+3,k+2,k+3,k+4);
     }
     const tuft=new T.BufferGeometry();
+    tuft.setIndex(bladeIndices);
     tuft.setAttribute('position',new T.Float32BufferAttribute(blades,3));
     tuft.setAttribute('color',new T.Float32BufferAttribute(tints,3));
     tuft.setAttribute('normal',new T.Float32BufferAttribute(blades.map((_,i)=>i%3===1?1:0),3));
@@ -120,7 +133,9 @@
           vec3 ground=instanceMatrix[3].xyz;
           float weight=1.-smoothstep(grassLimit*.62,grassLimit,distance(cameraPosition,ground));
           transformed.y*=weight;
-          transformed.x+=transformed.y*.22*sin(grassTime+ground.x*1.92+ground.z*.49);
+          float breeze=sin(grassTime+ground.x*1.92+ground.z*.49);
+          transformed.x+=transformed.y*.19*breeze;
+          transformed.z+=transformed.y*.094*sin(1.7*grassTime-ground.z*.56);
         `);
       shader.fragmentShader='uniform float wet;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=1.-.18*wet;').replace(
@@ -151,13 +166,30 @@
         patches.set('edge'+j,rough);
       }
     }
+    // Interrupted stretches of dry ground between the two rows of shrubs.
+    // Use the same plot boundaries as the paving mask and leave all the
+    // cross paths uncovered. Cull tiles with the same reach as the verge.
+    for(const {ring} of courts?.sideGardens||[]) {
+      const [[west,lo],[east],[,hi]]=ring;
+      for(let n=lo+.25;n<hi-.24;n+=.236) for(let x=west+.25;x<east-.24;x+=.236) {
+        const u=x+.214*(rnd()-.5),v=n+.214*(rnd()-.5);
+        const growth=.53+.34*Math.sin(.91*u+v)*Math.cos(1.69*v)+.23*Math.cos(2.63*u-v*.81);
+        if(rnd()>growth+.18) continue;
+        const key='garden:'+Math.floor(n/8)+':'+Math.floor(x/8);
+        if(!patches.has(key)) patches.set(key,[]);
+        patches.get(key).push({p:at(u,-.008,v),angle:6.283*rnd(),
+          size:.34+growth*.53+rnd()*.43,width:.68+rnd()*.61,
+          tone:.62+.67*rnd(),straw:.037+.093*(1-growth)});
+      }
+    }
     for(const [key,patch] of patches) {
       const grass=new T.InstancedMesh(tuft,leaf,patch.length);
       patch.forEach(({p,angle,size:h,width=h,tone,straw=0},i)=>{
         grass.setMatrixAt(i,matrix.makeRotationY(angle).scale(size.set(width,h,width)).setPosition(p));
         grass.setColorAt(i,color.setRGB((.19+straw)*tone,(.32+.24*straw)*tone,(.083+.105*straw)*tone));
       });
-      grass.name=key==='seat'?'南堂方向 · 座后草丛':'校园绿地 · 近景草叶';
+      grass.name=key==='seat'?'南堂方向 · 座后草丛':
+        String(key).startsWith('garden:')?'主楼东侧 · 林下草丛':'校园绿地 · 近景草叶';
       if(key==='seat') {
         // Avoid changing the tint or shader shared by roadside grass.
         grass.material=leaf.clone();
@@ -200,7 +232,8 @@
           }
           if(count>=garden.instanceMatrix.count) break;
           seed=(Math.imul(key,73856093)^Math.imul(i+1,19349663))>>>0;
-          const h=.75+.55*rnd(),tone=.74+.39*rnd();
+          const vigour=1.+.24*Math.sin(u*2.6+v)*Math.cos(v*1.9);
+          const h=(.65+.52*rnd())*vigour,tone=.69+.52*rnd();
           garden.setMatrixAt(count,matrix.makeRotationY(rnd()*6.283).scale(size.set(h,h,h)).setPosition(u,-.007,v));
           garden.setColorAt(count++,color.setRGB(.19*tone,.32*tone,.083*tone));
         }
@@ -217,7 +250,7 @@
     return (camera,quality,aerial,dt,weather,season)=>{
       breeze.value+=dt*(weather==='wind'?5:2);
       const reach=range.value=aerial || quality==='low' ? 0 : quality==='high' ? 19 : 12;
-      leaf.color.set(season==='autumn'?0xffcb8e:season==='winter'?0xc9af94:0xffffff);
+      leaf.color.set(season==='autumn'?0xffcb8e:season==='winter'?0xf2c2a3:0xffffff);
       if(bed) bed.material.color.set(season==='winter'?0xdaa57f:season==='autumn'?0xeac17b:0x95cf8d);
       refreshGarden(camera.position,reach);
       for(const patch of groups)
@@ -270,6 +303,8 @@
 
   // A complete well per instance. The four bevelled sides and the soil
   // share one mesh, with the same outer dimensions as the original insets.
+  const wellSize=well=>well.row && !well.yard?.64:1;
+
   function treeWells(T,wells,angle,textures,sky) {
     const vertices=[],colors=[],indices=[],surface=[];
     const profile=[[.885,.049,.39],[.885,.103,.71],[.897,.115,.99],
@@ -323,7 +358,12 @@
         float speckle=(pebble-.5)*(1.-smoothstep(.3,1.7,fwidth(granule.x)+fwidth(granule.y)));
         rim*=.85+.32*chips+.34*speckle;
         float contact=.27+.73*smoothstep(.16,.64,length(q));
-        float earthTone=(.21+.93*grain+.96*chips+1.24*speckle)*contact*(1.-.43*smoothstep(.71,.885,edge));
+        vec2 grit=site*56.;
+        float flint=fract(52.982*fract(dot(floor(grit),vec2(.06711,.005837))));
+        vec2 local=fract(grit)-.5;
+        float pebbleEdge=1.-smoothstep(.045,.194,dot(local,local));
+        float gravel=pebbleEdge*smoothstep(.38,.9,flint)*(1.-smoothstep(.49,1.43,fwidth(grit.x)));
+        float earthTone=(.18+.94*grain+.87*chips+1.12*speckle+.86*gravel)*contact*(1.-.43*smoothstep(.71,.885,edge));
         diffuseColor.rgb*=mix(rim,earthTone,bed.z)*(1.-wet*mix(.22,.42,bed.z));
         `);
     };
@@ -333,7 +373,7 @@
     wells.forEach(({x,z,base,row,yard},i)=>{
       // The broad square surrounds in the residence yards are about two
       // paving courses wider than the narrow pits in the brick pavement.
-      const side=row && !yard ? .64 : 1;
+      const side=wellSize({row,yard});
       m.makeRotationY(angle).scale(scale.set(side,1,side)).setPosition(x,base,z);
       mesh.setMatrixAt(i,m);
     });
@@ -378,10 +418,23 @@
     patch.count=0;patch.visible=false;
     patch.receiveShadow=true;patch.frustumCulled=false;
     scene.add(patch);
-    const props=wells.map(({x,z,base},i)=>({
-      x,z,m:new T.Matrix4().makeRotationY(angle+i%4*Math.PI/2)
-        .scale(new T.Vector3(1,.79+.32*random(),1)).setPosition(x,base,z)
-    }));
+    // Keep the scale origin on the soil plane at 6.6 cm. Scaling in
+    // the shader leaves the instance transform anchored to the well.
+    mat.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        float w=length(instanceMatrix[0].xyz);
+        float pattern=sin(dot(instanceMatrix[3].xz,vec2(7.13,2.77)));
+        float growth=.91+.21*pattern;
+        transformed.y=.067+(transformed.y-.067)*growth*w;
+      `);
+    };
+    patch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const props=wells.map((well,i)=>{
+      const {x,z,base}=well,w=wellSize(well);
+      return {x,z,m:new T.Matrix4().makeRotationY(angle+i%4*Math.PI/2)
+        .scale(new T.Vector3(w,1,w)).setPosition(x,base,z)};
+    });
     const last=new T.Vector3(Infinity,0,0);
     let previous;
     return (eye,quality,aerial,season)=>{
@@ -392,7 +445,11 @@
       for(const {x,z,m} of props) if((x-eye.x)**2+(z-eye.z)**2<reach*reach)
         patch.setMatrixAt(patch.count++,m);
       patch.visible=patch.count>0;
-      if(patch.visible) patch.instanceMatrix.needsUpdate=true;
+      if(patch.visible) {
+        patch.instanceMatrix.clearUpdateRanges();
+        patch.instanceMatrix.addUpdateRange(0,patch.count*16);
+        patch.instanceMatrix.needsUpdate=true;
+      }
     };
   }
 
@@ -526,17 +583,23 @@
         }
         if(sidewalk) slab*=.76+.24*smoothstep(0.,.28,min(1.32-lab.y,southLimit));
         if(landing || sidewalk || plaza || shoulder) {
-          vec2 grit=floor(q*153.);
+          vec2 grit=floor(mat2(.872,.49,-.49,.872)*q*203.);
           float mica=mineralGrain(grit);
-          slab*=(plaza?1.03:1.14)+(mica-.5)*.48*(1.-smoothstep(.32,1.9,153.*max(stamp.x*pitch.x,stamp.y*pitch.y)));
+          slab*=(plaza?1.03:1.14)+(mica-.5)*.48*(1.-smoothstep(.32,1.9,203.*max(stamp.x*pitch.x,stamp.y*pitch.y)));
         }
         // Fine aggregate survives a few metres beyond the mica. Attenuate
         // both the sand and the chamfer before they become subpixel.
         float footprint=max(stamp.x*pitch.x,stamp.y*pitch.y);
-        float sand=mineralGrain(floor(q*58.+.34));
-        float detail=1.-smoothstep(.007,.033,footprint);
+        // Small mineral flecks have a continuous outline and no
+        // alignment with slab courses under the low winter sun.
+        vec2 stoneSite=mat2(.607,-.795,.795,.607)*q*92.;
+        vec2 cell=floor(stoneSite);
+        float seedStone=mineralGrain(cell);
+        vec2 crumb=fract(stoneSite)-.5+.31*(vec2(fract(seedStone*13.),fract(seedStone*31.))-.5);
+        float sand=(seedStone-.5)*(1.-smoothstep(.04,.27,dot(crumb,crumb)));
+        float detail=1.-smoothstep(.005,.021,footprint);
         float bevel=(1.-smoothstep(.004,.013+.45*footprint,min(edges.x*pitch.x,edges.y*pitch.y)));
-        slab*=.58+fleck*.62+.215*wear+detail*(.29*(sand-.5)+.134*bevel);
+        slab*=.62+fleck*.57+.193*wear+detail*(.34*sand+.094*bevel);
         if(plaza) slab*=vec3(1.086,1.048,1.027);
         original=slab*ao*(1.-.55*max(seam.x,seam.y));
       }
@@ -601,14 +664,19 @@
     }
     for(const i of [0,3*stride]) {
       for(let j=1;j<stride-1;j++) {
-        if(i) index.push(i,i+j+1,i+j);
+        if(!i) index.push(i,i+j+1,i+j);
         else index.push(i,i+j,i+j+1);
       }
     }
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
-    geometry.setIndex(index);geometry.computeVertexNormals();
+    geometry.setIndex(index);
+    // Split the normals at the bevels and end caps of the shared block.
+    // Interpolating through them bends the lighting along the flat sides.
+    const stone=geometry.toNonIndexed();
+    stone.computeVertexNormals();
+    geometry.dispose();
     const ground=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
     function row(a,b,width,height,raised=false) {
       const delta=b.clone().sub(a),length=delta.length();
@@ -636,8 +704,13 @@
     }
     // The individual roadside stones are streamed around the camera.
     // The base edge strip remains in the road mesh at every distance.
-    for(const {ring} of courts?.sideGardens||[]) for(let i=1;i<ring.length;i++)
-      row(ground(...ring[i-1]),ground(...ring[i]),.155,.11,true);
+    for(const {ring} of courts?.sideGardens||[]) {
+      const [[west,lo],[east],[,hi]]=ring;
+      const half=.155/2;
+      // Butt the two short runs into the long ones at the corners.
+      for(const x of [west,east]) row(ground(x,lo-half),ground(x,hi+half),2*half,.11,true);
+      for(const n of [lo,hi]) row(ground(west+half,n),ground(east-half,n),2*half,.11,true);
+    }
     const permanent=blocks.length;
     // Follow mapped ground-level roads, cut back from every junction and
     // pedestrian path. Keep the separately modelled avenue and stairs clear.
@@ -659,7 +732,17 @@
         shader.fragmentShader.replace('#include <color_fragment>',`
           #include <color_fragment>
           float grain=texture2D(paver,stonePos.xz*1.17+stonePos.y).r;
-          diffuseColor.rgb*=(.57+.85*grain)*(1.-.22*wet);`);
+          // The pale granite darkens towards the road. Broad stains follow
+          // the bottom edge while stone chips stay fixed in world space.
+          vec2 face=stonePos.xz+stonePos.y*vec2(.78,-.63);
+          float chips=texture2D(paver,face*4.83).r;
+          float foot=smoothstep(.013,.097,stonePos.y+(grain-.5)*.045);
+          float grime=(1.-foot)*(.18+.36*chips);
+          vec2 sand=face*199.;
+          float fleck=fract(52.982*fract(dot(floor(sand),vec2(.06711,.005837))));
+          float fade=1.-smoothstep(.51,2.4,max(fwidth(sand.x),fwidth(sand.y)));
+          float tone=.59+.78*grain+.35*(chips-.5)+.47*fade*(fleck-.5);
+          diffuseColor.rgb*=tone*(1.-grime)*(1.-wet*(.17+.17*grime));`);
     };
     const cells=new Map();
     for(const [m,c] of streamed) {
@@ -671,7 +754,7 @@
     const limit=Math.ceil(113/48);
     const capacity=[...cells.values()].map(tile=>tile.length).sort((a,b)=>b-a)
       .slice(0,(limit*2+1)**2).reduce((a,b)=>a+b,0);
-    const mesh=new T.InstancedMesh(geometry,mat,blocks.length+capacity);
+    const mesh=new T.InstancedMesh(stone,mat,blocks.length+capacity);
     mesh.count=blocks.length;
     mesh.name='人行道 · 分段花岗岩路缘';
     blocks.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
@@ -1267,7 +1350,14 @@
           // An irregular line of exposed soil softens the lawn edge at eye level.
           float turf=smoothstep(.39,.61,plot.r+.095*(noiseValue-.5));
           float edge=1.-smoothstep(.05,.4,abs(plot.r-.5));
-          vec3 yard=mix(limestone*.87,lawnColor*(.93+.14*noiseValue),turf);
+          // The grass and its litter share the same garden mask. Break up
+          // patches of exposed soil and straw without colouring the paths.
+          float thatch=texture2D(grain,groundUV*1.67).r;
+          float coverage=smoothstep(.22,.72,noiseValue*.61+thatch*.39);
+          vec3 lawnBed=lawnColor*(.77+.39*thatch+.16*(noiseValue-.45));
+          vec3 mulch=vec3(.122,.077,.04)*(.61+.84*thatch);
+          lawnBed=mix(lawnBed,mulch,(.21+.47*winterSky)*(1.-coverage));
+          vec3 yard=mix(limestone*.87,lawnBed,turf);
           yard=mix(yard,vec3(.115,.083,.045)*(.66+.62*noiseValue),edge*.56);
           diffuseColor.rgb=mix(diffuseColor.rgb,yard*contactAO*(1.-.19*edge),smoothstep(.05,.96,plot.g));
           // Unmarked resilient surface between the graduate residences and
@@ -1496,7 +1586,7 @@
       if (Math.abs(base)<.15) wells.push({x:tree.x,z:tree.z,base});
     }
     if (wells.length) scene.add(treeWells(T,wells,world.northAngle,textures,sky));
-    const yards=understory(T,scene,wells.filter(t=>t.yard),world.northAngle);
+    const yards=understory(T,scene,wells,world.northAngle);
     // Paint crosswalks inside the two long avenue carriageways only.
     for (const road of world.roads) {
       if (road.name!=='光华大道' || road.width<4.8) continue;
