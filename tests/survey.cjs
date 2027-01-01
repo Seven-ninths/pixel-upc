@@ -917,7 +917,7 @@ test('木座后的草丛留在石墙内侧，切到低画质、航拍或离开�
 test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、前轮与镜头',()=>{
   const {eastWalk,point,walkStart}=window.PixelAvenue;
   const p=(x,n)=>point(T,world,x,0,n);
-  for(const name of ['nantang','plaza','library']) {
+  for(const name of ['nantang','plaza','library','grove']) {
     const spawn=walkStart(T,world,geo,name);
     assert.ok(spawn && !collisionAt(spawn.x,spawn.y));
   }
@@ -1231,4 +1231,43 @@ test('主楼东侧低分枝树和草根在四块种植区内，地面通道不�
   assert.ok(tiles.some(g=>g.visible) && tiles.some(g=>!g.visible));
   update(camera,'low',false,.016,'clear','winter');
   assert.ok(tiles.every(g=>!g.visible));
+});
+
+test('南堂步道旁低楼四面防穿，挑檐挡镜头，横穿花园的道路仍可骑行',()=>{
+  const {eastWalk,point}=window.PixelAvenue;
+  const p=(x,n)=>point(T,world,x,0,n),b=eastWalk.annex;
+  const dest=window.PixelAvenue.walkStart(T,world,geo,'grove');
+  const origin=geo.to3D(dest,0);
+  assert.ok(origin.distanceTo(p(86.55,573.36))<.01);
+  for(const t of trunksInModel.concat(courts.plants)) {
+    if(t.length<1) continue;
+    const local=new T.Vector3(t.x,0,t.z).sub(p(b.x,b.n)).applyAxisAngle(new T.Vector3(0,1,0),-world.northAngle);
+    assert.ok(Math.abs(local.x)>b.halfWidth+b.eave.x || Math.abs(local.z)>b.halfLength+b.eave.n);
+  }
+  const core=window.PixelPaving3D.seatWall(T,new T.Scene(),world,eastWalk,{}).children[0];
+  const m=new T.Matrix4();
+  let slats=0;
+  for(let i=0;i<core.count;i++) {
+    core.getMatrixAt(i,m);
+    if(Math.abs(m.elements[1])>.001) slats++;
+  }
+  assert.equal(slats,21);
+  for(const [dx,dn] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const at=gap=>p(b.x+dx*(b.halfWidth+gap),b.n+dn*(b.halfLength+gap));
+    const edge=at(1.04),inside=at(-.01);
+    assert.ok(!geo.blocked(edge.x,edge.z,0));
+    for(const y of [0,.57]) assert.ok(geo.blocked(inside.x,inside.z,y));
+    assert.ok(!geo.wheelClear(geo.toMap(edge.x,edge.z),at(.57)));
+    const dir=inside.clone().sub(edge).normalize();
+    edge.y=1.55;
+    const distance=geo.cameraDistance(edge,dir,3);
+    assert.ok(distance<1.04);
+    edge.y=3.02;
+    assert.ok(geo.cameraDistance(edge,dir,3)<distance-.35);
+  }
+  for(let n=561;n<=574;n+=.2) {
+    const q=p(114.2,n);
+    assert.ok(!geo.blocked(q.x,q.z,0),'crossing '+n);
+    assert.ok(geo.wheelClear(geo.toMap(q.x,q.z),p(114.2,n+.1)),'wheel '+n);
+  }
 });

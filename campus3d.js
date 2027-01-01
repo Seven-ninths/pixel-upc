@@ -312,7 +312,6 @@
         fog.near+=haze*(6-fog.near);
         fog.far-=haze*Math.max(0, fog.far-483);
       }
-      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial,camera);
       // Street-level film views share the pedestrian shadow footprint.
       const wide=aerial && camera.position.y>13;
       const size=wide?170:high?34:43;
@@ -382,6 +381,8 @@
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
       }
+      // Update the sun before testing offscreen branches for visible shadows.
+      trees?.(aerial?anchor:camera.position,low ? 220 : aerial ? reach : high ? 600 : 430,season,quality,aerial,camera);
       bay.update(anchor,dt,weather);
       terraces(camera,quality);
       grounds(minutes,camera,quality);

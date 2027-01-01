@@ -532,6 +532,10 @@
     // the mapped footway to the hall, with breaks for its side paths.
     shoulder:[[131.5,574.68],[133.1,575.46],[135.5,579.05],[155.33,579.54],
       [213.34,581.89],[284.4,585.09]],
+    // The low buff facade is seen past the timber seat. Its rear extent
+    // is inferred from the space between existing trees and the cross path.
+    annex:{x:106.85,n:563.18,halfWidth:2.56,halfLength:2.62,height:3.98,
+      eave:{x:.52,n:.455,bottom:2.80,top:3.24}},
     wall:{x:87.7,n:568.21,halfWidth:.205,halfLength:3.52,height:1.29},
     terrace:{x:91.5,n:568.74,halfWidth:3.56,halfLength:2.54,height:.37},
     seat:{x:91.55,n:571.62,halfWidth:3.28,halfLength:.305,height:.48}
@@ -734,8 +738,8 @@
     }
     // Plant the open ground beyond the raised bed in loose groups,
     // leaving the two side paths and existing canopies undisturbed.
-    for(const [x,n,h] of [[99.2,565.3,3.38],[100.6,553.9,4.17],[105.8,554.7,3.65],
-      [107.2,563.5,3.72],[120,566,3.29],[123.5,561,4.21],[120,557,3.46],
+    for(const [x,n,h] of [[97.9,561.9,3.38],[100.6,553.9,4.17],[105.8,554.7,3.65],
+      [120,566,3.29],[123.5,561,4.21],[120,557,3.46],
       [128.7,558.9,3.93],[133,553,3.52],[93.7,551.2,3.25]]) {
       const count=plants.length;
       tree(x,n,h);
@@ -752,6 +756,16 @@
         if(canopy.some(([u,v])=>(x-u)**2+(y-v)**2<1.52)) continue;
         plants.push({x:p.x,z:p.z,base:0,length:.67+.17*Math.sin(4*j+i),kind:'hedge',foundation:true});
       }
+    }
+    // Low, irregular groups below the eaves. Leave the grille and the
+    // transverse path clear, including the two existing plane trees.
+    const annex=eastWalk.annex;
+    for(const [u,v,h] of [[-3.38,-2.32,.62],[-3.31,-1.66,.49],[-3.42,2.19,.65],
+      [-2.8,2.92,.57],[-1.99,3.29,.43],[1.86,-3.4,.53],[1.22,-3.37,.71]]) {
+      const x=annex.x+u,n=annex.n+v;
+      if(!free(x,n,.75) || canopy.some(([e,y])=>(x-e)**2+(n-y)**2<1.2)) continue;
+      const p=point(T,world,x,0,n);
+      plants.push({x:p.x,z:p.z,base:0,length:h,kind:'hedge',foundation:true});
     }
     // Along the east side of the forecourt the photographs show two
     // interrupted rows of dressed stone beds. Fit to existing stems, in
@@ -1479,6 +1493,7 @@
   // arbitrary world coordinates or start a student session.
   function walkStart(T,world,geo,key) {
     const pose=key==='nantang'?[79.1,573.39,1.79]:
+      key==='grove'?[86.55,573.36,1.94]:
       key==='garden'?[96.7,573.87,-2.38]:key==='huadong'?[-221.5,352.83,.8]:
       key==='passage18'?[-129.87,335.07,3.1]:
       key==='huicui'?[-229.7,370.4,-1.29]:key==='dorm'?[-219,384,1.04]:

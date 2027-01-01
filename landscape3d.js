@@ -301,7 +301,9 @@
       const offset=p.length/3;
       for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
         const rx=u-.5,rz=(v-.45)*(i===0?.88:.56)+.08;
-        p.push(rx*cs-rz*sn,(v-.5)*(i===0?.43:.83),rx*sn+rz*cs);
+        // Twist the tip off the stem plane without adding triangles.
+        const curl=rx*(v-.24)*(.36-.21*i);
+        p.push(rx*cs-(rz+curl)*sn,(v-.5)*(i===0?.43:.83)-curl,rx*sn+(rz+curl)*cs);
         uv.push(u,v);
       }
       idx.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
@@ -364,13 +366,14 @@
     function push(x,z,base,height,width,color,angle,kind,shrub,bare,phase) {
       trunks.push({x,z,base,height,width,phase,r:color.r,g:color.g,b:color.b,angle,kind,shrub,bare});
     }
-    let dormant=false;
-    function update(anchor,quality,aerial,winter) {
+    let dormant=false,lastView=-1;
+    function update(anchor,quality,aerial,winter,view) {
       if(dormant!==winter) { dormant=winter;range.value=0; }
       const next=quality==='low'?0:quality==='high'?69:48;
       mesh.visible=next>0 && !aerial;
       if(!mesh.visible){range.value=0;return;}
-      if(range.value===next && prev.distanceToSquared(anchor)<6*6) return;
+      if(range.value===next && lastView===view.revision && prev.distanceToSquared(anchor)<6*6) return;
+      lastView=view.revision;
       range.value=next;
       prev.copy(anchor);
       mesh.count=0;
@@ -379,6 +382,9 @@
         const {x,z,base,height:h,width:w,angle,shrub,kind}=tree;
         const reach=next*(shrub?.57:1)+13;
         if((x-anchor.x)**2+(z-anchor.z)**2>reach*reach) continue;
+        // The sprays do not cast shadows. Include the outermost leaf and
+        // retain a margin for camera motion between frustum updates.
+        if(!view.intersects(x,base+h*(shrub?.28:.622),z,.57*w+.32*h)) continue;
         seed=(x*233817+z*841.1)>>>0;
         const count=shrub?10:32;
         for(let j=0;j<count && mesh.count<max;j++) {
@@ -531,14 +537,25 @@
   // Widen the stem gradually at ground level. Buttress ridges taper back
   // into the existing trunk, so the collision grid and canopy stay aligned.
   function rootFlare(T) {
-    const points=[],indices=[],sides=20;
-    for(const [y,r,relief] of [[-.03,1.46,.68],[.048,1.27,.64],[.12,1.09,.36],[.27,1.03,.17],[.48,.93,.07],[.68,.68,.04]]) {
+    // Asymmetric ribs taper toward the stem, and run into the soil
+    // at different heights. Bury the skirt even on a shallow slope.
+    const points=[],indices=[],sides=32;
+    const ribs=[[.27,.67],[1.34,.44],[2.07,.56],[3.42,.85],[4.8,.61],[5.56,.33]];
+    const rings=[[-.068,1.16,1.19],[.008,1.12,1.12],[.047,1.09,.72],[.118,1.045,.39],
+      [.214,1.012,.21],[.363,.966,.087],[.526,.87,.032],[.69,.68,0]];
+    for(const [y,r,relief] of rings) {
       const offset=points.length/3;
       for(let j=0;j<sides;j++) {
         const a=j*Math.PI*2/sides;
-        const ridge=Math.pow(.5+.5*Math.cos(5*a+y*2+.7*Math.sin(3*a)),2);
-        const radius=r+relief*(ridge*.88+.13*Math.sin(3*a+.5));
-        points.push(Math.cos(a)*radius,y,Math.sin(a)*radius);
+        let ridge=0;
+        for(const [angle,length] of ribs) {
+          const d=a-angle+.16*Math.sin(angle*3.61+y*4.1);
+          const affinity=Math.max(0,Math.cos(d));
+          ridge+=length*affinity**(22-16*y);
+        }
+        const radius=r+relief*(ridge+.045*Math.sin(3*a+.5));
+        const rise=Math.min(.025,Math.max(0,y*.49))*Math.sin(5*a+1.7*y)*relief;
+        points.push(Math.cos(a)*radius,y+rise,Math.sin(a)*radius);
         if(!offset) continue;
         const i=offset+j,k=offset+(j+1)%sides;
         indices.push(i-sides,i,k,k,k-sides,i-sides);
@@ -551,13 +568,30 @@
   }
 
   function fork(T) {
-    const g=new T.CylinderGeometry(.18,1,1,7,4,true);
-    const p=g.attributes.position;
-    for(let i=0;i<p.count;i++) {
-      const a=p.getY(i)+.5;
-      p.setX(i,p.getX(i)+Math.sin(a*5.9)*.51);
-      p.setZ(i,p.getZ(i)+Math.sin(a*3.6)*.91);
+    // Each instance is stretched along local Y by the length of a limb.
+    // Sweep two thinner offshoots out of the same gently bent centreline.
+    const positions=[],indices=[];
+    const centre=t=>[Math.sin(t*5.9)*.51,t-.5,Math.sin(t*3.6)*.91];
+    function ring([x,y,z],r,sides,connect) {
+      const k=positions.length/3;
+      for(let i=0;i<sides;i++) {
+        const a=2*Math.PI*i/sides;
+        positions.push(x+r*Math.sin(a),y,z+r*Math.cos(a));
+        if(!connect) continue;
+        const p=k+i,q=k+(i+1)%sides;
+        indices.push(p-sides,q-sides,p,p,q-sides,q);
+      }
     }
+    for(let i=0;i<5;i++) ring(centre(i/4),1-.82*i/4,6,i>0);
+    for(const [t,a] of [[.31,1.17],[.52,4.34]]) {
+      const [x,y,z]=centre(t),dx=Math.sin(a),dz=Math.cos(a);
+      ring([x,y,z],.48,4,false);
+      ring([x+dx*3.4,y+.21,z+dz*3.4],.32,4,true);
+      ring([x+dx*9-dz*1.7,y+.39,z+dz*9+dx*1.7],.056,4,true);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.setIndex(indices);
     g.computeVertexNormals();
     return g;
   }
@@ -595,6 +629,10 @@
           100+rand()*155,j%3?0:1);
       }
     }
+    // Colour the transparent texels as well, so alpha-tested mip levels
+    // do not acquire a black fringe on sunlit shoots.
+    for(let i=0;i<pixels.length;i+=4)
+      if(!pixels[i+3]) pixels[i]=pixels[i+1]=pixels[i+2]=153;
     const texture=new T.DataTexture(pixels,size,size);
     texture.generateMipmaps=true;
     texture.magFilter=T.LinearFilter;
@@ -609,7 +647,7 @@
     let seed=8162;
     const rand=()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
     const pos=[],rgb=[],uv=[],indices=[],outline=[];
-    const wood=new T.Color(0x504035),deep=new T.Color(0x213829),sun=new T.Color(0x92a376);
+    const wood=new T.Color(0x504035),deep=new T.Color(0x233a24),sun=new T.Color(0xa0ac69);
     function vertex(p,c,u=.5,v=.5) {
       uv.push(u,v);
       pos.push(p.x,p.y,p.z);
@@ -648,13 +686,13 @@
         for(let k=0;k<15;k++) {
           const u=.12+k*.062,sign=k%2?1:-1;
           const root=u<.52?origin.clone().lerp(elbow,u/.52):elbow.clone().lerp(end,(u-.52)/.48);
-          const size=(.095+.092*rand())*(1-.5*t);
+          const size=(.081+.087*rand())*(1-.44*t);
           const tip=root.clone().addScaledVector(out,size*.94).addScaledVector(side,size*sign*(1.14-u*.8));
           tip.y+=size*(-.46+.97*rand()+.53*t+.23*Math.sin(a*5));
           const width=side.clone().multiplyScalar(.3+.19*rand()).addScaledVector(out,-sign*(.40-.26*u));
           width.y=rand()*.87-.435;
           width.multiplyScalar(size);
-          const color=tone.clone().multiplyScalar(.75+.46*rand());
+          const color=tone.clone().multiplyScalar(.86+.53*rand());
           const top=color.clone().lerp(sun,.32+.24*Math.cos(a*3.2+k*1.4));
           const middle=root.clone().lerp(tip,.5);
           middle.y+=size*(rand()-.54)*.18;
@@ -666,7 +704,13 @@
             vertex(edge,color,.5+v*.5,.5);
             vertex(tip.clone().addScaledVector(width,.65*v),top,.5+v*.5,1);
           }
-          indices.push(b,b+3,b+1,b+1,b+3,b+4,b+1,b+4,b+2,b+2,b+4,b+5);
+          // Fold around the twig spine rather than presenting a broad,
+          // flat strip to the eye. Distant trees keep the four corners.
+          const spine=middle.clone().addScaledVector(out,.061*size);
+          spine.y-=size*(.14+.12*Math.sin(k*2.63+a));
+          const q=vertex(spine,color.clone().lerp(deep,.31),.5,.5);
+          for(const [l,r] of [[0,3],[3,4],[4,5],[5,2],[2,1],[1,0]])
+            indices.push(b+l,b+r,q);
           outline.push(b,b+3,b+2,b+2,b+3,b+5);
         }
       }
@@ -680,13 +724,13 @@
     const distant=new T.BufferGeometry();
     for(const [name,attr] of Object.entries(geometry.attributes)) distant.setAttribute(name,attr);
     distant.setIndex(outline);
-    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:needles(T),alphaTest:.34});
+    const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:needles(T),alphaTest:.39});
     // Very small needles scatter light through both sides. Keep the crown
     // shaded at its base while avoiding black planes at grazing angles.
     mat.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
-        normal=normalize(normal+.72*mat3(viewMatrix)*vec3(0.,1.,0.));`);
+        normal=normalize(normal+.88*mat3(viewMatrix)*vec3(0.,1.,0.));`);
     };
     const layers=[geometry,distant].map(geo=>{
       const layer=new T.InstancedMesh(geo,mat,trees.length);
@@ -698,19 +742,19 @@
       return layer;
     });
     const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0})=>{
-      const w=length*(.79+rand()*.37);
+      const w=length*(.74+rand()*.43);
       const m=new T.Matrix4().makeRotationY(rand()*6.28).scale(new T.Vector3(w,length,w*(1+.18*Math.cos(.87*x+z)))).setPosition(x,base,z);
       m.elements[4]=length*leanX;
       m.elements[6]=length*leanZ;
       return m;
     });
-    const last=new Uint8Array(trees.length);
-    return (eye,quality,aerial,reach)=>{
+    const last=new Uint8Array(trees.length),bounds=foliageBounds(geometry,matrices);
+    return (eye,quality,aerial,reach,view)=>{
       const near=aerial||quality==='low'?0:quality==='high'?85:48;
       let changed=false;
       for(let i=0;i<trees.length;i++) {
         const d=(eye.x-trees[i].x)**2+(eye.z-trees[i].z)**2;
-        const level=d>(reach+15)**2?0:d<near*near?1:2;
+        const level=d>(reach+15)**2 || (view && !view.caster(bounds[i]))?0:d<near*near?1:2;
         if(level!==last[i]) changed=true;
         last[i]=level;
       }
@@ -728,21 +772,34 @@
     };
   }
 
-  // A conservative view shared by the batches that never cast shadows.
+  // Tree shapes are shared. Transform each bounding sphere once and
+  // allow for the slight shear that gives the trunk its inclination.
+  function foliageBounds(geometry,matrices) {
+    geometry.computeBoundingSphere();
+    return matrices.map(m=>{
+      const sphere=geometry.boundingSphere.clone().applyMatrix4(m);
+      sphere.radius*=1.1;
+      return sphere;
+    });
+  }
+
+  // A conservative view shared by the foliage batches.
   // The margin covers 1.5 m of travel and a 6 degree turn between updates.
   function foliageView(T) {
     const frustum=new T.Frustum(),projection=new T.Matrix4(),matrix=new T.Matrix4();
     const position=new T.Vector3(),orientation=new T.Quaternion(),bounds=new T.Sphere();
-    let enabled=false;
+    let enabled=false,shadows=false;
+    const light=new T.Vector3(),allowance=new Float32Array(6);
     return {
       revision:0,
-      update(camera) {
+      update(camera,sun) {
         if(!camera) {
           if(enabled) this.revision++;
           enabled=false;
           return;
         }
-        if(enabled && projection.equals(camera.projectionMatrix) &&
+        if(enabled && shadows===!!sun && (!sun || light.distanceToSquared(sun)<.000025) &&
+          projection.equals(camera.projectionMatrix) &&
           position.distanceToSquared(camera.position)<2.25 &&
           Math.abs(orientation.dot(camera.quaternion))>.99863) return;
         enabled=true;
@@ -751,7 +808,24 @@
         position.copy(camera.position);
         projection.copy(camera.projectionMatrix);
         frustum.setFromProjectionMatrix(matrix.multiplyMatrices(projection,camera.matrixWorldInverse));
+        // Sweep the sphere away from the sun through the full depth of
+        // the street shadow camera. The angular margin includes sun motion.
+        shadows=!!sun;
+        if(sun) {
+          light.copy(sun);
+          for(let i=0;i<6;i++)
+            allowance[i]=240*Math.max(0,.115-frustum.planes[i].normal.dot(light));
+        }
         this.revision++;
+      },
+      caster({center,radius}) {
+        if(!enabled) return true;
+        const margin=radius+1.7+.11*center.distanceTo(position);
+        for(let i=0;i<6;i++) {
+          const pad=shadows?allowance[i]:0;
+          if(frustum.planes[i].distanceToPoint(center)<-margin-pad) return false;
+        }
+        return true;
       },
       intersects(x,y,z,radius) {
         if(!enabled) return true;
@@ -820,6 +894,7 @@
     };
     let seed=2149;
     const random=()=>(seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+    const evergreen=new T.Color(0x334730);
     const colors=[0x506e36,0x647a3c,0x496641,0x627e43,0x365d40,0x728747];
     // Use tapered wood in the near field. The atlas contains painted trunks
     // which form dark wedge shapes when multiple crown layers intersect.
@@ -828,7 +903,10 @@
     for (const tree of trees) {
       const {x,z,base,length} = tree;
       const id = Math.floor(x/84)*4096+Math.floor(z/84)+(tree.winterBare?1e7:0);
-      if(tree.conifer) continue;
+      if(tree.conifer) {
+        limbs.push({...tree,radius:tree.radius||.18,angle:x*.68-z*.312});
+        continue;
+      }
       if(tree.winterBare) bareTrees.push(tree);
       if(tree.foundation) {shrubs.push(tree);continue;}
       if(tree.hedgeAngle!==undefined) {clipped.push(tree);continue;}
@@ -838,10 +916,13 @@
       const shrub=tree.kind==='hedge' || tree.kind==='flowers';
       const phase=tree.winterBare||shrub ? crownPhase(x,z) : .12;
       const cx=x+(tree.leanX||0)*length*1.48,cz=z+(tree.leanZ||0)*length*1.48;
-      const height = Math.min(19, length*(2.12+random()*.51));
-      const width = height*(shrub ? 1.74 : .81+random()*.55);
+      // Vary the ratio of crown width to height without changing the
+      // planting positions or the seeded colour sequence of adjacent trees.
+      const habit=shrub?0:Math.sin(x*1.73-z*.41)*Math.cos(z*2.33+x*.71);
+      const height = Math.min(19, length*(2.12+random()*.51)*(1+.076*habit));
+      const width = height*(shrub ? 1.74 : (.81+random()*.55)*(1-.22*habit));
       color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
-      if(!shrub&&!tree.winterBare) color.lerp(new T.Color(0x284336),.56);
+      if(!shrub&&!tree.winterBare) color.lerp(evergreen,.43+.13*habit);
       const leafColor=color.clone();
       if (tree.kind==='blossom') color.set(random()<.54 ? 0xe99b96 : 0xffc1b4);
       if (tree.kind==='flowers') color.set(random()<.54 ? 0xa64934 : 0x86452c);
@@ -859,9 +940,12 @@
         const size=width*(twig ? .49+.071*offset : .884+random()*.139);
         const branchHeight=.11+random()*.14;
         for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
-          const side=(u-.5)*size;
-          const across=twig ? (.244-.069*v+.023*offset)*width : lean*(v-.34)*height;
-          const elevation=shrub ? (v-.34) : twig ? branchHeight+.078*offset+.675*v : v*(.957+.067*offset);
+          const tip=offset*v*(twig?.084:.052);
+          const side=(u-.5+tip)*size;
+          const across=twig ? (.244-.069*v+.041*offset)*width : lean*(v-.34)*height;
+          const slope=(u-.5)*v*Math.sin(a*2.43+angle+habit);
+          const elevation=shrub ? (v-.34) : twig ? branchHeight+.089*offset+.675*v+.129*slope :
+            v*(.957+.067*offset)+.112*slope;
           p.push(cx+dx*side-dz*across,base+height*elevation,cz+dz*side+dx*across);
           const atlasY=.004+.992*v;
           uv.push(((tile%2)+.004+.992*u)*.5,((tile>>1)+atlasY)*.5);
@@ -928,15 +1012,16 @@
       if (detail===reach && dormant===winter && near.distanceToSquared(anchor)<49) return;
       detail=reach;dormant=winter;near.copy(anchor);
       wood.count=roots.count=0;
-      if(reach) for (const {x,z,base,length,angle,radius:foot,bare,leanX=0,leanZ=0} of limbs.near(anchor,reach)) {
+      if(reach) for (const {x,z,base,length,angle,radius:foot,bare,leanX=0,leanZ=0,conifer} of limbs.near(anchor,reach)) {
         const d2=(x-anchor.x)**2+(z-anchor.z)**2;
         if (d2>reach*reach) continue;
         if (d2<40**2 && roots.count<roots.instanceMatrix.count) {
-          const r=Math.min(.184,foot);
-          m.makeRotationY(angle).scale(size.set(r,1,r)).setPosition(x,base+.055,z);
+          const r=Math.min(.224,foot);
+          m.makeRotationY(angle).scale(size.set(r,1,r)).setPosition(x,base,z);
+          m.elements[4]=leanX;m.elements[6]=leanZ;
           roots.setMatrixAt(roots.count++,m);
         }
-        if(winter && bare) continue;
+        if(conifer || (winter && bare)) continue;
         for(let k=0;k<3;k++) {
           const a=angle+k*2.094+.261*Math.sin(angle*3+k);
           const radius=Math.min(.088,length*.027);
@@ -958,11 +1043,11 @@
       }
     }
     return (anchor,reach,season,quality,aerial,camera) => {
-      view.update(aerial?null:camera);
+      view.update(aerial?null:camera,quality==='low'?null:sky.sunDir?.value);
       const winter=season==='winter';
       sky.crownsXZ?.value?.setDormant?.(winter);
       updateLimbs(anchor,quality,aerial,winter);
-      updatePines?.(anchor,quality,aerial,reach);
+      updatePines?.(anchor,quality,aerial,reach,view);
       for(const update of crowns) update(anchor,winter,quality,aerial,reach,view);
       hedges?.(anchor,quality,aerial,winter,view);
       avenue?.(anchor,quality,aerial,winter,view);
@@ -971,7 +1056,7 @@
       borders?.(anchor,quality,aerial,winter,view);
 
       if(textures.whitewash) textures.whitewash.value=winter?1:0;
-      sprays.update(anchor,quality,aerial,winter);
+      sprays.update(anchor,quality,aerial,winter,view);
       petals.value=season==='spring' ? 1 : 0;
       autumn.value=season==='autumn' ? 1 : 0;
       if (season==='spring') hue.value.setRGB(1.24,1.19,.91);
@@ -1080,13 +1165,22 @@
     // branch generator seed or grow another set of leaves for distant trees.
     function dryLeaf(p,az,scale) {
       const i=vertices.length/3,c=Math.cos(az),s=Math.sin(az);
-      const tone=new T.Color(variant===1?0xb3753c:0xce904c).multiplyScalar(.92+.26*Math.sin(az*13));
-      for(const [u,v,w] of [[0,0,0],[-.68,.5,-.24],[0,.54,.15],[.71,.62,-.09],[-.27,1.07,.21],[.22,1.34,.29]]) {
-        vertices.push(p.x+scale*(c*u-s*w),p.y-scale*v,p.z+scale*(s*u+c*w));
-        colors.push(tone.r,tone.g,tone.b);
+      // A dry plane leaf hangs by one corner. Give the lobes uneven
+      // silhouettes and a darker crease where the blade has folded.
+      const tone=new T.Color(variant===1?0xb87941:0xc58249);
+      const curl=Math.sin(az*13),hue=.97+.24*curl;
+      const rim=[[0,0,0],[-.36,.26,-.08],[-.68,.69,-.25],[-.29,.63,.016],
+        [-.42,1.02,.12],[-.12,.94,.19],[.18,1.33,.26],[.32,.79,.055],
+        [.65,.87,-.12],[.46,.39,-.06]];
+      for(const [u,v,w] of [[0,.55,.24],...rim]) {
+        const fold=w+.34*curl*u*v,tilt=u+.22*v*Math.sin(az*3);
+        vertices.push(p.x+scale*(c*tilt-s*fold),p.y-scale*v,p.z+scale*(s*tilt+c*fold));
+        const light=hue*(.92+.26*v-.5*w-.11*u);
+        colors.push(tone.r*light,tone.g*light,tone.b*light);
       }
-      for(const [a,b,c] of [[0,1,2],[0,2,3],[1,4,2],[2,4,5],[2,5,3]]) {
-        indices.push(i+a,i+b,i+c);backs.push(i+c,i+b,i+a);
+      for(let j=0;j<rim.length;j++) {
+        const a=i+1+j,b=i+1+(j+1)%rim.length;
+        indices.push(i,a,b);backs.push(b,a,i);
       }
     }
     function fork(p,az,len,tilt,r,order) {
@@ -1203,6 +1297,7 @@
       return m;
     });
     const roots=trees.map(({x,z},i)=>({x,z,i})),byRoot=treeTiles(roots);
+    const bounds=foliageBounds(g,matrices);
     for(const layer of [near,far,outline]) {
       layer.castShadow=layer!==outline;
       layer.receiveShadow=true;
@@ -1226,7 +1321,7 @@
         if(layer===outline) {
           const tree=trees[i];
           if(!view.intersects(x,tree.base+tree.length*1.35,z,tree.length*2.7)) continue;
-        }
+        } else if(!view.caster(bounds[i])) continue;
         layer.setMatrixAt(layer.count++,matrices[i]);
       }
       for(const layer of [near,far,outline]) {
@@ -1635,9 +1730,16 @@
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.325,.244)*(.33+fleck),.74*peel);
         diffuseColor.rgb=mix(diffuseColor.rgb,ochre,autumn);
         float lime=whitewash*(1.-smoothstep(1.108,1.13,barkSite.y+.117*(fleck-.5)+.035*(fissures-.5)+.066*sin(barkSite.x+barkSite.z)));
-        float chips=smoothstep(.32,.506,ridges+.52*(fissures-.48));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.86,.78)*(.73+.49*fleck),lime*(.28+.72*chips));
-        diffuseColor.rgb*=.57+.43*smoothstep(.005,.73,barkSite.y);
+        float chips=smoothstep(.309,.518,.73*ridges+.27*splits+.52*(fissures-.48));
+        // Powder builds up along the brush stroke but leaves the creases
+        // exposed near the roots. Soil splashes darken only the bottom band.
+        float height=barkSite.y+.155*(fleck-.5)+.075*(splits-.5);
+        float soil=1.-smoothstep(.017,.19,height);
+        float lip=1.-smoothstep(.038,.132,abs(height-1.115));
+        float deposit=lime*(.23+.77*chips)*(1.-.89*soil-.13*lip);
+        vec3 paint=vec3(.844,.831,.781)*(.59+.51*fleck+.21*ridges);
+        diffuseColor.rgb=mix(diffuseColor.rgb,paint,deposit);
+        diffuseColor.rgb*=mix(vec3(.42,.31,.24),vec3(1.),smoothstep(.008,.34,height));
         `);
     };
   }

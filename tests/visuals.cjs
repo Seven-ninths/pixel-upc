@@ -790,3 +790,63 @@ test('镜头原地转身或改变视角时重新选取叶梢和远枝，背光�
   update(camera.position,430,'winter','high',true,camera);
   assert.ok(outline.visible && !mid.visible && !tips.visible);
 });
+
+test('近景树根延伸到土层下方，倾斜树干与针叶树均有根部，原地转身补齐枝叶',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene();
+  const update=window.PixelLandscape.grove(T,scene,[
+    {x:0,z:-4,base:.14,length:3.1,radius:.16,winterBare:true,leanX:.05,leanZ:-.04},
+    {x:1,z:-4,base:0,length:3.6,radius:.17,conifer:true},
+    {x:0,z:32,base:0,length:3,radius:.14}
+  ],{crowns:new T.Texture(),stone:new T.Texture()},{},{value:0},{value:0});
+  const camera=new T.PerspectiveCamera(60,1,.05,120);
+  camera.position.y=1.6;
+  const draw=(aerial=false)=>update(camera.position,110,'winter','high',aerial,camera);
+  draw();
+  const roots=scene.getObjectByName('近景树根'),sprays=scene.getObjectByName('近景枝叶');
+  assert.equal(roots.count,3);
+  const m=new T.Matrix4();
+  let tilted=false;
+  for(let i=0;i<roots.count;i++){
+    roots.getMatrixAt(i,m);
+    if(m.elements[13]<.1) continue;
+    tilted=true;
+    assert.ok(Math.abs(m.elements[4]-.05)<1e-6 && Math.abs(m.elements[6]+.04)<1e-6);
+    const g=roots.geometry;
+    g.computeBoundingBox();
+    assert.ok(g.boundingBox.min.y<-.05 && g.boundingBox.max.y>.5);
+  }
+  assert.ok(tilted);
+  assert.equal(sprays.count,0);
+  camera.rotation.y=Math.PI;
+  draw();
+  assert.equal(sprays.count,32);
+  draw(true);
+  assert.equal(roots.count,0);
+  draw();
+  assert.equal(roots.count,3);
+});
+
+test('背后的树仍可投影到步道，太阳转向后只剔除不可见的树冠，低画质不依赖阴影',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.05,120);
+  cam.position.y=1.6;
+  const light=new T.Vector3(0,.07,1).normalize();
+  const update=window.PixelLandscape.grove(T,scene,[
+    {x:0,z:31,length:3,base:0,winterBare:true},
+    {x:1,z:32,length:3,base:0,conifer:true}
+  ],{crowns:new T.Texture(),stone:new T.Texture()},{sunDir:{value:light}},{value:0},{value:0});
+  function counts(quality='high'){
+    update(cam.position,150,'winter',quality,false,cam);
+    return ['荟萃路 · 冬季落叶树枝','主楼步道 · 常绿针叶树'].map(name=>
+      scene.children.filter(o=>o.name.startsWith(name) && o.visible).reduce((count,o)=>count+o.count,0));
+  }
+  assert.deepEqual(counts(),[1,1]);
+  light.z=-light.z;
+  assert.deepEqual(counts(),[0,0]);
+  light.z=-light.z;
+  assert.deepEqual(counts('low'),[0,0]);
+  cam.rotation.y=Math.PI;
+  assert.deepEqual(counts('low'),[1,1]);
+  assert.deepEqual(counts(),[1,1]);
+});
