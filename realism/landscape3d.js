@@ -1150,12 +1150,22 @@
           if(i===0) continue;
           const lo=k+j,hi=k+(j+1)%sides;
           indices.push(lo-sides,hi-sides,lo,lo,hi-sides,hi);
-          if(r>=.0033) structure.push(lo-sides,hi-sides,lo,lo,hi-sides,hi);
-          // Three-sided, two-segment silhouette at long range. Keep the
-          // actual knots of the full tree so the canopy does not pop.
+          // Retain all the unions between the scaffold and young wood.
+          // Reuse every other ring on the long curved scaffold, and only
+          // three facets on the main leader. Keep the lateral twigs.
+          const older=sides>=6,edge=older?2:1;
+          if(older && (j%2 || j>=6)) continue;
+          const other=k+(j+edge)%(older?6:sides);
+          if(r>=.0033 || (chain.length===4 && r>=.0027)) {
+            const step=chain.length===11?2:1;
+            if(i%step===0) {
+              const gap=step*sides;
+              structure.push(lo-gap,other-gap,lo,lo,other-gap,other);
+            }
+          }
           const joint=chain.length===11?4:2;
-          if(r>=.008 && j<6 && !(j%2) && (i===joint || i===chain.length-1)) {
-            const step=(i===joint?joint:i-joint)*sides,other=k+(j+2)%6;
+          if(r>=.008 && (i===joint || i===chain.length-1)) {
+            const step=(i===joint?joint:i-joint)*sides;
             skeleton.push(lo-step,other-step,lo,lo,other-step,other);
           }
         }
@@ -1190,7 +1200,7 @@
       // Successive bends turn upwards. Laterals start at actual knots.
       for(let j=0;j<segments;j++) {
         const t=j/(segments-1);
-        const heading=az+turn*t+(rand()-.5)*.89;
+        const heading=az+turn*t+(rand()-.5)*(order===2?.64:.86);
         // Elbows splay out above head height, then the tips bend up.
         const lift=spreading && order===2 ? (j===0?-.29:.24*Math.sin(3.5*t)) : 0;
         // Plane tree scaffolds arch outwards and turn up at the end.
@@ -1202,6 +1212,9 @@
         chain.push(chain[j].clone().addScaledVector(dir,len/segments*(.77+.46*rand())));
       }
       if(order===2) {
+        // Soften angular elbows without separating the offshoots at
+        // their base. The mirrored view in the glass uses the same chain.
+        for(let j=1;j<segments;j++) chain[j].lerp(chain[j-1].clone().lerp(chain[j+1],.5),.24);
         const soft=[p];
         for(let j=1;j<chain.length;j++) {
           const from=chain[j-1],to=chain[j];
@@ -1282,7 +1295,7 @@
       return geometry;
     }
     const mat=new T.MeshLambertMaterial({vertexColors:true});
-    bark(mat,textures);
+    bark(mat,textures,true);
     const near=new T.InstancedMesh(g,mat,trees.length);
     const far=new T.InstancedMesh(reduced(structure),mat,trees.length);
     const outline=new T.InstancedMesh(reduced(skeleton),mat,trees.length);
@@ -1597,7 +1610,11 @@
                     +texture2D(sprig,uvw.xy,-.32).rg*weights.z;
           float sun=sin(site.x*3.51+site.z*2.36+site.y*4.7);
           float warmth=blade.g-.5+.22*sun;
-          float light=max(.23,2.55*blade.r-.201);
+          // Clipped tips catch the sun. A smaller second scale of paired
+          // leaves breaks up the continuous dark faces between the shoots.
+          vec2 fineUV=vec2(uvw.x+.71*uvw.z,uvw.y-.51*uvw.z)*2.13;
+          float tips=texture2D(sprig,fineUV).r;
+          float light=max(.24,2.43*blade.r-.136)*(.70+.76*tips);
           diffuseColor.rgb*=light*(1.+vec3(.53,.16,-.21)*warmth);`);
     };
     // Keep the same silhouettes and normals. Stride by three (coprime to
@@ -1676,13 +1693,15 @@
         core.visible=core.count>0;
       }
       litter?.(eye,winter && !aerial && quality!=='low' && d<42 ? (quality==='high'?36:24) : 0);
-      core.material.color.set(winter?(rust?0xffffff:square?0xffe8bc:0xffebcc):rust?0x80ff86:0xffffff);
+      core.material.color.set(winter?(rust?0xffebe0:square?0xffe8bc:0xffebcc):rust?0x80ff86:0xffffff);
+      if(winter) core.material.color.multiplyScalar(rust?1.49:square?1.18:1.08);
       const reach=quality==='high'?33:21;
       if(aerial || quality==='low' || d>=reach) {
         tips.visible=middle.visible=false;
         return;
       }
       leaves.color.set(winter?(rust?0xffffff:square?0xffdf9f:0xffebcb):rust?0x80ff86:0xffffff);
+      if(winter && rust) leaves.color.multiplyScalar(1.29);
       if(lastReach!==reach || lastView!==view.revision || previous.distanceToSquared(eye)>=2.25) {
         lastView=view.revision;
         previous.copy(eye);lastReach=reach;
@@ -1714,9 +1733,9 @@
     };
   }
 
-  function bark(mat,textures) {
+  function bark(mat,textures,branches=false) {
     textures.whitewash ??= {value:0};
-    mat.customProgramCacheKey=()=>'bark';
+    mat.customProgramCacheKey=()=>branches?'branches':'bark';
     mat.onBeforeCompile=shader=>{
       shader.uniforms.whitewash=textures.whitewash;
       shader.uniforms.woodGrain={value:textures.stone};
@@ -1725,6 +1744,14 @@
         #include <begin_vertex>
         #ifdef USE_INSTANCING
           barkSite=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+          ${branches?`
+          // Keep subpixel woody shoots continuous against the bright sky.
+          // Only compensate in perspective, never widen leaves or shadows.
+          float range=length(cameraPosition-barkSite);
+          float scale=max(.35,length(instanceMatrix[1].xyz));
+          float radius=min(.019,max(0.,range-4.)*.00029);
+          transformed+=normal*radius/scale*step(color.r,.24)*step(.5,-projectionMatrix[2][3]);
+          `:''}
         #else
           barkSite=(modelMatrix*vec4(position,1.)).xyz;
         #endif

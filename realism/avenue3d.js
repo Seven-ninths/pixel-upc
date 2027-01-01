@@ -490,6 +490,14 @@
     const width=Math.hypot(u-x,v-y);
     return [x+t*(u-x)-(v-y)*offset/width,y+t*(v-y)+(u-x)*offset/width];
   }
+  // Keep the metalwork, head centre and collision cylinders on the same
+  // projected lines, including the small skew on the Huadong Road row.
+  const walkLamps=walks.flatMap(walk=>[-1,1].flatMap(sign=>
+    Array.from({length:5},(_,i)=>{
+      // Set the north row into the hedge, clear of the service hall route.
+      const t=(i+.5)/5,edge=walk===walks[2] && sign<0 && i>0?4.54:3.52;
+      return {walk,sign,t,edge,foot:along(walk,t,sign*edge),head:along(walk,t,sign*(edge-1.31))};
+    })));
   // Match the existing OSM polygons by projected centre and land cover.
   // A missing or shifted way is skipped, never replaced by a guessed rectangle.
   // The way numbers allow a map refresh without relying on array order.
@@ -1266,21 +1274,45 @@
       put(parts,bed,.5,0,.065,len,.159,2.66,0xb8bcb4);
       put(parts,bed,.5,0,.153,len-.28,.08,2.35,0x648747);
     }
+    // Single-arm walkway luminaires. A curved stay rises tangentially
+    // from the post. Keep the heads over the path and the bases outside it.
+    const rods=[],up=new T.Vector3(0,1,0),white=0xd7d9d4,alloy=0x989fa1;
+    for(const {walk,t,sign,edge,foot:[x,n],head:[hx,hn]} of walkLamps) {
+      const at=(r,y)=>new T.Vector3(x+(hx-x)*r/1.31,y,-n-(hn-n)*r/1.31);
+      function tube(a,b,diameter,tint) {
+        const axis=b.clone().sub(a);
+        const m=new T.Matrix4().makeRotationFromQuaternion(
+          new T.Quaternion().setFromUnitVectors(up,axis.clone().normalize()));
+        m.scale(new T.Vector3(diameter,axis.length(),diameter)).setPosition(a.clone().lerp(b,.5));
+        rods.push([m,new T.Color(tint)]);
+      }
+      tube(at(0,.04),at(0,4.94),.106,white);
+      tube(at(0,.044),at(0,.265),.15,alloy);
+      tube(at(0,.244),at(0,.31),.164,white);
+      tube(at(0,4.93),at(0,4.996),.081,0x4b5056);
+      put(parts,walk,t,sign*edge,.068,.26,.074,.26,0x7e8183);
+      for(const y of [3.82,3.916,4.012]) tube(at(0,y),at(0,y+.027),.139,alloy);
+      tube(at(0,4.48),at(1.06,4.755),.067,white);
+      let last=at(0,4.03);
+      for(let j=1;j<=5;j++) {
+        const q=j/5,next=at(.821*q*q,4.03+1.06*q-.397*q*q);
+        tube(last,next,.033,white);
+        last=next;
+      }
+      put(parts,walk,t,sign*(edge-1.31),4.772,.25,.095,.886,0x50595f);
+      put(parts,walk,t,sign*(edge-1.31),4.72,.243,.027,.876,alloy);
+      put(lights,walk,t,sign*(edge-1.31),4.692,.202,.032,.702,0xe6e1cd);
+      lamps.push(point(T,world,hx,4.62,hn));
+    }
+    const steel=new T.InstancedMesh(new T.CylinderGeometry(.46,.54,1,10),new T.MeshLambertMaterial(),rods.length);
+    rods.forEach(([m,c],i)=>{steel.setMatrixAt(i,m);steel.setColorAt(i,c);});
+    steel.name='公寓步道 · 圆杆与弧形撑臂';
+    steel.castShadow=steel.receiveShadow=true;
+    frame.add(steel);
     const iron=0x353c41;
     for (const walk of walks) {
       const span=Math.hypot(walk[2]-walk[0],walk[3]-walk[1]);
       for(const sign of [-1,1]) {
-        for (let i=0;i<5;i++) {
-          const t=(i+.5)/5;
-          // Lamp head and bracket with warm luminous underside.
-          put(parts,walk,t,sign*3.52,2.4,.105,4.8,.105,iron);
-          put(parts,walk,t,sign*3.52,.36,.19,.72,.19,iron);
-          put(parts,walk,t,sign*2.87,4.78,.105,.1,1.3,iron);
-          put(parts,walk,t,sign*2.21,4.78,.38,.13,1.02,iron);
-          put(lights,walk,t,sign*2.21,4.69,.31,.065,.98,0xffefd0);
-          const [x,y]=along(walk,t,sign*2.21);
-          lamps.push(point(T,world,x,4.62,y));
-        }
         for(const t of [.25,.65]) {
           for(const d of [-1,1]) put(parts,walk,t+d*.68/span,sign*3.92,.225,.08,.45,.5,iron);
           for (let i=-1;i<=1;i++) put(parts,walk,t,sign*3.92+i*.16,.46,2.05,.07,.145,0x985f3d);
@@ -1582,5 +1614,5 @@
         bearing:Math.atan2(target[0]-eye[0],target[2]-eye[2])};
     });
   }
-  window.PixelAvenue={lobby,foyer,eastWalk,walkStart,canopy,point,precincts,bicycleSites,paths,pedestrians,viewpoints,towerBase,build,planting};
+  window.PixelAvenue={walkLamps,lobby,foyer,eastWalk,walkStart,canopy,point,precincts,bicycleSites,paths,pedestrians,viewpoints,towerBase,build,planting};
 })();

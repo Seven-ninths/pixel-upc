@@ -785,24 +785,6 @@
     bank.box(2.39,2.93,.525,2.13,.15,.14,0xe4d9c5);
     bank.box(2.39,2.49,.506,2,.04,.054,0x928f87);
     for(let j=0;j<3;j++) bank.box(2.55,.07+j*.105,.985-j*.22,3.27,.119,.26,0x848583);
-    // Mix dark, light and warm textiles, leaving a few empty hangers.
-    const cloth=['#474847','#cac4bb','#394452','#a58173','#dcd4be','#5d6163','#526d71'];
-    for(let j=0;j<8;j++) {
-      const x=452+(j%4)*140,y=610+Math.floor(j/4)*199;
-      rect(x,y,136,195,'#1a2022');
-      const tint=cloth[j%cloth.length];
-      pen.strokeStyle='#c3bfae';pen.lineWidth=2;
-      pen.beginPath();pen.moveTo(x+68,y+4);pen.lineTo(x+68,y+24);pen.lineTo(x+23,y+45);
-      pen.lineTo(x+113,y+45);pen.lineTo(x+68,y+24);pen.stroke();
-      if(j===7) continue;
-      const folds=pen.createLinearGradient(x+20,y,x+114,y+5);
-      for(const [pos,col] of [[0,'#535254'],[.09,tint],[.32,tint],[.36,'#5a5754'],[.48,tint],[.7,tint],[.81,'#514d4a'],[1,tint]]) folds.addColorStop(pos,col);
-      pen.fillStyle=folds;pen.beginPath();
-      for(const [dx,dy] of [[5,51],[46,31],[68,42],[94,30],[134,52],[122,95],[108,88],[112,166+j*3],[26,167],[29,86],[11,98]])
-        pen.lineTo(x+dx,y+dy);
-      pen.closePath();pen.fill();
-      for(let k=0;k<5;k++) rect(x+32+k*15,y+52+k*3,4,108-k*3,'rgba(16,25,35,.16)');
-    }
     const clay=0xb35b3c,porcelain=0xe4d9c5,slate=0x304957,trim=0x294143;
     const renderBlue=0x799b9d,acFace=0xd7d4c9,sunGlass=0x27645d;
     // Recessed openings and the condenser grilles visible behind the guardrails.
@@ -973,18 +955,29 @@
     overDoor.box(0,6.38,.93,9.75,.217,1.29,porcelain);
     overDoor.box(0,3.643,.944,9.72,.135,1.11,porcelain);
     for(const x of [-4.67,-1.56,1.56,4.67]) overDoor.box(x,5,1.15,.27,2.76,.69,porcelain);
+    const fabric={pos:[],rgb:[],faces:[]};
+    const tint=[0x424744,0xc8bfb7,0x364453,0x86685f,0xd6d0ba,0x595f66,0x536570];
     for(const x of [-3.1,0,3.1]) {
       overDoor.box(x,4.16,1.36,2.95,.914,.047,0x394f5a);
       overDoor.box(x,4.65,1.4,3.03,.065,.088,trim);
       overDoor.box(x,5.839,1.172,3.08,.032,.039,rail);
+      for(const side of [-1,1]) overDoor.box(x+side*1.12,6.05,1.172,.023,.439,.029,rail);
       for(let j=-2;j<=2;j++) {
         const k=(j+2+Math.round(x+4))%8;
-        const left=452+(k%4)*140,top=610+Math.floor(k/4)*199;
         if(k===7) continue;
-        overDoor.panel(x+j*.385,5.243+.076*Math.sin(k),1.161+j*.029,
-          .424,1.164,left+2,top+2,left+133,top+191);
+        const s=x+j*.516+.023*Math.sin(k*2),phase=x+1.7*k;
+        const out=1.172+.054*Math.sin(phase);
+        const neck=overDoor.at(s,5.738,out);
+        beam(overDoor.at(s,5.847,1.172),neck,.012,steel);
+        for(const side of [-1,1]) beam(neck,overDoor.at(s+.169*side,5.647,out),.012,steel);
+        window.PixelArchitecture.drape(T,fabric,neck.x,neck.y,neck.z,lobby.v,lobby.u,
+          .692+.037*k,k%4,phase,tint[k]);
       }
     }
+    const rack=window.PixelArchitecture.textileMesh(T,fabric,
+      new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+    rack.name='后勤服务大厅 · 阳台织物';
+    frame.add(rack);
     const station=world.shops.find(t=>t.shop.id===924350829).shop;
     const police=facade(station.east,station.north,station.u,station.v);
     for(const [j,caption] of ['中国石油大学警务室','留学服务中心'].entries()) {
@@ -1058,7 +1051,7 @@
     const paint=new T.CanvasTexture(photo);
     paint.colorSpace=T.SRGBColorSpace;paint.anisotropy=4;
     const plates=new T.Mesh(decal,new T.MeshLambertMaterial({map:paint,emissiveMap:paint,emissive:0x464646}));
-    plates.name='荟萃路 · 路牌、门牌与晾衣';
+    plates.name='荟萃路 · 路牌与门牌';
     frame.add(plates);
     const wall18=facade(-219.46,303.39,-.0184,-.99983);
     for(let i=1;i<=7;i++) {

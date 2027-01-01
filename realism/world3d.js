@@ -165,7 +165,8 @@
     function indexCourts(plan) {
       if(plan.lobby) indexFoyer();
       const front=window.PixelFrontages;
-      for(const [x,n,r,h] of [...(front?.junctionPosts||[]),...(front?.bollards||[])]) {
+      for(const [x,n,r,h] of [...(front?.junctionPosts||[]),...(front?.bollards||[]),
+        ...(window.PixelAvenue.walkLamps||[]).map(({foot})=>[...foot,.085,5])]) {
         const p=window.PixelAvenue.point(THREE,world,x,0,n);
         const turns=[-1,1].flatMap(i=>[-1,1].map(j=>window.PixelAvenue.point(THREE,world,x+.85*i,0,n+.85*j)));
         indexPost(p.x,p.z,0,h,r+clearance,turns);

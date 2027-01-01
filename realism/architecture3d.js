@@ -201,7 +201,13 @@
         trim(y+.78,width-.04,.033,.044,.5,z-.036,rail);
         trim(y-.154,width,.037,.068,.5,z+.108,0x655f56);
         band(y+1.013,width-.04,.058,.083,.5,z-.036,grad?0x839e9c:rail);
-        if(red || framed) band(y+level-.21,width+.013,.43,.29,.5,z+.06,lintel);
+        if(red || framed) {
+          band(y+level-.21,width+.013,.43,.29,.5,z+.06,lintel);
+          // Recessed drip groove below the slab, and a metal cap at
+          // the exposed sill. Neither crosses the flanking piers.
+          trim(y+level-.432,width-.42,.019,.042,.5,z+.115,0x72483b);
+          trim(y+(framed?.458:.403),width-.42,.032,.322,.5,z+.038,framed?0x8e9294:0xb26b53);
+        }
         if(street) {
           band(y+level*.5,width*.27,level,1.41,.14,.7,0xbb6a4c);
           trim(y+.63,.7,.47,.52,.16,1.41,0xe2e2dc);
@@ -393,45 +399,55 @@
     scene.add(signs);
   }
 
+  function drape(T,{pos,rgb,faces},x,y,z,nx,nz,h,style,phase,tint) {
+    const color=new T.Color(tint);
+    const lean=.052*Math.cos(phase),twist=.23*Math.sin(1.3*phase);
+    // Profile rows give drop, centre and half-width in metres.
+    function strip(columns,rows) {
+      for(let j=0;j<rows.length;j++) {
+        const [drop,centre,r]=rows[j];
+        for(let i=0;i<=columns;i++) {
+          const u=i/columns*2-1,t=drop/h;
+          const s=centre+r*u,fold=Math.sin(phase+32*s+1.1*t);
+          const k=pos.length/3,dx=s+lean*t;
+          const dz=twist*s+(.012+.018*t)*fold+.038*t*t;
+          pos.push(x+nz*dx+nx*dz,y-drop+.018*t*fold,z-nx*dx+nz*dz);
+          const lit=(.87+.1*fold)*(.75+.27*t);
+          rgb.push(color.r*lit,color.g*lit,color.b*lit);
+          if(i && j) faces.push(k-columns-2,k-1,k,k-columns-2,k,k-columns-1);
+        }
+      }
+    }
+    if(style===0) {
+      strip(6,[[0,0,.178],[.183,0,.19]]);
+      for(const side of [-1,1]) strip(3,[[.167,.093*side,.094],[.55,.114*side,.082],[.94,.129*side,.074]]);
+    } else if(style===1) {
+      strip(8,[[0,0,.204],[.39,0,.217],[h,0,.231]]);
+    } else {
+      strip(8,[[0,0,.073],[.087,0,.211],[h*.64,0,.191],[h,0,.207]]);
+      for(const side of [-1,1]) strip(3,[[.079,.177*side,.034],[.2,.215*side,.064],
+        [style===2?.36:h*.83,.241*side,.049]]);
+    }
+  }
+
+  function textileMesh(T,{pos,rgb,faces},material) {
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    g.setIndex(faces);
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const mesh=new T.Mesh(g,material);
+    mesh.castShadow=mesh.receiveShadow=true;
+    return mesh;
+  }
+
   function prepare(T,scene,root,geo) {
     const landings=new Map(),doors=new Map(),plates=new Map();
     const chunks=new Map(), close=new Map(), fronts=[], piers=[];
     // Folded cloth shares one indexed surface per residential block. Keep
     // it separate from the painted trim so a red shirt never gets mortar.
     const laundry=new Map();
-    function drape(x,y,z,nx,nz,h,style,phase,tint) {
-      const key=Math.floor(x/135)+','+Math.floor(z/135);
-      if(!laundry.has(key)) laundry.set(key,{pos:[],rgb:[],faces:[]});
-      const {pos,rgb,faces}=laundry.get(key);
-      const color=new T.Color(tint);
-      const lean=.052*Math.cos(phase),twist=.23*Math.sin(1.3*phase);
-      // Profile rows give drop, centre and half-width in metres.
-      function strip(columns,rows) {
-        for(let j=0;j<rows.length;j++) {
-          const [drop,centre,r]=rows[j];
-          for(let i=0;i<=columns;i++) {
-            const u=i/columns*2-1,t=drop/h;
-            const s=centre+r*u,fold=Math.sin(phase+32*s+1.1*t);
-            const k=pos.length/3,dx=s+lean*t;
-            const dz=twist*s+(.012+.018*t)*fold+.038*t*t;
-            pos.push(x+nz*dx+nx*dz,y-drop+.018*t*fold,z-nx*dx+nz*dz);
-            const lit=(.87+.1*fold)*(.75+.27*t);
-            rgb.push(color.r*lit,color.g*lit,color.b*lit);
-            if(i && j) faces.push(k-columns-2,k-1,k,k-columns-2,k,k-columns-1);
-          }
-        }
-      }
-      if(style===0) {
-        strip(6,[[0,0,.178],[.183,0,.19]]);
-        for(const side of [-1,1]) strip(3,[[.167,.093*side,.094],[.55,.114*side,.082],[.94,.129*side,.074]]);
-      } else if(style===1) {
-        strip(8,[[0,0,.204],[.39,0,.217],[h,0,.231]]);
-      } else {
-        strip(8,[[0,0,.073],[.087,0,.211],[h*.64,0,.191],[h,0,.207]]);
-        for(const side of [-1,1]) strip(3,[[.079,.177*side,.034],[.2,.215*side,.064],
-          [style===2?.36:h*.83,.241*side,.049]]);
-      }
-    }
     // Keep small trim separate from the skyline. Dorm floors are split into
     // one quad per bay, while the ground floor runs the length of each wing.
     function detail(x,y,z,w,h,d,yaw,color) {
@@ -580,8 +596,12 @@
           // original camera bounds, wall geometry and entrance indices.
           const eastMid=(x+dx*.5-235.5)*.805-(z+dz*.5-435)*.593;
           if(south && !core && ((hallNo===18 && eastMid<-204.91) || (hallNo===9 && eastMid<-205.29))) continue;
-          const hang=(at,y,out,h,style,phase,tint)=>
-            drape(x+dx*at+nx*out,y,z+dz*at+nz*out,nx,nz,h,style,phase,tint);
+          const hang=(at,y,out,h,style,phase,tint)=>{
+            const u=x+dx*at+nx*out,v=z+dz*at+nz*out;
+            const tile=Math.floor(u/135)+','+Math.floor(v/135);
+            if(!laundry.has(tile)) laundry.set(tile,{pos:[],rgb:[],faces:[]});
+            drape(T,laundry.get(tile),u,y,v,nx,nz,h,style,phase,tint);
+          };
           residenceFace({band,trim,hang,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
           continue;
         }
@@ -732,7 +752,7 @@
     // Subtle brick and mortar on the deep balcony returns. The effect
     // fades before the coursing becomes smaller than a screen pixel.
     paint.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec3 trimPoint; varying float lipShade; varying float fired;\n'+
+      shader.vertexShader='varying vec3 trimPoint; varying float lipShade; varying float fired; varying vec2 soffit;\n'+
         shader.vertexShader.replace('#include <begin_vertex>',`
           #include <begin_vertex>
           trimPoint=(instanceMatrix*vec4(transformed,1.)).xyz;
@@ -740,16 +760,32 @@
           trimPoint.x=dot(trimPoint.xz,normalize(abs(normal.x)>.5?instanceMatrix[2].xz:instanceMatrix[0].xz));
           trimPoint.z=normal.y;
           fired=step(instanceColor.g*2.7,instanceColor.r);
+          // Depth and height relative to the actual balcony returns. The
+          // front edge sees daylight while the upper rear corner sees little.
+          float deep=step(1.28,length(instanceMatrix[2].xyz));
+          float pier=step(2.08,length(instanceMatrix[1].xyz))*abs(normal.x);
+          soffit=vec2(deep*pier,(.5-position.z)*(.7+.6*position.y));
         `);
-      shader.fragmentShader='varying vec3 trimPoint; varying float lipShade; varying float fired;\n'+
+      shader.fragmentShader='varying vec3 trimPoint; varying float lipShade; varying float fired; varying vec2 soffit;\n'+
         shader.fragmentShader.replace('#include <color_fragment>',`
           #include <color_fragment>
-          vec2 st=trimPoint.xy*vec2(4.35,14.83);
-          float fade=1.-smoothstep(.15,.69,fwidth(st.y));
+          // Filter the axes independently. At grazing angles the vertical
+          // joints disappear much sooner than the horizontal courses.
+          vec2 st=trimPoint.xy*vec2(3.75,12.);
+          vec2 span=max(fwidth(st),vec2(.0001));
+          float fade=1.-smoothstep(.14,.87,span.y);
           st.x+=.5*mod(floor(st.y),2.);
-          vec2 tile=abs(fract(st)-.5);
-          float joint=smoothstep(.415,.49,max(tile.x,tile.y));
-          float shade=fract(dot(floor(st),vec2(.1741,.7183)));
+          vec2 tile=.5-abs(fract(st)-.5);
+          vec2 grout=(1.-smoothstep(vec2(.0),vec2(.037,.089)+.52*span,tile))*
+            min(vec2(1.),vec2(.064,.137)/span);
+          float joint=max(grout.x,grout.y);
+          vec2 cell=fract(floor(st)*vec2(.1741,.7183));
+          float shade=fract((cell.x+.37)*(cell.y+.54)*8.371);
+          float grain=fract(sin(dot(floor(trimPoint.xy*94.),vec2(14.78,68.51)))*14353.);
+          float grit=(grain-.5)*.164*(1.-smoothstep(.001,.014,max(span.x/3.75,span.y/12.)));
+          float scale=trimPoint.x*.89+trimPoint.y*.08;
+          float wash=.55*sin(scale+sin(3.9*scale))+.45*sin(2.9*scale+.19*trimPoint.y);
+          float oxide=.073*wash+.034*sin(trimPoint.x*12.+.27*sin(trimPoint.y*2.));
           vec2 cladding=trimPoint.xy*vec2(.82,1.66);
           vec2 fw=max(fwidth(cladding),vec2(.001));
           vec2 seam=(1.-smoothstep(vec2(0.),.005+.55*fw,.5-abs(fract(cladding)-.5)))*min(vec2(1.),.021/fw);
@@ -758,9 +794,11 @@
           float panel=fract(dot(floor(cladding),vec2(.5867,.3531)));
           float base=mix(.55,1.,smoothstep(.075,.81,trimPoint.y));
           float grime=.055*(.5+.5*sin(trimPoint.x*19.+3.*sin(trimPoint.x*5.)))*fade;
-          diffuseColor.rgb*=base*(1.+stone*(.072*(panel-.5)-.24*jointDark-grime)
-            +fired*(-.022+fade*(.16*(shade-.5)-.18*joint)));
+          float wear=grit-.058+oxide;
+          diffuseColor.rgb*=base*(1.+stone*(.072*(panel-.5)-.24*jointDark-grime+.46*wear)
+            +fired*(wear+fade*(.22*(shade-.5)-.245*joint)));
           diffuseColor.rgb*=1.+.106*lipShade-.15*max(0.,-trimPoint.z);
+          diffuseColor.rgb*=1.-.58*soffit.x*smoothstep(.06,.88,soffit.y);
         `);
     };
     const matrix=new T.Matrix4(),color=new T.Color();
@@ -780,16 +818,9 @@
       scene.add(mesh);
     }
     const cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-    for(const {pos,rgb,faces} of laundry.values()) {
-      const g=new T.BufferGeometry();
-      g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-      g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
-      g.setIndex(faces);
-      g.computeVertexNormals();
-      g.computeBoundingSphere();
-      const mesh=new T.Mesh(g,cloth);
+    for(const block of laundry.values()) {
+      const mesh=textileMesh(T,block,cloth);
       mesh.name='公寓阳台 · 晾晒织物';
-      mesh.castShadow=mesh.receiveShadow=true;
       nearby.push(mesh);
       scene.add(mesh);
     }
@@ -1324,5 +1355,5 @@
     };
     return true;
   }
-  window.PixelArchitecture={prepare,apply,plaza};
+  window.PixelArchitecture={prepare,apply,plaza,drape,textileMesh};
 })();

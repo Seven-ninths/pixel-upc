@@ -234,6 +234,12 @@
       [.06,.917,.998,.016],[.21,.961,1,.012],[.3,1,.968],[.37,.991,.89],[.422,.887,.77],
       [.463,.707,.64],[.50,.4,.58],[.51,.01,.01]
     ],32,.84,true);
+    const cap=profile('冬季针织帽',[
+      [-.48,.45,.52],[-.46,1.02,.99],[-.414,1.054,1.023],[-.188,1.031,1.014],
+      [-.161,1,.991],[-.157,.963,.94],[-.098,.985,.968],[.13,.926,.921],
+      [.32,.787,.784],[.433,.593,.595],[.49,.35,.36],[.5,.03,.03]
+    ],28,.99,true);
+    const quilt=batch('冬季绗缝外套',portraits.puffer(T),24,weave);
     const hood=profile('连帽衫帽兜',[
       [-.49,.18,.22],[-.37,.76,.76],[-.19,.97,.94],[-.1,.968,.95],[.12,1,1],
       [.29,.922,.97],[.4,.71,.77],[.42,.32,.4],[.4,.02,.04]
@@ -268,16 +274,18 @@
       shape(detailed?tapered:far,p,c,x,(y+endY)*.5,(z+endZ)*.5,w,length+w*.57,d,
         Math.atan2(z-endZ,y-endY));
     }
-    function backpack(anchor, cloth, bob, sway, bottle, player) {
-      const parent=bone(anchor,0,bob,0,0,0,sway);
+    function backpack(anchor, cloth, bob, sway, bottle, player, padded, compact) {
+      const parent=bone(anchor,0,bob,padded?-.035:0,0,0,sway);
+      const shoulder=padded?bone(anchor,0,bob,0,0,0,sway):parent;
+      const spread=padded?1.077:1,depth=padded?1.23:1;
       const webbing=0x15202c, leather=player?0xdc7b34:0xa96639;
-      shape(satchel,parent,webbing,0,.275,-.14,.315,.435,.12);
-      shape(satchel,parent,cloth,0,.271,-.201,.30,.428,.159);
+      shape(satchel,parent,webbing,0,.275,-.14,.315,compact?.356:.435,.12);
+      shape(satchel,parent,cloth,0,.271,-.201,.30,compact?.354:.428,.159);
       if (!detailed) return;
       for (const s of sides) {
-        shape(straps[s===1?1:0],parent,0x394957,0,0,0,1,1,1);
-        shape(block,parent,0x6c767a,s*.131,.261,.139,.054,.021,.013,0,s*.21,s*.173);
-        shape(block,parent,webbing,s*.131,.261,.147,.036,.009,.007,0,s*.21,s*.173);
+        shape(straps[s===1?1:0],shoulder,compact?cloth:0x394957,0,0,0,spread,padded?1.017:1,depth);
+        shape(block,shoulder,0x6c767a,s*.131*spread,.261,.139*depth,.054,.021,.013,0,s*.21,s*.173);
+        shape(block,shoulder,webbing,s*.131*spread,.261,.147*depth,.036,.009,.007,0,s*.21,s*.173);
         round(parent,webbing,s*.135,.196,-.2,.047,.149,.139,-.1);
         shape(block,parent,leather,s*.115,.252,-.277,.012,.056,.012,0,0,s*.11);
       }
@@ -289,7 +297,18 @@
         shape(satchel,parent,webbing,.15,.185,-.205,.105,.156,.133);
         shape(wheel,parent,cloth,.16,.252,-.21,.097,.014,.116);
       }
-      shape(rim,parent,webbing,0,.473,-.154,.103,.1,.109);
+      shape(rim,parent,webbing,0,compact?.438:.473,-.154,.103,.1,.109);
+      if(compact) {
+        // Shorter daypack, rounded front pocket and a second zip pull.
+        shape(satchel,parent,webbing,0,.209,-.263,.261,.177,.055);
+        shape(satchel,parent,cloth,0,.201,-.276,.255,.17,.073);
+        for(const side of sides) {
+          shape(block,parent,0xa5a8a7,.077+.013*side,.273,-.301,.008,.032,.007,.35,0,.17*side);
+          shape(block,parent,cloth,.122*side,.302,-.254,.027,.159,.027,.179,0,.124*side);
+        }
+        shape(block,parent,webbing,0,.195,-.313,.044,.029,.006);
+        return;
+      }
       shape(satchel,parent,webbing,0,.168,-.267,.262,.167,.063);
       shape(satchel,parent,cloth,0,.162,-.28,.256,.15,.07,0,0,0,.79);
       shape(block,parent,webbing,0,.206,-.312,.21,.008,.009);
@@ -309,16 +328,20 @@
       round(parent,cloth,0,.083,-.22,.293,.066,.147,0,0,0,.65);
     }
 
-    function face(head,skin,hair,style,glasses,player) {
+    function face(head,skin,hair,style,glasses,player,knit) {
       if (close) {
         shape(portrait,head,skin,0,0,0,1,1,1);
         round(head,hair,0,.047,-.018,.173,.158,.199);
         if(player) shape(swept,head,hair,0,0,0,1,1,1,0,0,0,1.54);
-        else shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
+        else if(!knit) shape(hairstyle,head,hair,0,0,0,1,1,1,-.012,style===2?-.18:.028,0,1.16);
       } else {
         shape(detailed?skull:far,head,skin,0,0,0,.164,.224,.198);
         round(head,hair,0,.061,-.017,.189,.146,.219);
         round(head,hair,0,.008,-.055,.169,.172,.133);
+      }
+      if(knit && detailed) {
+        shape(cap,head,knit,0,.091,-.022,.204,.154,.243,-.293,.092,-.048);
+        shape(block,head,0x484a4e,.051,.067,.092,.024,.013,.008,-.22,.55,0);
       }
       if (style===1 || style===3) {
         round(head,hair,0,-.042,-.084,.193,.248,.11,-.12);
@@ -340,14 +363,19 @@
       if (glasses) shape(box,head,ink,0,-.004,.109,.013,.003,.004);
     }
 
+    const winterShells=[0x303848,0x575451,0xd3d6d6,0x424952,0x9b887a,0x232731];
+    const winterBags=[0x544747,0x1f2937,0xd4cfd0,0x344764,0x39363a,0xcb8d98];
     function person(base,a,pose,time,winter) {
       const entity=a.entity || a, player=a.kind==='player', bike=!!a.cycling;
       const {seed,phase,weight,sprint}=pose;
       const skin=entity.skin || (player ? 0xe5b492 : skinTones[seed%skinTones.length]);
       const hair=entity.hair || (player ? 0x241e20 : hairTones[(seed>>>3)%hairTones.length]);
-      const shirt=entity.color || entity.shirt || (player?0x21456b:0x50859a);
-      const pants=player ? 0x243049 : pantsTones[(seed>>>6)%pantsTones.length];
-      const bag=player ? 0x202f40 : bagTones[(seed>>>11)%bagTones.length];
+      const coatIndex=(seed>>>4)%winterShells.length;
+      const passer=winter && a.kind==='passerby';
+      const padded=passer && coatIndex!==0 && coatIndex!==4;
+      const shirt=padded?winterShells[coatIndex]:entity.color || entity.shirt || (player?0x21456b:0x50859a);
+      const pants=player?0x243049:pantsTones[(passer?seed>>>14:seed>>>6)%pantsTones.length];
+      const bag=player?0x202f40:passer?winterBags[(seed>>>22)%winterBags.length]:bagTones[(seed>>>11)%bagTones.length];
       const clock=time+seed%31;
       const {air=0,compress=0,offset=0,bodyLift=0,grade=0}=pose;
       const beat=window.PixelMotion.rhythm(pose);
@@ -359,7 +387,7 @@
       const rest=bike?0:(1-weight)*(1-air);
       const shift=rest*Math.sin(clock*.87);
       const sway=.015*shift+(.033-.015*sprint)*transfer;
-      const pitch=lean+.01*rest+(bike?0:(.011+.018*sprint)*beat.recoil);
+      const pitch=lean+(padded && !bike?.018+.036*(seed%5)/4:0)+.01*rest+(bike?0:(.011+.018*sprint)*beat.recoil);
       const twist=bike?0:beat.chestYaw;
       const roll=bike?0:.037*transfer-.027*shift+beat.bank;
       const pelvis=bike?base:bone(base,sway,hipY,hipZ,0,beat.hipYaw,.064*transfer);
@@ -367,7 +395,11 @@
       shadow(bone(base,0,-offset,0),bike?1.05:.78-.18*air,bike?2.36:.77-.16*air);
       if (bike) bicycle(base,pose);
       round(bike?torso:pelvis,pants,0,.007,0,.347,.199,.243);
-      shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
+      if(padded) {
+        const h=bike?.56:.592+(seed%5)*.009;
+        if(detailed) shape(quilt,torso,shirt,0,.528-h+breath,0,1,h,1);
+        else shape(far,torso,shirt,0,.528-h*.5,0,.469,h,.322);
+      } else shape(detailed?coat:far,torso,shirt,0,.243+breath,0,.427,.568,.272);
       round(torso,skin,0,.567,.025,.114,.173,.111,lean*-.3,0,0,.73);
       if(shadowOnly) {
         // Bridge the upper arms to the jacket with one continuous shoulder
@@ -375,7 +407,17 @@
         round(torso,shirt,0,.42+breath,0,.54,.222,.269);
         if(winter) round(torso,shirt,0,.509+breath,-.025,.32,.191,.271);
       }
-      if (detailed) {
+      if(detailed && padded) {
+        // Raised collar and a folded hood nested above the shoulder straps.
+        shape(hood,torso,shirt,0,.506,-.049,.339,.17,.327,.23,0,0,.65);
+        if(coatIndex!==1 && coatIndex!==5)
+          shape(hood,torso,shirt,0,.519,-.105,.344,.133,.254,.37,0,.031,.96);
+        for(const s of sides) {
+          round(torso,shirt,s*.074,.524,.047,.119,.096,.221,.31,0,-s*.36,.92);
+          shape(block,torso,shirt,s*.135,.069,.144,.023,.163,.017,.08,s*.46,-s*.48,.59);
+        }
+        shape(block,torso,0x91979a,0,.454,.159,.013,.046,.009,-.19);
+      } else if (detailed) {
         if (player) {
           // Raised varsity collar, fine piping and ribbed waistband.
           shape(hood,torso,shirt,0,.513,-.024,.245,.109,.218,.19,0,0,.61);
@@ -409,13 +451,14 @@
       }
       if (player || seed%4!==0) {
         const bob=bike?.003*weight*Math.cos(phase*2-.92):-.18*beat.bounce-.009*beat.recoil;
-        backpack(torso,bag,bob,bike?0:-.03*transfer+.014*beat.follow,player || seed%3===0,player);
+        backpack(torso,bag,bob,bike?0:-.03*transfer+.014*beat.follow,player || seed%3===0,player,padded,passer && (seed&1)===1);
       }
       const glance=Math.sin(clock*.87)*Math.sin(clock*.41);
       const head=bone(torso,0,.682+breath-(bike?0:.23*beat.bounce),.042,-pitch*.88-.009+.041*glance*rest,
         -.84*twist+glance*rest*.235,-.74*roll+.011*shift);
       if(shadowOnly) round(head,hair,0,.022,0,.207,.253,.227);
-      else face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player);
+      else face(head,skin,hair,player?0:(seed>>>14)%4,!player && seed%5===1,player,
+        passer && (seed>>>22)%6===5 ? 0x777f8a : null);
       for (const s of sides) {
         const foot=window.PixelMotion.foot(pose,s);
         const footZ=bike?s*.128*Math.cos(phase)-.035:foot.z;
@@ -427,7 +470,7 @@
         const dy=socketY-ankleY,dz=footZ-socketZ;
         const bend=Math.sqrt(Math.max(.0016,.431**2/(dy*dy+dz*dz)-.25));
         const ky=(socketY+ankleY)/2+dz*bend,kz=(socketZ+footZ)/2+dy*bend;
-        if (!close || !cloth.limb(base,false,s,pants,x,socketY,socketZ,ky,kz,ankleY,footZ)) {
+        if (!close || !cloth.limb(base,false,s,pants,x,socketY,socketZ,ky,kz,ankleY,footZ,null,padded)) {
           section(base,pants,x,socketY,socketZ,ky,kz,.168,.19);
           section(base,pants,x,ky,kz,ankleY,footZ,.141,.145);
           if (detailed) round(base,pants,x,ky,kz,.135,.14,.137);
@@ -435,7 +478,7 @@
           shape(wheel,base,pants,x,ankleY+.017,footZ,.119,.034,.119,Math.atan2(kz-footZ,ky-ankleY),0,0,.76);
         }
         const shoe=bone(base,x,ankleY,footZ,bike?0:foot.angle,s*rest*.115);
-        shape(detailed?trainer:far,shoe,player?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
+        shape(detailed?trainer:far,shoe,player || (passer && seed%3===0)?0xe5e3dc:ink,0,-.021,.054,.117,.119,.269);
         if (detailed) {
           shape(trainer,shoe,cream,0,-.069,.054,.12,.048,.274);
           if(player) {
@@ -448,7 +491,7 @@
           for (let i=0;i<3;i++) round(shoe,cream,0,.022-i*.007,.075+.021*i,.085,.009,.011);
           if (!bike && !pose.airborne) shadow(bone(base,x,foot.ground,footZ),.235,.45,.05);
         }
-        let arm=base,gesture,ax=s*(player ? .219 : .209);
+        let arm=base,gesture,ax=s*(player?.219:padded?.223:.209);
         let ay=.436,az=.006,ey,ez,hy,hz;
         if (bike) {
           ay=hipY+Math.cos(lean)*.436;
@@ -473,10 +516,10 @@
           hz=ez+.302*Math.sin(lower);
         }
         const sleeve=player ? 0xe2e5df : (winter || seed%3) ? shirt : skin;
-        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz,player?shirt:null);
+        const seamless=close && sleeve!==skin && cloth.limb(arm,true,s,sleeve,ax,ay,az,ey,ez,hy,hz,player?shirt:null,padded,padded && coatIndex===2);
         if (!seamless) {
-          section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,.13,.146);
-          section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,.111,.12);
+          section(arm,player ? sleeve : shirt,ax,ay,az,ey,ez,padded?.167:.13,padded?.181:.146);
+          section(arm,sleeve,ax,ey,ez,hy*.86+ey*.14,hz*.86+ez*.14,padded?.146:.111,padded?.151:.12);
         }
         const angle=Math.atan2(ez-hz,ey-hy)-(gesture?.wrist||0);
         const grip=gesture?.grip??.8;
@@ -611,6 +654,7 @@
           poses.set(key, pose);
         }
         const isCar = a.kind === 'car', isCat = a.kind === 'cat', player = a.kind === 'player';
+        const size = player || isCar || isCat || a.cycling ? 1 : 0.928 + (pose.seed % 12) * 0.011;
         const limit = (isCar ? 48 : isCat ? 17 : 23) + (pose.detailed ? 3 : 0);
         const rangeSq = camera ? camera.position.distanceToSquared(a) : 0;
         detailed = pose.detailed = player || a.highlight || rangeSq <= limit * limit;
@@ -629,7 +673,9 @@
           // even while the player's third-person body is outside the view.
           Object.assign(pose,a.gait);
         } else {
-          window.PixelMotion.gait(pose,delta,speed,a.cycling);
+          // Stride lengths are in rig metres. A shorter pedestrian covers
+          // less ground per step at a given phase rate.
+          window.PixelMotion.gait(pose,delta,speed/size,a.cycling);
         }
         const rollingSpeed = a.cycling ? window.PixelMotion.cadence(speed,true)*3.7 : speed;
         pose.roll = (pose.roll + delta * rollingSpeed / 0.321) % TAU;
@@ -640,7 +686,6 @@
           if (!frustum.intersectsSphere(bounds)) continue;
         }
         cursor = 0;
-        const size = player || isCar || isCat || a.cycling ? 1 : 0.928 + (pose.seed % 12) * 0.011;
         const base = bone(null, a.x, a.y, a.z, 0, a.yaw || 0, 0, size);
         if (isCar) car(base, a, pose);
         else if (isCat) cat(base, a, pose, time);
