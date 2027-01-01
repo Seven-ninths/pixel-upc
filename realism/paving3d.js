@@ -156,12 +156,16 @@
       }
       patches.set('seat',strip);
       for(let j=0;j<3;j++) {
-        const rough=[];
-        for(let i=0;i<780;i++) {
+        const rough=[],annex=courts.eastWalk.annex;
+        // Group short blades around the stems, with straw tips and gaps
+        // that expose the soil. Keep each tuft off the cross path.
+        for(let i=0;i<(j?940:1560);i++) {
           const x=97.8+j*10.8+rnd()*10.7,n=561.4+rnd()*9.88;
-          if(Math.abs(x-114.2)<2.91 || Math.abs(Math.sin(x*.87+n*.23)+Math.cos(n*1.32))<.47) continue;
-          rough.push({p:at(x,-.01,n),angle:6.283*rnd(),size:.55+rnd()*.79,
-            tone:.63+.63*rnd(),straw:.36});
+          if(annex && Math.abs(x-annex.x)<annex.halfWidth+.19 && Math.abs(n-annex.n)<annex.halfLength+.19) continue;
+          const clump=.48+.28*Math.sin(x*.87+n*.23)+.24*Math.cos(n*1.32)+.13*Math.sin(x*3-n*1.49);
+          if(Math.abs(x-114.2)<2.91 || clump<.12) continue;
+          rough.push({p:at(x,-.006,n),angle:6.283*rnd(),size:.42+rnd()*.69+clump*.63,
+            width:.95+.81*rnd(),tone:.62+.58*rnd(),straw:.103+.16*clump});
         }
         patches.set('edge'+j,rough);
       }
@@ -1028,6 +1032,43 @@
     return groups;
   }
 
+  // The small west-facing facade in the winter reference has a deep grey
+  // grille below two projecting fascias. Keep the unseen sides plain.
+  // Coordinates are in the same east/north frame as the planted seat.
+  function annexPanels({x,n,halfWidth:w,halfLength:d,height:h,eave},boxes) {
+    const front=x-w;
+    const stone=0xe3d4ba,edge=0xb2a994;
+    function part(u,y,v,dx,dy,dz,color,tilt=0) {
+      boxes.push([u,y,v,dx,dy,dz,color,tilt]);
+    }
+    part(x,.104,n,2*w+.29,.23,2*d+.29,0x928572);
+    part(x+.092,1.525,n,2*w-.184,2.69,2*d-.046,0x655c51);
+    // Flush side panels and their darker return at each corner.
+    for(const side of [-1,1]) {
+      for(let j=0;j<6;j++) {
+        const span=2*w/6;
+        part(x-w+span*(j+.5),1.52,n+side*(d-.023),span-.011,2.64,.046,stone);
+      }
+      part(front+.085,1.52,n+side*(d-.51),.17,2.64,1.00,stone);
+      part(front+.058,1.46,n+side*1.594,.15,1.78,.073,0x726c63);
+    }
+    part(front+.085,.397,n,.17,.38,3.22,edge);
+    part(front+.085,2.576,n,.17,.53,3.22,stone);
+    part(front+.166,1.453,n,.046,1.734,3.14,0x222a31);
+    for(const k of [-1,1]) part(front+.018,1.45+k*.85,n,.21,.063,3.26,0x878783);
+    // Each slat slopes back toward the opening. The dark reveal behind
+    // the blades remains visible through the gaps from below.
+    for(let j=0;j<21;j++) part(front+.071,.65+j*.08,n,.115,.048,3.11,
+      j%4===1?0x78828a:0x6a747d,.46);
+    part(front-.011,1.451,n,.056,1.69,.033,0x4b5258);
+    part(front-.113,2.403,n,.28,.064,3.57,0x918572);
+    part(x,2.862,n,w*2+.94,.117,2*d+.84,0x776e60);
+    part(x,3.053,n,w*2+1.01,.305,2*d+.88,0x969798);
+    part(x,eave.top-.021,n,2*(w+eave.x),.042,2*(d+eave.n),0xc3beb2);
+    part(x+.42,(h+3.21)*.5,n-.19,2*w-.72,h-3.21,2*d-.78,stone);
+    part(x+.42,h,n-.19,2*w-.62,.053,2*d-.68,0xbdb4a7);
+  }
+
   function seatWall(T,scene,world,plan,textures) {
     const {wall,seat,terrace}=plan,frame=new T.Group();
     frame.name='图书馆往南堂 · 拼石矮墙与木座';
@@ -1101,19 +1142,33 @@
           *(.53+.47*smoothstep(.0,.36,rock.y));`);
     };
     const facets=new T.Mesh(g,mat);
+    const annexFirst=boxes.length;
+    if(plan.annex) annexPanels(plan.annex,boxes);
     const core=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),boxes.length);
-    boxes.forEach(([x,y,n,w,h,d,tint],i)=>{
-      core.setMatrixAt(i,new T.Matrix4().makeScale(w,h,d).setPosition(x,y,-n));
+    boxes.forEach(([x,y,n,w,h,d,tint,tilt=0],i)=>{
+      core.setMatrixAt(i,new T.Matrix4().makeRotationZ(tilt).scale(new T.Vector3(w,h,d)).setPosition(x,y,-n));
       core.setColorAt(i,new T.Color(tint));
     });
     core.material.onBeforeCompile=shader=>{
       shader.uniforms.fibre={value:textures.stone};
-      shader.vertexShader='varying vec3 plank;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nplank=(instanceMatrix * vec4(position,1.)).xyz;');
-      shader.fragmentShader='varying vec3 plank;uniform sampler2D fibre;\n'+shader.fragmentShader.replace(
+      shader.uniforms.annexFirst={value:annexFirst};
+      shader.vertexShader='uniform float annexFirst;varying float isAnnex;varying vec3 plank;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nisAnnex=step(annexFirst,float(gl_InstanceID));plank=(instanceMatrix * vec4(position,1.)).xyz;');
+      shader.fragmentShader='varying float isAnnex;varying vec3 plank;uniform sampler2D fibre;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`
         #include <color_fragment>
-        if(plank.y>.412 && plank.y<.49 && plank.x>88.2) {
+        if(isAnnex>.5) {
+          vec2 wall=vec2(plank.x+plank.z,plank.y);
+          float flecks=texture2D(fibre,wall*1.3).r;
+          float wash=texture2D(fibre,wall*vec2(.87,.08)).r;
+          float soffit=smoothstep(2.24,2.97,plank.y)*(1.-step(2.89,plank.y));
+          float damp=1.-smoothstep(.08,.83,plank.y+.16*(wash-.5));
+          float stone=step(.54,diffuseColor.r)*step(.23,plank.y)*step(plank.y,2.81);
+          vec2 gap=abs(fract(wall*vec2(1.17,1.15)+vec2(.38,.30)+.5)-.5);
+          vec2 pixel=max(fwidth(wall),vec2(.002));
+          vec2 joint=(1.-smoothstep(vec2(.003),vec2(.008)+pixel,gap))*min(vec2(1.),.016/pixel);
+          diffuseColor.rgb*=.81+.29*flecks+.103*wash-.4*soffit-.25*damp-.42*stone*max(joint.x,joint.y);
+        } else if(plank.y>.412 && plank.y<.49 && plank.x>88.2) {
           vec2 st=vec2(plank.x,plank.z+plank.y);
           float grain=texture2D(fibre,st*vec2(.41,7.33)).r;
           float patina=texture2D(fibre,st*vec2(.15,1.39)).r;
@@ -1228,6 +1283,7 @@
     }
     const garden=courts?.eastWalk;
     const solids=garden?[garden.wall,garden.seat,garden.terrace]:[];
+    if(garden?.annex) solids.push(garden.annex);
     // Foot contact for solid fixtures at noon and in low light. The AO
     // canvas is in map axes, so project all four corners independently.
     for(const b of [...(courts?.furniture||[]),...solids]) {
@@ -1364,7 +1420,11 @@
           // Xueyuan. No unverified lines, equipment, signs or colliders.
           vec3 track=vec3(.295,.134,.084)*(.76+.32*noiseValue+.15*lawn);
           diffuseColor.rgb=mix(diffuseColor.rgb,track*contactAO,smoothstep(.35,.65,plot.b));
-          vec3 straw=vec3(.253,.18,.107)*(.53+1.04*noiseValue+.69*(lawn-.5));
+          // Flecks of dry blades and darker humus break up the winter turf
+          // at walking height. Reuse the existing close and distant samples.
+          float dryTips=smoothstep(.36,.68,thatch+.32*(mottling-.5));
+          vec3 straw=mix(vec3(.164,.109,.063),vec3(.328,.25,.134),dryTips)
+            *(.53+1.04*noiseValue+.69*(lawn-.5));
           float district=(1.-smoothstep(55.,87.,abs(uv.x+230.)))*(1.-smoothstep(62.,84.,abs(uv.y-354.)));
           float onLawn=green*(1.-square)*(1.-plot.b)*(1.-axis)*(1.-garden);
           diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*max(green*district*.81,onLawn*.61));
@@ -1380,7 +1440,9 @@
             float crumbs=texture2D(paverGrain,uv*3.3).r;
             straw*=vec3(.84,.72,.71)*(.52+1.19*crumbs+.33*noiseValue)*(.64+.4*smoothstep(.22,.85,abs(leafBed-2.34)));
           }
-          straw*=1.+seatGrass*(.41+.47*noiseValue);
+          vec2 clearing=abs(uv-vec2(103.8,566.));
+          float bank=(1.-smoothstep(4.,7.6,clearing.x))*(1.-smoothstep(3.2,6.2,clearing.y));
+          straw*=1.+seatGrass*(.41+.47*noiseValue)+bank*(.09+.43*coverage);
           diffuseColor.rgb=mix(diffuseColor.rgb,straw*contactAO,winterSky*dry*.88);
           diffuseColor.rgb=graniteWalk(uv,diffuseColor.rgb,contactAO);
         `).replace('#include <opaque_fragment>',`

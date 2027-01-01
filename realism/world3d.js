@@ -189,14 +189,16 @@
         indexCameraBox(p.x,p.z,world.northAngle,.16,.16,0,3.46);
       }
       const walls=plan.eastWalk?[plan.eastWalk.wall,plan.eastWalk.seat,plan.eastWalk.terrace]:[];
+      if(plan.eastWalk?.annex) walls.push(plan.eastWalk.annex);
       if(plan.furniture) walls.push(...plan.furniture);
-      for(const {x,n,halfWidth:w,halfLength:h,lamp,height:top=.74} of [...(plan.forecourtBeds||[]),...walls]) {
+      for(const {x,n,halfWidth:w,halfLength:h,lamp,eave,height:top=.74} of [...(plan.forecourtBeds||[]),...walls]) {
         const site=(u,v)=>window.PixelAvenue.point(THREE,world,x+u,0,n+v);
         const p=site(0,0), angle=world.northAngle;
         const turns=[-1,1].flatMap(i=>[-1,1].map(j=>site(i*(w+.62),j*(h+.62))));
         indexPost(p.x,p.z,0,top,Math.hypot(w,h)+clearance,turns,
           {c:Math.cos(angle),s:Math.sin(angle),w,h});
         indexCameraBox(p.x,p.z,angle,w,h,0,top);
+        if(eave) indexCameraBox(p.x,p.z,angle,w+eave.x,h+eave.n,eave.bottom,eave.top);
         if(lamp) {
           const q=site(-.78,-1.53);
           indexPost(q.x,q.z,0,5.9,clearance+.09,turns);
