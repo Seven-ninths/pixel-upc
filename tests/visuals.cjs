@@ -364,6 +364,16 @@ test('近景树根与树冠共用树位，阴影按有效叶片裁剪，航拍�
   update(new T.Vector3(155,1.6,2),220,'winter','high',false);
   assert.ok(outline.visible && outline.count===1 && !bare.visible && !far.visible);
   assert.ok(outline.geometry.index.count>0 && outline.geometry.index.count<far.geometry.index.count);
+  // The seven-sided leader and six-sided limbs share reduced ring indices.
+  for(const layer of [far,outline]) {
+    const {index,attributes:{position}}=layer.geometry;
+    const tri=new T.Triangle();
+    for(let k=0;k<index.count;k+=3) {
+      const a=index.getX(k),b=index.getX(k+1),c=index.getX(k+2);
+      tri.setFromAttributeAndIndices(position,a,b,c);
+      assert.ok(tri.getArea()>0 && tri.getArea()<.045);
+    }
+  }
   assert.equal(outline.geometry.attributes.position,bare.geometry.attributes.position);
   assert.ok(bare.geometry.attributes.normal.array.every(Number.isFinite));
   update(eye,110,'spring','high',false);
@@ -849,4 +859,64 @@ test('背后的树仍可投影到步道，太阳转向后只剔除不可见的�
   cam.rotation.y=Math.PI;
   assert.deepEqual(counts('low'),[1,1]);
   assert.deepEqual(counts(),[1,1]);
+});
+
+test('冬装依照行人切换，步行和骑行共用衣袖批次，暖季和远景不绘制绗缝外套',()=>{
+  const scene=new T.Scene(),cast=window.PixelActors3D.create(T,scene);
+  const camera=new T.PerspectiveCamera();
+  const puffer=scene.getObjectByName('冬季绗缝外套');
+  const actors=Array.from({length:6},(_,i)=>({
+    id:'path-2-'+i,kind:'passerby',x:i,y:0,z:0,moving:true,speed:1.3
+  }));
+  const run=season=>cast.update({actors,dt:1/30,time:1,camera,season});
+  const fabric=scene.getObjectByName('连贯的衣袖与裤管');
+  const {position,normal}=puffer.geometry.attributes;
+  assert.ok(position.count<1600);
+  for(let i=0;i<position.count;i++) {
+    const n=new T.Vector3().fromBufferAttribute(normal,i);
+    assert.ok(n.length()>.999 && n.length()<1.001);
+  }
+  run('winter');
+  const cap=scene.getObjectByName('冬季针织帽');
+  assert.ok(cap.visible && cap.count>0);
+  const n=puffer.count;
+  assert.ok(n>1 && n<actors.length && puffer.visible);
+  const colors=puffer.instanceColor.array.slice(0,n*3);
+  run('summer');
+  assert.ok(!puffer.visible && !puffer.count && !cap.visible);
+  actors[1].cycling=true;
+  run('winter');
+  assert.deepEqual(puffer.instanceColor.array.slice(0,n*3),colors);
+  assert.ok(puffer.instanceMatrix.array.slice(0,n*16).every(Number.isFinite));
+  assert.ok(fabric.geometry.attributes.position.array.every(Number.isFinite));
+  camera.position.set(0,1.62,45);
+  run('winter');
+  assert.ok(!puffer.visible && !fabric.visible);
+  cast.dispose();
+});
+
+test('不同身高行人每个步态周期的世界位移和移动速度相符，骑行保持轮距',()=>{
+  const cast=window.PixelActors3D.create(T,new T.Scene());
+  const gait=window.PixelMotion.gait,measured=[];
+  window.PixelMotion.gait=(pose,dt,speed,cycling)=>{
+    const phase=pose.phase;
+    gait(pose,dt,speed,cycling);
+    const scale=cycling?1:.928+(pose.seed%12)*.011;
+    const step=(pose.phase-phase+Math.PI*2)%(Math.PI*2);
+    measured.push({scale,speed:step*pose.stride*scale/(dt*2*Math.PI),cycling});
+  };
+  try {
+    const actors=Array.from({length:10},(_,i)=>({id:'path-2-'+i,kind:'passerby',x:i,y:0,z:0,
+      speed:1.36,moving:true,cycling:i===9}));
+    cast.update({actors,time:1,dt:1/60,season:'winter'});
+    assert.equal(measured.length,actors.length);
+    assert.ok(new Set(measured.map(m=>m.scale)).size>=6);
+    for(const m of measured) {
+      if(m.cycling) assert.ok(Math.abs(m.speed-3.7*window.PixelMotion.cadence(1.36,true))<1e-9);
+      else assert.ok(Math.abs(m.speed-1.36)<1e-9);
+    }
+  } finally {
+    window.PixelMotion.gait=gait;
+    cast.dispose();
+  }
 });

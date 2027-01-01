@@ -273,6 +273,43 @@
     [1.09,.8,.79],[1.15,.87,.85],[1.25,.81,.83],[1.51,.75,.78],
     [1.62,.78,.76],[1.68,.73,.74],[1.74,.79,.78],[1.78,.63,.61],[1.84,.62,.61],[1.844,.39,.36]
   ];
+  // Loft the stitched channels as a single shared shell. The zip tape is
+  // part of the surface so it follows every fold and the raised collar.
+  function puffer(T) {
+    const rows=[[0,.018,.3],[.009,.82,.54],[.026,.93,.69]];
+    for(let i=0;i<5;i++) {
+      const a=.032+i*.172;
+      for(const [t,width,shade] of [[0,.923,.62],[.09,.984,.88],[.39,1,1],[.69,1,.984],[.93,.975,.83]])
+        rows.push([a+t*.172,width,shade]);
+    }
+    rows.push([.911,.944,.92],[.949,.819,.86],[.971,.65,.8],[.981,.52,.68],[1,.045,.59]);
+    const arc=Array.from({length:37},(_,i)=>.212+i*(circle-.424)/36);
+    const angles=[0,.009,.022,.043,.093,...arc,-.093,-.043,-.022,-.009];
+    return rings(T,rows.length-1,angles.length,(v,j)=>{
+      const [t,r,light]=rows[Math.round(v*(rows.length-1))];
+      const a=angles[Math.round(j/circle*angles.length)],u=Math.sin(a),w=Math.cos(a);
+      const front=w>0,zip=front && Math.abs(u)<.03;
+      const waist=1-.061*bell((t-.42)/.23);
+      const rise=1-.092*bell((t-.92)/.14);
+      const loft=r+(.993-r)*bell(u/.108)*(front && t>.02 && t<.95?1:0);
+      const fold=.016*Math.sin(16*a+5*t)+.021*Math.sin(27*a-7*t)*bell((t-.24)/.28);
+      const x=.234*Math.sign(u)*Math.abs(u)**.83*r*waist;
+      // The front hem lifts over the stepping thigh. The longer back
+      // overlaps the trousers when the upper body tips forward.
+      const hem=(1-t)**3;
+      const y=t+.012*Math.sin(a*3+t*6)*u*u-.029*u*u*Math.sin(t*Math.PI)+(.059*w+.044*Math.max(0,w)*u*u)*hem;
+      const z=(.158+.054*hem*Math.max(0,w))*Math.sign(w)*Math.abs(w)**.84*rise*(loft+fold)+.009*t;
+      const shade=zip?(Math.abs(u)<.006?.66:.32):light*(.99+.15*w-.095*u*u+2.2*fold);
+      return [x,y,z,[shade,shade,shade]];
+    });
+  }
+  // Keep the existing elbow ring count, normals and draw budget.
+  const quilt=[
+    [-.23,.26,.3],[-.19,.79,.82],[-.07,1.13,1.12],[.08,1.19,1.17],[.21,1.16,1.14],
+    [.27,1.035,1.04],[.33,1.15,1.13],[.51,1.16,1.14],[.64,1.0,1.01],[.74,1.11,1.12],
+    [.97,1.02,1.03],[1.04,.901,.91],[1.11,1.02,1.05],[1.30,.997,1.0],
+    [1.39,.85,.89],[1.51,.985,.99],[1.69,.92,.94],[1.76,.697,.685],[1.84,.64,.63],[1.844,.39,.36]
+  ];
   function clothing(T,root,material) {
     const count=14, rows=leg.length, capacity=40;
     const g=new T.BufferGeometry(),idx=[];
@@ -299,16 +336,21 @@
     let used=0;
     const point=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3(),w=new T.Vector3();
     const tint=new T.Color();
-    function limb(matrix,isArm,side,paint,x,y,z,my,mz,ey,ez,trim) {
+    const blue=new T.Color(0x346195);
+    function limb(matrix,isArm,side,paint,x,y,z,my,mz,ey,ez,trim,padded=false,panel=false) {
       if(used>=capacity) return false;
-      const profile=isArm?arm:leg;
+      const profile=isArm?(padded?quilt:arm):leg;
       const start=used++*count*rows;
       const a=Math.atan2(z-mz,y-my),b=Math.atan2(mz-ez,my-ey);
       const bend=Math.atan2(Math.sin(b-a),Math.cos(b-a));
       const radius=isArm ? .076:.09,depth=isArm ? .08:.099;
       tint.set(paint);
       for(let r=0;r<rows;r++) {
-        const [t,wide,deep]=profile[r];
+        const [t,width,depthScale]=profile[r];
+        const drape=!isArm && padded ? 1+.19*Math.max(0,t-.88)-.21*Math.max(0,1-3.5*t) : 1;
+        const ease=padded && isArm && r>0 && r<17?.044:0;
+        const wide=width*drape-ease,deep=depthScale*drape-ease;
+        const stitch=isArm && padded && (r===5 || r===8 || r===11 || r===14)?.82:1;
         if(trim) tint.set((r===5 || r===6 || r>=17)?trim:paint);
         const roll=a+bend*Math.max(0,Math.min(1,(t-.79)/.42));
         const c=Math.cos(roll),s=Math.sin(roll);
@@ -326,7 +368,8 @@
           point.set(cx+sin[j]*radius*wide*(1+.036*ripple),cy-s*dz+c*offset,cz+c*dz+s*offset).applyMatrix4(matrix);
           pos.setXYZ(id,point.x,point.y,point.z);
           const light=(.91+.11*ripple)*(r>16 ? .77:1)*(1-.19*Math.max(0,-side*sin[j]))*(r===0 ? .73:1);
-          color.setXYZ(id,tint.r*light,tint.g*light,tint.b*light);
+          const thread=panel && sin[j]*side>.84 && r>1 && r<17 ? blue:tint;
+          color.setXYZ(id,thread.r*light*stitch,thread.g*light*stitch,thread.b*light*stitch);
         }
       }
       for(let r=0;r<rows;r++) for(let j=0;j<count;j++) {
@@ -351,5 +394,5 @@
     }
     return {limb,finish,dispose(){g.dispose();}};
   }
-  window.PixelPortrait={sculpt,skinMaterial,hair,swept,clothing,textile,strap};
+  window.PixelPortrait={sculpt,skinMaterial,hair,swept,clothing,textile,strap,puffer};
 })();

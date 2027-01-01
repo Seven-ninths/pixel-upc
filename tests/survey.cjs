@@ -1323,6 +1323,11 @@ test('9 号楼与 18 号楼的分片雨棚、外机和花园灯共用街景批�
     else global.document=old;
   }
   const detail=scene.getObjectByName('荟萃路口 · 餐厅廊架与公寓阳台');
+  const rack=scene.getObjectByName('后勤服务大厅 · 阳台织物');
+  assert.ok(rack.castShadow && rack.receiveShadow && !rack.material.map);
+  const cloth=rack.geometry.attributes.position;
+  assert.ok(cloth.count>300 && rack.geometry.boundingSphere.radius<5);
+  for(let i=0;i<cloth.count;i++) assert.ok(cloth.getY(i)>4.65 && cloth.getY(i)<5.84);
   const kinds=detail.geometry.getAttribute('finish');
   const lamps=[],hoods=[],fans=[],panes=[];
   for(let i=0;i<detail.count;i++) {
@@ -1361,4 +1366,66 @@ test('公寓的晾晒织物按片区合并，折面有法线且可按镜头距�
   assert.ok(blocks.every(m=>!m.visible));
   arcade.updateTrim({position:blocks[0].geometry.boundingSphere.center},'high');
   assert.ok(blocks[0].visible);
+});
+
+test('三条公寓路的弧臂灯光源对齐面板，灯柱挡住人和镜头，步道仍可走',()=>{
+  const {walkLamps,paths,point}=window.PixelAvenue,scene=new T.Scene(),sources=[];
+  const setNight=paths(T,world,scene,sources);
+  setNight(1);
+  scene.updateMatrixWorld(true);
+  assert.equal(walkLamps.length,30);
+  assert.equal(sources.length,walkLamps.length);
+  const rods=scene.getObjectByName('公寓步道 · 圆杆与弧形撑臂');
+  rods.computeBoundingSphere();
+  assert.ok(Number.isFinite(rods.boundingSphere.radius) && rods.boundingSphere.radius>100);
+  const panel=scene.children[0].children.find(m=>m.material.emissive.r>1);
+  const matrix=new T.Matrix4();
+  for(const [i,{foot,head}] of walkLamps.entries()) {
+    const p=point(T,world,foot[0],0,foot[1]),q=point(T,world,head[0],0,head[1]);
+    assert.ok(geo.blocked(p.x,p.z,0) && geo.blocked(p.x,p.z,.57));
+    assert.ok(!geo.blocked(q.x,q.z,0) && !geo.blocked(q.x,q.z,.57),String(head));
+    // Approach from the light pool. The front tyre reaches the post
+    // while the rider is still safely outside the pedestrian radius.
+    const rider=p.clone().lerp(q,.96/1.31),next=p.clone().lerp(q,.8/1.31);
+    assert.ok(!geo.blocked(next.x,next.z,0) && !geo.wheelClear(geo.toMap(rider.x,rider.z),next));
+    p.y=q.y=1.62;
+    assert.ok(geo.cameraDistance(q,p.clone().sub(q).normalize(),2)<1.31);
+    rods.getMatrixAt(i*rods.count/walkLamps.length,matrix);
+    const top=new T.Vector3(0,.5,0).applyMatrix4(matrix).applyMatrix4(rods.matrixWorld);
+    p.y=4.94;
+    assert.ok(top.distanceTo(p)<.001);
+    panel.getMatrixAt(i,matrix);
+    const glow=new T.Vector3().setFromMatrixPosition(matrix).applyMatrix4(panel.matrixWorld);
+    assert.ok(glow.y>sources[i].y && glow.distanceTo(sources[i])<.09);
+  }
+  setNight(0);
+  assert.equal(panel.material.emissive.r,0);
+});
+
+test('后勤大厅路边灯杆在低帧率跳跃和斜向落地时保持碰撞，离杆后能重新起跳',()=>{
+  const {walkLamps,point}=window.PixelAvenue;
+  const {foot:[x,n]}=walkLamps[23];
+  const at=(u,v)=>point(T,world,x+u,0,n+v);
+  for(const fps of [20,30,60]) for(const steer of [0,1]) {
+    const motor=window.PixelMotion.create(),dt=1/fps;
+    let u=0,v=-1.27,peak=0,touchdowns=0;
+    motor.reset(0);
+    for(let i=0;i<fps*1.5;i++) {
+      if(i===Math.floor(.2*fps)) assert.ok(motor.requestJump());
+      const turning=steer && i>.32*fps;
+      const [du,dv]=motor.drive(turning?2:0,turning?0:2,dt);
+      const free=p=>!geo.blocked(p.x,p.z,motor.state.offset) && !geo.blocked(p.x,p.z,0);
+      if(free(at(u+du*dt,v))) u+=du*dt;
+      if(free(at(u,v+dv*dt))) v+=dv*dt;
+      const p=at(u,v),floor=geo.height(p.x,p.z,0);
+      const pose=motor.advance(dt,Math.hypot(du,dv),false,floor,h=>geo.blocked(p.x,p.z,floor+h));
+      if(pose.landed) touchdowns++;
+      peak=Math.max(peak,pose.offset);
+      assert.ok(free(p) && Math.hypot(u,v)>.4049);
+    }
+    assert.ok(peak>.55 && peak<.59 && motor.state.offset===0);
+    assert.equal(touchdowns,1);
+    assert.ok(steer?u>1.3:v<-.404 && v>-.52);
+    assert.ok(motor.requestJump());
+  }
 });
