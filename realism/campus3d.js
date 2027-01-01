@@ -81,12 +81,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=544ec12', window.PixelArchitecture], ['avenue3d.js?v=544ec12', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=544ec12', window.PixelGrounds],
+      ['architecture3d.js?v=7515fe8', window.PixelArchitecture], ['avenue3d.js?v=7515fe8', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=7515fe8', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=544ec12', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=544ec12', window.PixelPortrait], ['actors3d.js?v=544ec12', window.PixelActors3D],
-      ['world3d.js?v=544ec12', window.PixelWorld3D], ['paving3d.js?v=544ec12', window.PixelPaving3D],
+      ['landscape3d.js?v=7515fe8', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=7515fe8', window.PixelPortrait], ['actors3d.js?v=7515fe8', window.PixelActors3D],
+      ['world3d.js?v=7515fe8', window.PixelWorld3D], ['paving3d.js?v=7515fe8', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -139,7 +139,7 @@
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
-    const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,root,geo);
+    const {updateTrim,shotLimit,entranceGlass}=window.PixelArchitecture.prepare(T,scene,root,geo);
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
@@ -183,7 +183,7 @@
     });
     const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
     window.PixelElevations.dress(T,scene,root,world,skyColors);
-    const frontages=window.PixelFrontages.build(T,scene,world,root,textures,skyColors);
+    const frontages=window.PixelFrontages.build(T,scene,world,root,textures,skyColors,entranceGlass);
     const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.

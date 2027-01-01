@@ -920,7 +920,7 @@
       // planting positions or the seeded colour sequence of adjacent trees.
       const habit=shrub?0:Math.sin(x*1.73-z*.41)*Math.cos(z*2.33+x*.71);
       const height = Math.min(19, length*(2.12+random()*.51)*(1+.076*habit));
-      const width = height*(shrub ? 1.74 : (.81+random()*.55)*(1-.22*habit));
+      const width = height*(shrub ? 1.74 : (.81+random()*.55)*(1-.22*habit)*(tree.orchard?.59:1));
       color.set(colors[Math.floor(random()*colors.length)]).multiplyScalar(.87+random()*.27);
       if(!shrub&&!tree.winterBare) color.lerp(evergreen,.43+.13*habit);
       const leafColor=color.clone();
@@ -974,7 +974,7 @@
     // Keep a shorter, spreading fork for the trees in the residence
     // squares. The street trees have a longer trunk below the first limb.
     const habits=[[],[],[],[],[]];
-    bareTrees.forEach((tree,i)=>habits[tree.ornamental?4:tree.yard?3:i%3].push(tree));
+    bareTrees.forEach((tree,i)=>habits[tree.ornamental||tree.orchard?4:tree.yard?3:i%3].push(tree));
     const trace=branchReflection(T,textures,habits);
     for(const [k,set] of habits.entries()) {
       if(!set.length) continue;
@@ -1289,8 +1289,8 @@
     near.name='荟萃路 · 冬季落叶树枝'+(variant?' '+(variant+1):'');
     far.name=near.name+' · 远景';
     outline.name=near.name+' · 轮廓';
-    const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0})=>{
-      const w=length*(.93+.36*rand())*(ornamental?.97:spreading?1.09:1.06-.074*variant);
+    const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0,orchard})=>{
+      const w=length*(.93+.36*rand())*(orchard?.68:1)*(ornamental?.97:spreading?1.09:1.06-.074*variant);
       const cross=w*(1.+.185*Math.sin(.89*x+1.73*z));
       const m=new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,cross)).setPosition(x,base,z);
       m.elements[4]=length*leanX;m.elements[6]=length*leanZ;
@@ -1341,9 +1341,10 @@
     const vertices=[],tones=[],faces=[],tint=new T.Color(),ranges=[];
     for(const site of sites) {
       const first=faces.length;
-      const c=Math.cos(site.hedgeAngle),s=Math.sin(site.hedgeAngle);
+      const angle=site.hedgeAngle??(site.x*7.31+site.z);
+      const c=Math.cos(angle),s=Math.sin(angle);
       const raised=site.inBed && !site.rust;
-      const soil=site.base+(raised?.164:0);
+      const soil=site.base+(raised?.164:site.foundation?.032:0);
       const vertex=(u,y,v,l)=>{
         vertices.push(site.x+c*u+s*v,soil+y,site.z-s*u+c*v);
         tones.push(tint.r*l,tint.g*l,tint.b*l);
@@ -1374,7 +1375,7 @@
     g.setAttribute('color',new T.Float32BufferAttribute(tones,3));
     g.setIndex(faces);g.computeVertexNormals();
     const mesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
-    mesh.receiveShadow=true;mesh.name=sites[0].inBed?'主楼前 · 篱下落叶与枝茬':'南堂方向 · 篱下落叶与枝茬';
+    mesh.receiveShadow=true;mesh.name=sites[0].foundation?'公寓 · 篱下落叶与枝茬':sites[0].inBed?'主楼前 · 篱下落叶与枝茬':'南堂方向 · 篱下落叶与枝茬';
     scene.add(mesh);
     const source=g.index.array.slice(),anchor=new T.Vector3(Infinity,0,0);
     g.index.setUsage(T.DynamicDrawUsage);
@@ -1511,6 +1512,11 @@
       const a=rand()*6.283,w=(bank?.52:square?.49:round?.69:.77)*(.014+.014*rand());
       const u=new T.Vector3(Math.cos(a),0,Math.sin(a)).multiplyScalar(w);
       const v=new T.Vector3(-Math.sin(a),.36+rand(),Math.cos(a)).multiplyScalar((bank?.52:square?.47:round?.65:.79)*(.033+rand()*.024));
+      // A trimmed shoot carries smaller, folded leaves than a free
+      // branch. Compensate for the extra depth of the wide avenue beds.
+      const scale=square&&!rust?.84:bank?.88:.92;
+      u.multiplyScalar(scale);v.multiplyScalar(scale);
+      if(square && !rust) {u.z*=.65;v.z*=.65;}
       const k=leaf.length/3;
       color.set([0x77902f,0x566825,0x92a543,0x96a23a,0x66752e][Math.floor(rand()*5)]).multiplyScalar(.23+1.52*y);
       if(rust) color.set([0x794433,0x604335,0x7e4538,0x464524,0x6b372a,0x55332a,0x34452c][Math.floor(rand()*7)])
@@ -1530,7 +1536,7 @@
       if(round) color.set(0x596e2a).multiplyScalar((.39+rand()*.93)*(.19+y*.89));
       for(const [s,t] of [[0,-1],[-.91,-.31],[-.76,.53],[0,1],[.82,.48],[.92,-.26]]) {
         leaf.push(x+s*u.x+t*v.x,y+t*v.y+.009*Math.abs(s),z+s*u.z+t*v.z);
-        const light=.78+t*.34;
+        const light=.86+t*.267+s*.113;
         rgb.push(color.r*light,color.g*light,color.b*light);
       }
       idx.push(k,k+1,k+2,k,k+2,k+3,k,k+3,k+4,k,k+4,k+5);
@@ -1538,7 +1544,7 @@
     // The trimmed outline is lifted off the soil. Grow a few crossed
     // woody forks in the same instance, with the middle LOD keeping
     // just the stem of each fork. No extra mesh per planting site.
-    if(!round && !bank && !rust) {
+    if(!bank && !rust) {
       function shoot(x,y,z,u,v,w,r) {
         for(const [dx,dz] of [[r,0],[0,r]]) {
           const k=leaf.length/3;
@@ -1547,7 +1553,17 @@
           idx.push(k,k+1,k+2,k,k+2,k+3);
         }
       }
-      for(let i=0;i<12;i++) {
+      if(round) {
+        // Several woody fans beneath the clipped surface support the
+        // overhang. They reach down through both soil and raised paving.
+        for(let i=0;i<7;i++) {
+          const a=2.39996*i,u=Math.cos(a),v=Math.sin(a);
+          const d=.20+.057*Math.cos(i*3.37);
+          shoot(u*d,-.033,v*d,u*.29,.217,v*.29,.024);
+          for(const side of [-1,1])
+            shoot(u*.29,.217,v*.29,u*.45+side*v*.12,.498,v*.45-side*u*.12,.014);
+        }
+      } else for(let i=0;i<12;i++) {
         const x=.23*(i%3-1)+.072*Math.sin(i*13.4),z=.29*(Math.floor(i/3)-1.5);
         const a=x+.042*Math.cos(i*3.2),b=z+.052*Math.sin(i*1.8);
         shoot(x,-.018,z,a,.13,b,.014);
@@ -1573,13 +1589,15 @@
           vec3 weights=abs(normalize(cross(dFdx(site),dFdy(site))));
           weights*=weights; weights*=weights;
           weights/=max(.001,weights.x+weights.y+weights.z);
-          vec3 uvw=site*vec3(1.29,1.19,1.22);
+          vec3 uvw=site*vec3(1.74,1.58,1.65);
+          // Break up the repeated rosettes over neighbouring hedge blocks.
+          uvw+=.043*sin(uvw.zxy*3.1+uvw.yzx*2.35);
           vec2 blade=texture2D(sprig,uvw.zy,-.32).rg*weights.x
                     +texture2D(sprig,uvw.xz,-.32).rg*weights.y
                     +texture2D(sprig,uvw.xy,-.32).rg*weights.z;
           float sun=sin(site.x*3.51+site.z*2.36+site.y*4.7);
           float warmth=blade.g-.5+.22*sun;
-          float light=max(.19,2.29*blade.r-.213);
+          float light=max(.23,2.55*blade.r-.201);
           diffuseColor.rgb*=light*(1.+vec3(.53,.16,-.21)*warmth);`);
     };
     // Keep the same silhouettes and normals. Stride by three (coprime to
@@ -1603,6 +1621,7 @@
     const borderTiles=bank?treeTiles():null,borderSites=[];
     for(const [i,t] of sites.entries()) {
       const size=bank?new T.Vector3(t.bankAngle===undefined?1.29:1.91,.54+1.21*t.length,.77+.27*rand()):rust?new T.Vector3(1,.62+.21*rand(),1.02):square?new T.Vector3(1,.93+.05*rand(),1.82):round?new T.Vector3(1.09,t.length,1):new T.Vector3(1,.96+rand()*.078,1);
+      if(!round && !bank) size.y*=1+.032*Math.sin(1.97*t.x+.61*t.z)+.019*Math.cos(3.3*t.z);
       if(round) {
         const phase=Math.sin(t.x*.741+t.z*.93);
         size.set(1.12+.12*phase,t.length*(.94+.17*phase),1.08-.13*phase);
@@ -1613,7 +1632,9 @@
       if(!bank) {
         // Group neighbouring shoots rather than changing hue per leaf.
         const sun=Math.sin(.92*t.x+.69*t.z)*.54+.46*Math.sin(1.9*t.z-t.x);
-        core.setColorAt(i,new T.Color(1+.24*sun,1+.105*sun,1-.07*sun));
+        const tint=new T.Color(1+.254*sun,1+.134*sun,1-.087*sun);
+        if(round && t.bronze) tint.multiply(new T.Color(1.34,.48,.86));
+        core.setColorAt(i,tint);
       } else {
         const tint=new T.Color(t.bronze?0xe49b79:0xbdd7af).multiplyScalar(.82+.38*rand());
         const entry={x:t.x,z:t.z,base:t.base,m,tint};
@@ -1633,7 +1654,7 @@
     }
     const previous=new T.Vector3(Infinity,0,0),m=new T.Matrix4();
     let lastReach;
-    const litter=square?hedgeFloor(T,scene,sites,rand):null;
+    const litter=(square||round)?hedgeFloor(T,scene,sites,rand):null;
     scene.add(core,tips,middle);
     let lastView;
     return (eye,quality,aerial,winter,view)=>{

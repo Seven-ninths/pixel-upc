@@ -533,6 +533,8 @@
         }
         original=floorColor;
       }
+      if(uv.x> -210.1 && uv.x< -198.04 && uv.y>355.6 && uv.y<358.58)
+        original=pavingBond(uv-vec2(-201.52,357.58),ao,false,true);
       vec2 a=mat2(.99906,-.04326,.04326,.99906)*(uv-vec2(-205.85,353.92));
       vec2 b=mat2(-.04332,-.99906,.99906,-.04332)*(uv-vec2(-224.79,321.));
       vec2 court=uv-vec2(9.3,407.94);
@@ -566,11 +568,21 @@
         if(east) {
           float fade=smoothstep(.23,.97,max(stamp.x,stamp.y));
           float tone=mix(seed,.5,fade);
-          slab=mix(vec3(.39,.347,.286),vec3(.555,.496,.419),tone);
-          float band=abs(floor(tile.y)+.5);
-          if(band>12.) slab*=vec3(.83,.554,.521);
-          slab*=.82+.18*smoothstep(.0,.52,2.04-abs(q.y));
-          seam=(1.-smoothstep(vec2(.006),.023+.54*stamp,edges))*min(vec2(1.),.09/stamp);
+          // Square pavers, dusty red panel borders and the occasional
+          // brighter replacement. Keep repairs local to the residence path.
+          vec2 squareId=floor(tile);
+          float band=abs(squareId.y+.5);
+          float along=mod(squareId.x+7.,31.);
+          float border=float(band==13.5 || along<1.);
+          float repairGroup=mineralGrain(floor((squareId+vec2(1.,3.))/vec2(3.,2.)));
+          float fresh=step(.981,repairGroup)+step(.991,seed);
+          slab=mix(vec3(.346,.349,.353),vec3(.478,.475,.464),tone);
+          slab+=vec3(.171,.172,.159)*min(1.,fresh)*(1.-fade);
+          if(seed<.007) slab=mix(slab,vec3(.48,.363,.219),1.-fade);
+          if(squareId.y>8. && along>1. && along<30.) slab*=vec3(1.13,.958,.726);
+          slab=mix(slab,vec3(.398,.237,.202)*(.86+.24*tone),border*(1.-fade));
+          slab*=.76+.24*smoothstep(.0,.52,2.04-abs(q.y));
+          seam=(1.-smoothstep(vec2(.005),.024+.54*stamp,edges))*min(vec2(1.),.084/stamp);
         }
         if(plaza) {
           float dark=max(1.-step(.51,abs(mod(tile.y,12.)-6.5)),1.-step(.5,abs(abs(tile.x)-4.5)));
@@ -651,6 +663,11 @@
 
   // One section repeated along the path. The wide stone on the square
   // has a sloping face, while the narrow kerb dips at pedestrian openings.
+  const serviceEdges={
+    north:[[-223.91,-219.72],[-214.83,-210.4],[-198.05,-185.3]],
+    south:[[-222.4,-210.4],[-205,-185.3]]
+  };
+
   function kerbStones(T,scene,world,courts,textures,sky) {
     const profile=[[-.5,0,.36],[-.5,.48,.72],[-.27,.95,.99],[-.2,1,1.05],
       [.43,1,1],[.5,.9,.85],[.5,0,.47]];
@@ -703,8 +720,12 @@
       row(at(9.25),at(end),.175,.115);
     }
     const path=(x,k)=>ground(x,352.81+(x+231.4)*.0433+k);
-    for(const [a,b] of [[-222.4,-210.4],[-205,-185.3]]) {
-      row(path(a,-2.02),path(b,-2.02),.16,.096);
+    // Keep the crossing (x=-207.7) and the actual 9th residence lobby
+    // (x=-201.52) free of raised kerbs. The station has a separate slab.
+    for(const [a,b] of serviceEdges.south) row(path(a,-2.02),path(b,-2.02),.16,.096);
+    for(const [a,b] of serviceEdges.north) {
+      row(path(a,2.02),path(b,2.02),.148,.092);
+      for(const x of [a,b]) row(path(x,2.095),path(x,3.17),.148,.092);
     }
     // The individual roadside stones are streamed around the camera.
     // The base edge strip remains in the road mesh at every distance.
@@ -1559,7 +1580,10 @@
     const path=(e,k=0)=>localPoint(e,352.81+(e+231.4)*.0433+k);
     strip('service',path(-226.7),path(-185),1.91);
     strip('service',localPoint(-207.7,353),localPoint(-207.7,358.62),2.4);
-    for(const k of [-2.02,2.02]) strip('edge',path(-226.7,k),path(-185,k),.12);
+    strip('service',localPoint(-201.52,355.77),localPoint(-201.52,358.52),3.48);
+    for(const k of [-2.02,2.02]) {
+      for(const [a,b] of k<0?serviceEdges.south:serviceEdges.north) strip('edge',path(a,k),path(b,k),.12);
+    }
     const inCourt=point=>{
       const north=sin(235.5,435)-sin(point.x,point.z);
       return north>487 && north<579 && Math.abs(cos(point.x,point.z)-cos(235.5,435))<43;
