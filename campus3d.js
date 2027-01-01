@@ -139,7 +139,7 @@
       ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
-    const {updateTrim,shotLimit}=window.PixelArchitecture.prepare(T,scene,root,geo);
+    const {updateTrim,shotLimit,entranceGlass}=window.PixelArchitecture.prepare(T,scene,root,geo);
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
@@ -183,7 +183,7 @@
     });
     const terraces=window.PixelTerraces.build(T,scene,root,skyColors,textures);
     window.PixelElevations.dress(T,scene,root,world,skyColors);
-    const frontages=window.PixelFrontages.build(T,scene,world,root,textures,skyColors);
+    const frontages=window.PixelFrontages.build(T,scene,world,root,textures,skyColors,entranceGlass);
     const grounds=window.PixelGrounds.build(T,scene,root,world,skyColors);
     // Some exported GLBs place every part at the world origin. Distance to
     // each block's bounds works even when its pivot is outside the block.

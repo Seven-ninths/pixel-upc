@@ -100,7 +100,8 @@
       const {x,z,length,kind}=trees[i];
       if (kind==='hedge' || kind==='flowers') continue;
       const dx=(trees[i].leanX||0)*length,dz=(trees[i].leanZ||0)*length;
-      stem.makeScale(1,length,1).setPosition(x+dx*.5,length*.5,z+dz*.5);
+      const diameterScale=(trees[i].radius||.18)/.18;
+      stem.makeScale(diameterScale,length,diameterScale).setPosition(x+dx*.5,length*.5,z+dz*.5);
       stem.elements[4]=dx;stem.elements[6]=dz;
       stems.setMatrixAt(stems.count++,stem);
     }
@@ -173,6 +174,11 @@
     // Keep the number of real lights independent of campus size. Distant
     // lamps use only the shared batched pools. Cross-fade as the eye moves.
     const sources=lamps.map(p=>({p,color:0xffd49e,intensity:p.y>6?95:42,range:17}));
+    // The low hood lights illuminate the immediate hedge and wall.
+    // Share the existing two-light budget with the taller street lamps.
+    for(const [x,n,r] of window.PixelFrontages.junctionPosts) if(r===.072)
+      sources.push({p:window.PixelAvenue.point(T,world,x,2.5,n-.306),
+        color:0xffddab,intensity:8.4,range:5.9});
     const hall=world.shops.find(t=>t.shop.id===932310170)?.shop;
     if(hall) sources.push({p:window.PixelAvenue.point(T,world,hall.east,2.38,hall.north+1.52),
       color:0x75caff,intensity:17,range:7});

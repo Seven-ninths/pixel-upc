@@ -9,7 +9,8 @@
   // out faces Huadong Road. The widths and rise come from the street views.
   const dining=[-256.29,357.04,.99525,.09716];
   const junctionPosts=[[-235.98,336.77,.21,2.48],[-236.41,325.04,.12,7.6],[-246.6,347.89,.12,7.6],
-    [-216.96,349,.12,7.6],[-100.12,382.35,.12,7.6],[-222.8,338.18,.29,.59]];
+    [-216.96,349,.12,7.6],[-100.12,382.35,.12,7.6],[-222.8,338.18,.29,.59],
+    [-211.46,356.55,.072,2.73],[-194.96,357.01,.072,2.73]];
   // The collision proxy is the pole. The luminaire projects out over the road.
   function arm(x,n) {
     return (x<-235 && n<345) || x>-110 ? [1,0] : [0,-1];
@@ -258,7 +259,33 @@
         float runoff=(1.-smoothstep(.012,.36,lip*wallSize.y))*(.05+.47*max(0.,.63-streak));
         vec2 cell=st*vec2(4.35,14.83);
         vec2 px=max(fwidth(cell),vec2(.0001));
-        if(kind>.5 && kind<1.5) {
+        if(kind< -2.5) {
+          totalEmissiveRadiance+=vec3(1.,.79,.46)*(1.-day)*2.42;
+        } else if(kind<-.5 && kind> -1.5) {
+          // Round condenser under a stamped faceplate. Filter the grille
+          // by its projected spacing so it fades to grey across the street.
+          vec2 p=wallLocal.xy*wallSize.xy;
+          float radius=length(p);
+          float aa=max(.0004,fwidth(radius));
+          float disk=1.-smoothstep(.223-aa,.231+aa,radius);
+          float ribs=abs(fract(radius*63.)-.5);
+          float grille=(1.-smoothstep(.023,.142+aa*26.,ribs))*min(1.,.0053/aa);
+          float hub=1.-smoothstep(.042,.047+aa,radius);
+          float spokes=min(min(abs(p.x),abs(p.y)),.707*abs(abs(p.x)-abs(p.y)));
+          float strut=(1.-smoothstep(.0017,.0034+.59*aa,spokes))*min(1.,.006/aa);
+          float angle=atan(p.y,abs(p.x)<.00001?.00001:p.x);
+          float blade=smoothstep(-.18,.19,sin(3.*angle+radius*8.));
+          float rotor=.135+.107*blade+.046*grain;
+          float fade=smoothstep(.004,.017,aa);
+          float guard=mix(rotor,.71,max(grille,strut));
+          guard=mix(mix(guard,.475,hub),.323,fade);
+          diffuseColor.rgb*=mix(1.,guard,disk);
+        } else if(kind< -1.5 && kind> -2.5) {
+          // Daylight transmitted through the green glazing of the roof.
+          float through=.46-.35*overcast;
+          totalEmissiveRadiance+=vec3(.039,.24,.205)*day*through*(.83+.37*grain);
+          diffuseColor.rgb*=.73+.36*coarse+.18*rim;
+        } else if(kind>.5 && kind<1.5) {
           vec2 dist=.5-abs(fract(cell)-.5);
           vec2 grout=(1.-smoothstep(vec2(0.),vec2(.018,.048)+.61*px,dist))*min(vec2(1.),vec2(.074,.17)/px);
           float joint=max(grout.x,grout.y);
@@ -302,7 +329,13 @@
           vec2 skyUV=vec2(.42-atan(-ray.z,ray.x)*.159155,asin(clamp(ray.y+.025*(seed-.5),0.,1.))*.63662);
           vec3 clouds=mix(texture2D(dayMap,skyUV).rgb,texture2D(eveningMap,skyUV+vec2(.26,0.)).rgb,dusk);
           vec3 mirror=mix(vec3(.13,.225,.333),clouds*clouds,.57);
-          float skyline=.115+.115*hashTile(vec2(floor(ray.x*20.),floor(ray.z*20.)));
+          // Interpolate the low horizon in direction space. Quantising the
+          // viewing ray produced triangular steps on nearby wide windows.
+          vec2 coord=ray.xz*13.,cellId=floor(coord);
+          vec2 weight=smoothstep(vec2(0.),vec2(1.),fract(coord));
+          float skyline=.122+.098*mix(
+            mix(hashTile(cellId),hashTile(cellId+vec2(1.,0.)),weight.x),
+            mix(hashTile(cellId+vec2(0.,1.)),hashTile(cellId+vec2(1.)),weight.x),weight.y);
           float foliage=0.,opposite=0.,bands=0.;
           for(int i=1;i<5;i++){
             vec3 sampleSite=wallSite+ray*(float(i)*5.8);
@@ -357,7 +390,20 @@
             room+=light*lit*(1.-day)*(.35+1.35*hue)*roomDepth*
               (1.-blind*(.92-.30*fold))*(1.+.56*ceiling)*(.67+.33*facing);
           }
-          float clarity=(kind>3.5?.33:.22)+.52*fresnel;
+          // Glass entrance leaves sit in the shadow of the canopy.
+          // A second frame behind the door moves in parallax. Cool hall
+          // light is strongest high in the door, above the darker kickplate.
+          bool door=kind>3.66 && kind<3.8;
+          if(door) {
+            float h=clamp(wallSite.y/2.96,0.,1.);
+            float reveal=abs(fract((wallLocal.x+parallax*2.)*wallSize.x*.96+.54)-.5);
+            float jamb=smoothstep(.012,.056,reveal);
+            float soffit=1.-smoothstep(.012,.037,abs(h-.799+.14*viewRay.y));
+            vec3 light=mix(vec3(.037,.069,.106),vec3(.39,.578,.62),h*h);
+            room=outgoingLight*.27+light*(.22+.65*jamb)*(.084+.92*(1.-day));
+            room+=vec3(.65,.73,.79)*soffit*jamb*(1.-day);
+          }
+          float clarity=(door?.54:kind>3.5?.33:.22)+.52*fresnel;
           outgoingLight=(room+mirror*clarity*(.09+.91*day))*(.43+.57*shade);
           outgoingLight+=vec3(1.,.89,.74)*pow(glint,126.)*(1.-overcast)*(1.-opposite)*day*.59;
           outgoingLight+=day*rim*vec3(.056,.068,.077);
@@ -371,13 +417,17 @@
     return mat;
   }
 
-  function build(T,scene,world,root,textures,sky) {
+  function build(T,scene,world,root,textures,sky,entranceGlass=[]) {
     const frame=new T.Group();
     frame.name='南部门厅与校园店铺';
     frame.position.copy(window.PixelAvenue.point(T,world,0,0,0));
     frame.rotation.y=world.northAngle;
     scene.add(frame);
     const parts=[],labels=[],uv=[],indices=[];
+    frame.updateMatrix();
+    const inverse=frame.matrix.clone().invert();
+    for(const [m,tint,finish] of entranceGlass)
+      parts.push([new T.Matrix4().multiplyMatrices(inverse,m),tint,finish]);
     const sheet=document.createElement('canvas');
     sheet.width=1024; sheet.height=2048;
     const ink=sheet.getContext('2d');
@@ -509,7 +559,8 @@
         }
         indices.push(k,k+1,k+2,k,k+2,k+3);
       }
-      return {box,panel};
+      const at=(...args)=>new T.Vector3(...point(...args));
+      return {box,panel,at};
     }
     // Photographed junction. Keep all fine trim together so it can leave
     // the draw list outside the residence district.
@@ -613,7 +664,6 @@
     walk.box(0,.041,-1.08,41.26,.021,.34,0xd3ac61);
     for(let i=-2;i<=2;i++) walk.box(0,.055,-1.08+i*.057,41.22,.013,.025,0xf0c77d);
     for(let i=-66;i<=66;i++) walk.box(i*.31,.056,-1.08,.012,.017,.34,0xab884d);
-    for(const sign of [-1,1]) walk.box(0,.058,sign*1.98,41.32,.103,.126,0xaba99f);
     // Low edging and square soil openings around the actual pavement trees.
     for(const [x,n] of [[-224.01,332.5],[-224.76,308],[-225.13,316.25],[-225.68,324.4]]) {
       solid(x,n,.041,1.16,1.16,.031,0x584939);
@@ -631,6 +681,14 @@
       if(r===.29) {
         solid(x,n,.113,.45,.45,.153,0xbcb9ae);
         round(x,n,.36,.27,.27,.27,0xd5cec1);
+      } else if(r===.072) {
+        // Shallow bronze hoods on square posts at the garden edge.
+        const bronze=0x443834;
+        solid(x,n,1.33,.096,.096,2.64,bronze);
+        solid(x,n,.126,.206,.206,.19,0x584c42);
+        solid(x,n-.21,2.646,.196,.598,.093,bronze);
+        solid(x,n-.306,2.593,.174,.362,.046,0xf7e5ba);
+        beam(new T.Vector3(x,2.304,-n),new T.Vector3(x,2.598,.235-n),.044,bronze);
       } else if(r===.12) {
         const [east,north]=arm(x,n);
         const at=(out,y)=>new T.Vector3(x+out*east,y,-n-out*north);
@@ -746,22 +804,43 @@
       for(let k=0;k<5;k++) rect(x+32+k*15,y+52+k*3,4,108-k*3,'rgba(16,25,35,.16)');
     }
     const clay=0xb35b3c,porcelain=0xe4d9c5,slate=0x304957,trim=0x294143;
+    const renderBlue=0x799b9d,acFace=0xd7d4c9,sunGlass=0x27645d;
     // Recessed openings and the condenser grilles visible behind the guardrails.
     function cooler(box,s,y,out) {
-      box(s,y,out,.84,.568,.338,0xbdb7a9);
-      box(s-.087,y,out+.178,.547,.504,.025,0x595d58);
-      for(let j=-3;j<=3;j++) box(s-.087,y+j*.069,out+.204,.551,.019,.036,0x94938a);
-      for(const sign of [-1,1]) box(s+sign*.298,y-.319,out,.086,.068,.438,steel);
+      box(s,y,out,.84,.568,.338,0xc8c5b8);
+      box(s-.102,y,out+.178,.533,.522,.023,acFace);
+      box(s+.183,y,out+.174,.014,.527,.016,0x9a978c);
+      box(s+.29,y+.18,out+.177,.151,.048,.014,0x677882);
+      for(const sign of [-1,1]) {
+        box(s+sign*.298,y-.319,out,.086,.068,.438,steel);
+        if(y<1.) box(s+sign*.298,.056,out,.115,.1,.423,0x686963);
+      }
     }
     for(const [e,n,u,v,count,storeys,spacing] of [
       [-219.46,303.39,1,.0025,4,7,3.642],[-224.09,358.77,.99993,-.0116,5,5,3.762]]) {
-      const {box,panel}=facade(e,n,u,v),south=storeys===7;
+      const {box,panel,at}=facade(e,n,u,v),south=storeys===7;
       const span=count*spacing;
-      box(span/2,1.67,.358,span,3.29,.13,0x536463);
+      box(span/2,1.718,.358,span,3.436,.13,south?0x536463:renderBlue);
+      if(!south) box(span/2,.133,.438,span,.26,.087,0x505d5f);
       for(let j=0;j<count;j++) {
         const mid=(j+.5)*spacing;
-        box(j*spacing+.19,1.65,.657,.387,3.31,.558,j===0&&south?clay:porcelain);
-        if(j || !south) {
+        box(j*spacing+.19,1.68,.643,.387,3.36,.558,south?(j===0?clay:porcelain):renderBlue);
+        if(!south) {
+          // The ground floor on the collection-station side has wide
+          // lights between narrow sashes and a continuous high transom.
+          const centre=mid+.17;
+          box(centre,1.782,.458,2.78,1.833,.057,smoked);
+          for(const sign of [-1,1]) {
+            box(centre+sign*1.381,1.78,.529,.073,1.91,.119,trim);
+            box(centre+sign*.79,1.78,.514,.046,1.81,.069,trim);
+            box(centre,1.78+sign*.918,.528,2.81,.074,.115,trim);
+            box(centre+sign*1.083,1.464,.548,.547,1.18,.025,bronzeGlass);
+            box(centre+sign*1.083,2.067,.56,.562,.034,.047,trim);
+          }
+          box(centre,2.254,.515,2.746,.052,.097,trim);
+          box(centre,.799,.555,2.955,.081,.327,0x8f928c);
+          if(j===0 || j===3) for(const sign of [-1,1]) cooler(box,centre+sign*.464,.437,.69);
+        } else if(j) {
           box(mid,1.63,.45,2.23,1.87,.063,deep);
           for(let k=-4;k<5;k++) box(mid+k*.24,1.63,.51,.029,1.85,.057,steel);
           for(const sign of [-1,1]) {
@@ -788,15 +867,37 @@
           box(mid,y+2.18,.559,open?2.62:1.76,.059,.043,trim);
           box(mid,y+2.843,.72,spacing,.52,.92,edge);
           box(mid-spacing*.5+.208,y+1.29,.733,.42,2.583,.94,edge);
-          if(!open) continue;
+          if(!open) {
+            // Set the sill behind the solid brick parapet.
+            box(mid,y+.466,.855,spacing,.854,.672,edge);
+            box(mid,y+.91,.87,spacing,.058,.701,0x93604a);
+            continue;
+          }
           const lip=south ? (j===0 && l%2===0?.51:0) : (j===2 || l===storeys-1?.53:.22);
           const out=1.09+lip;
-          box(mid,y+.04,.91+lip*.5,spacing,.185,.676+lip,porcelain);
+          // Continue the slab to the rear wall so no strip of sky
+          // shows between the exposed soffit and the rendered plinth.
+          box(mid,y+.04,.82+lip*.5,spacing,.185,.856+lip,porcelain);
           box(mid,y+1.04,out,spacing-.32,.07,.064,trim);
-          for(const h of [.38,.68]) box(mid,y+h,out,spacing-.42,.024,.033,trim);
+          for(const h of [.319,.555,.798]) box(mid,y+h,out,spacing-.42,.025,.034,trim);
+          box(mid,y-.056,1.23+lip,spacing-.07,.038,.064,0x827b6c);
+          if(!south) {
+            // Separate balcony doors and returns behind the rail.
+            box(mid-.89,y+.408,.522,.771,.56,.066,slate);
+            for(const dx of [-1.286,-.475]) box(mid+dx,y+1.26,.578,.045,2.26,.048,trim);
+            box(mid-.534,y+1.099,.617,.029,.209,.056,rail);
+            for(const d of [.836,1.046]) {
+              box(mid+.14,y+2.31,d,3.047,.031,.031,steel);
+              for(const dx of [-1.24,1.49]) box(mid+dx,y+2.46,d,.023,.318,.022,rail);
+            }
+            if((2*l+j)%5===0) {
+              const left=454+((j+l)%4)*140;
+              panel(mid+.26,y+1.82,1.045,.423,.975,left,612,left+131,801);
+            }
+          }
           for(let k=-2;k<=2;k++) box(mid+k*.73,y+.55,out,.036,1,.046,trim);
-          if((south && l<4 && (j+l)%3===0) || (!south && l>0 && (j*7+l)%4===0))
-            cooler(box,mid+.894,y+.41,.813);
+          if((south && l<4 && (j+l)%3===0) || (!south && (j*7+l)%4!==1))
+            cooler(box,mid+1.048,y+.487,.813);
           for(const sign of [-1,1]) {
             box(mid+sign*(spacing*.5-.198),y+1.041,(out+.581)*.5,.053,.078,out-.581,trim);
             if(lip>.3) box(mid+sign*(spacing*.5-.198),y+.534,out-.08,.057,1,.059,trim);
@@ -814,8 +915,28 @@
         }
       }
       const roof=3.4+storeys*3.1;
-      box(span/2,roof-.18,1.23,span+.32,.12,1.76,0x20584e);
-      for(let k=0;k<=count*3;k++) box(k*spacing/3,roof-.27,1.27,.054,.073,1.78,trim);
+      // Segment the translucent eaves and put the steel on the underside.
+      // Diagonals terminate at the uprights, clear of the glass doors.
+      for(let j=0;j<count;j++) {
+        const left=j*spacing;
+        box(left+spacing*.5,roof-.18,1.23,spacing-.014,.058,1.76,sunGlass);
+        for(let k=0;k<4;k++) box(left+k*spacing/4,roof-.238,1.245,.045,.06,1.782,trim);
+        if(j===count-1) box(span,roof-.238,1.245,.045,.06,1.782,trim);
+        for(const depth of [.482,1.23,2.11]) box(left+spacing*.5,roof-.249,depth,spacing,.084,.054,trim);
+        const x=left+.21;
+        beam(at(x,roof-.97,1.194),at(x,roof-.262,1.946),.051,trim);
+        box(x,roof-.636,1.208,.082,.755,.077,trim);
+        if(j>0 && j!==2) {
+          // Return the pipe towards the recessed pier below the slab.
+          const pipe=x+.112;
+          box(pipe,roof*.5+1.359,1.241,.089,roof-3.822,.097,0xbab5a8);
+          beam(at(pipe,3.294,1.241),at(pipe,3.008,1.002),.092,0xbab5a8);
+          box(pipe,1.578,1.002,.091,2.905,.095,0xbab5a8);
+          for(const y of [.359,2.378]) box(pipe,y,.973,.125,.053,.174,steel);
+          beam(at(pipe,.163,1.002),at(pipe,.088,1.152),.098,0x85857c);
+          for(let l=0;l<storeys;l++) box(x+.112,3.8+3.1*l,1.241,.122,.047,.139,steel);
+        }
+      }
       if(!south) {
         // Stacked double-height terracotta surrounds, projecting independently
         // of the cream return and the narrow metal balcony slabs.
@@ -826,11 +947,6 @@
         }
         box(10.19,15.72,1.49,4.94,.116,1.69,trim);
         box(10.19,15.586,1.49,4.93,.159,1.47,0x794134);
-        for(let k=0;k<14;k++) box(.24+k*1.413,roof-.53,1.52,.054,.099,1.19,steel);
-        for(const x of [2.01,5.62,9.4,13.1,16.92]) {
-          box(x,roof-.72,1.058,.077,.59,.09,steel);
-          box(x,roof-.76,1.55,.091,.08,.94,trim);
-        }
         const westEnd=facade(-224.09,358.77,-.054,-.9985);
         westEnd.box(-.83,11.34,.286,1.592,15.88,.34,porcelain);
         westEnd.box(-1.865,18.71,.675,3.78,.225,1.95,porcelain);
@@ -1297,7 +1413,7 @@
     mesh.castShadow=mesh.receiveShadow=true;
     frame.add(mesh);
     const finishes=new Map([
-      [clay,1],[porcelain,2],[chalk,2],[0xd7d9d3,2],[0x908f89,2],[0x536463,2],[0xd8d6cb,2],
+      [0xf7e5ba,-3],[acFace,-1],[sunGlass,-2],[renderBlue,2],[clay,1],[porcelain,2],[chalk,2],[0xd7d9d3,2],[0x908f89,2],[0x536463,2],[0xd8d6cb,2],
       [unlitGlass,3.47],[lobbyGlass,3.3],[slate,3],[deep,3],[smoked,3],[0x27404d,3],[bronzeGlass,4],[0x394f5a,4],
       [steel,5],[rail,5],[trim,5],[0xc3cbce,5],[bronze,6],[0x273039,7],
     ]);

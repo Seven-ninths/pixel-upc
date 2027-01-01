@@ -709,7 +709,7 @@
     }
     // Shrubs seen behind the pavement on the residence side. Keep the
     // doorways clear, including the bank sign and the walk to the north.
-    for(const [x,n,count,step] of [[-221.3,357.02,10,1.31],[-212.8,301.68,6,1.24]]) {
+    for(const [x,n,count,step] of [[-221.3,357.02,9,1.31],[-212.8,301.68,6,1.24]]) {
       for(let i=0;i<count;i++) {
         const e=x+i*step,y=n+.21*Math.sin(2.24*i);
         if(!free(e,y,.59) || inWalk(e,y)) continue;
@@ -909,6 +909,30 @@
         if(geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.063) continue;
         plants.push({kind:'hedge',base:0,x:p.x,z:p.z,length:.32+.056*Math.cos(n*2.33),
           bankAngle:world.northAngle+Math.PI/2,bronze:true});
+      }
+    }
+    // Low, forked deciduous crowns between the pavement and No. 9.
+    // Keep a setback at the collection station and the transverse path.
+    for(const [x,n,h] of [[-222.09,356.45,2.37],[-213.1,356.62,2.27],
+      [-196.95,357.08,2.13],[-190.54,357.25,2.38]]) {
+      const p=point(T,world,x,0,n);
+      if(!free(x,n,.43) || inWalk(x,n) || hardstand(x,n) ||
+        geo.blocked(p.x,p.z,0) || Math.abs(geo.height(p.x,p.z,0))>.08 ||
+        canopy.some(([u,v])=>Math.hypot(u-x,v-n)<3.16)) continue;
+      plants.push({x:p.x,z:p.z,base:0,length:h,kind:'alley',radius:.098,winterBare:true,orchard:true});
+      canopy.push([x,n]);
+    }
+    // Alternate russet shrubs and clipped evergreens, leaving breaks
+    // along the ground-floor frontage. Preserve the GLB stem positions.
+    for(const [left,count,n] of [[-197.24,3,357.02],[-191.84,3,357.16],
+      [-217.66,5,350.41],[-203.98,4,351.11],[-195.41,3,351.41]]) {
+      for(let i=0;i<count;i++) {
+        const x=left+1.14*i,y=n+.16*Math.cos(3*i+n);
+        const p=point(T,world,x,0,y);
+        if(inWalk(x,y) || !free(x,y,.49) || geo.blocked(p.x,p.z,0) ||
+          Math.abs(geo.height(p.x,p.z,0))>.066 || Math.abs(x+207.7)<3.04) continue;
+        plants.push({x:p.x,z:p.z,base:0,length:.613+.169*Math.sin(4.7*x),kind:'hedge',
+          foundation:true,bronze:i!==0 && Math.sin(left)>.06});
       }
     }
     for(const t of existing.concat(plants)) {
@@ -1495,7 +1519,7 @@
     const pose=key==='nantang'?[79.1,573.39,1.79]:
       key==='grove'?[86.55,573.36,1.94]:
       key==='garden'?[96.7,573.87,-2.38]:key==='huadong'?[-221.5,352.83,.8]:
-      key==='passage18'?[-129.87,335.07,3.1]:
+      key==='balcony'?[-226.3,353.1,1.28]:key==='passage18'?[-129.87,335.07,3.1]:
       key==='huicui'?[-229.7,370.4,-1.29]:key==='dorm'?[-219,384,1.04]:
       key==='avenue'?[-226.3,382,-.02]:key==='gate'?[12,97,.25]:
       key==='plaza'?[9.3,411.6,0]:key==='library'?[-9.6,548.2,-.94]:null;

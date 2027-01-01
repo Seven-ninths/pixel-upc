@@ -53,7 +53,8 @@ const extras=window.PixelAvenue.planting(T,world,trunksInModel).concat(window.Pi
 const courts=window.PixelAvenue.precincts(T,world,geo,trunksInModel,extras);
 geo.indexCourts(courts);
 const piers=[];
-const arcade=window.PixelArchitecture.prepare(T,new T.Scene(),root,{
+const residenceScene=new T.Scene();
+const arcade=window.PixelArchitecture.prepare(T,residenceScene,root,{
   height:geo.height,
   indexPier(...post) {piers.push(post);geo.indexPier(...post);}
 });
@@ -948,10 +949,10 @@ test('图书馆往南堂的步道路肩连通，墙面和座椅拦截人物、�
   assert.ok(geo.blocked(sight.x,sight.z,.57));
 });
 
-test('十处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
+test('十一处街景落点可沿自动路线通往南堂、图书馆和生活区，地图与模型均不穿墙',()=>{
   const names=['南堂','图书馆总馆','图书馆东馆','基础实验楼群','基础实验楼群D区',
     '荟萃苑餐厅','后勤服务大厅','中国石油大学警务室'];
-  for(const key of ['plaza','nantang','library','huicui','avenue','gate','dorm','garden','huadong','passage18']) {
+  for(const key of ['plaza','nantang','library','huicui','avenue','gate','dorm','garden','huadong','balcony','passage18']) {
     const start=window.PixelAvenue.walkStart(T,world,geo,key);
     for(const name of names) verifyWalk(start,world.labels.find(label=>label.name===name));
   }
@@ -1270,4 +1271,94 @@ test('南堂步道旁低楼四面防穿，挑檐挡镜头，横穿花园的道�
     assert.ok(!geo.blocked(q.x,q.z,0),'crossing '+n);
     assert.ok(geo.wheelClear(geo.toMap(q.x,q.z),p(114.2,n+.1)),'wheel '+n);
   }
+});
+
+test('9 号公寓回收站到楼前一路可骑行，门前步道和花园灯柱不占用同一位置',()=>{
+  const p=(x,n)=>window.PixelAvenue.point(T,world,x,0,n);
+  const start=window.PixelAvenue.walkStart(T,world,geo,'balcony');
+  assert.ok(geo.to3D(start).distanceTo(p(-226.3,353.1))<.1);
+  const trees=courts.plants.filter(t=>t.orchard);
+  assert.equal(trees.length,4);
+  for(const t of trees) {
+    assert.ok(t.winterBare && t.length>2 && t.length<2.6);
+    assert.ok(geo.blocked(t.x,t.z,0) && geo.blocked(t.x,t.z,.57));
+    assert.ok(p(-207.7,356.95).distanceTo(new T.Vector3(t.x,0,t.z))>4.5);
+  }
+  for(const [x,n,r,h] of window.PixelFrontages.junctionPosts.filter(a=>a[2]===.072)) {
+    const t=p(x,n);
+    assert.ok(geo.blocked(t.x,t.z,0) && geo.blocked(t.x,t.z,.57));
+    const from=p(x,n-.84);
+    assert.ok(!geo.blocked(from.x,from.z,0));
+    assert.ok(!geo.wheelClear(geo.toMap(from.x,from.z),p(x,n-.58)));
+    from.y=t.y=h/2;
+    assert.ok(geo.cameraDistance(from,t.clone().sub(from).normalize(),2)<.85-r);
+  }
+  const open=(x,n,dx,dn)=>{
+    const q=p(x,n),m=geo.toMap(q.x,q.z);
+    assert.ok(!collisionAt(m.x,m.y) && !geo.blocked(q.x,q.z,0) && !geo.blocked(q.x,q.z,.57),x+','+n);
+    for(const i of [-1,1]) assert.ok(geo.wheelClear(m,p(x+dx*i,n+dn*i)),x+','+n);
+  };
+  for(let x=-224.8;x< -186.2;x+=.17) for(const d of [-.9,0,1.06])
+    open(x,352.81+(x+231.4)*.0433+d,.11,.0048);
+  // The actual doorway is east of the north-south path.
+  for(let n=352.97;n<356.94;n+=.12) for(const x of [-208.41,-207.7,-206.99,-202.73,-201.52,-200.31])
+    open(x,n,0,.11);
+  for(let x=-207.7;x< -201.52;x+=.17)
+    open(x,354.12+(x+207.7)*.439,.12,.053);
+  for(const t of courts.plants) if(t.foundation || t.orchard)
+    assert.ok(p(-201.52,357.04).distanceTo(new T.Vector3(t.x,0,t.z))>3.75);
+});
+
+test('9 号楼与 18 号楼的分片雨棚、外机和花园灯共用街景批次，灯罩在碰撞柱上方',()=>{
+  const scene=new T.Scene(),old=global.document;
+  const gradient=()=>({addColorStop(){}});
+  const ctx={createLinearGradient:gradient,createRadialGradient:gradient};
+  for(const method of ['arc','beginPath','closePath','ellipse','fill','fillRect','fillText',
+    'lineTo','moveTo','restore','rotate','save','stroke','translate']) ctx[method]=()=>{};
+  try {
+    global.document={createElement:()=>({getContext:()=>ctx})};
+    window.PixelFrontages.build(T,scene,world,new T.Group(),{},{},arcade.entranceGlass);
+  } finally {
+    if(old===undefined) delete global.document;
+    else global.document=old;
+  }
+  const detail=scene.getObjectByName('荟萃路口 · 餐厅廊架与公寓阳台');
+  const kinds=detail.geometry.getAttribute('finish');
+  const lamps=[],hoods=[],fans=[],panes=[];
+  for(let i=0;i<detail.count;i++) {
+    const m=new T.Matrix4();
+    detail.getMatrixAt(i,m);
+    assert.ok(m.elements.every(Number.isFinite));
+    const p=new T.Vector3().setFromMatrixPosition(m);
+    if(kinds.getX(i)===-3) lamps.push(p);
+    if(kinds.getX(i)===-2) hoods.push(p);
+    if(kinds.getX(i)===-1) fans.push(p);
+    if(Math.abs(kinds.getX(i)-3.72)<.001) panes.push(p);
+  }
+  assert.equal(hoods.filter(p=>p.z< -350 && p.y>18 && p.y<19).length,5);
+  assert.equal(hoods.filter(p=>p.z> -310 && p.y>24).length,4);
+  assert.ok(fans.some(p=>p.y<.6) && fans.some(p=>p.y>4));
+  assert.equal(panes.length,arcade.entranceGlass.length);
+  assert.equal(panes.filter(p=>Math.abs(p.x+201.52)<2 && Math.abs(p.z+357.8)<.22).length,5);
+  assert.equal(lamps.length,2);
+  for(const p of lamps) assert.ok(window.PixelFrontages.junctionPosts.some(([x,n,r,h])=>
+    r<.1 && Math.abs(x-p.x)<.01 && Math.abs(n+p.z-.306)<.01 && Math.abs(h-p.y)<.17));
+});
+
+test('公寓的晾晒织物按片区合并，折面有法线且可按镜头距离移出渲染',()=>{
+  const blocks=residenceScene.children.filter(m=>m.name==='公寓阳台 · 晾晒织物');
+  assert.ok(blocks.length>0 && blocks.length<40);
+  assert.equal(new Set(blocks.map(m=>m.material)).size,1);
+  for(const mesh of blocks) {
+    const g=mesh.geometry,{position,normal,color}=g.attributes;
+    assert.ok(g.index.count>90 && g.boundingSphere.radius>0);
+    assert.equal(position.count,color.count);
+    for(const i of g.index.array) assert.ok(i>=0 && i<position.count);
+    for(let j=0;j<normal.count;j++)
+      assert.ok(new T.Vector3().fromBufferAttribute(normal,j).length()>.998);
+  }
+  arcade.updateTrim({position:new T.Vector3(0,1600,0)},'low');
+  assert.ok(blocks.every(m=>!m.visible));
+  arcade.updateTrim({position:blocks[0].geometry.boundingSphere.center},'high');
+  assert.ok(blocks[0].visible);
 });

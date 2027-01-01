@@ -144,7 +144,7 @@
 
   // Model each opening in the red frame as a recessed loggia. The upper
   // wall quads are already split into actual room widths, not whole slabs.
-  function residenceFace({band,trim,core,grad,terrace,rows,width,top,bottom,level,seed,south,side,graphite,street}) {
+  function residenceFace({band,trim,hang,core,grad,terrace,rows,width,top,bottom,level,seed,south,side,graphite,street}) {
     const pale=0xe5e2d7,rail=0x35545b,trimGreen=0x397866,brick=0xc66643;
     const delta=top-bottom,mid=bottom+delta*.5;
     if(core) {
@@ -169,10 +169,16 @@
     band(top+.71,width+.021,.12,.61,.5,.173,0xc0c9c4);
     if(!side) {
       band(top-.31,width+.012,.46,.55,.5,.19,fascia);
-      band(top-.54,width+.034,.115,terrace?2.16:.97,.5,terrace ? .83:.33,fascia);
+      const glazed=terrace && !grad;
+      band(top-.54,width+.034,glazed?.064:.115,terrace?2.16:.97,.5,terrace ? .83:.33,glazed?0x347468:fascia);
       const lip=terrace?1.91:.815;
       trim(top-.58,width,.092,.081,.5,lip,rail);
-      for(const at of [.17,.5,.83]) trim(top-.636,.043,.067,lip,at,lip*.5,rail);
+      const ribs=glazed?Math.max(3,Math.round(width/1.04)):3;
+      for(let k=0;k<ribs;k++) trim(top-.619,.043,.067,lip,(k+.5)/ribs,lip*.5,rail);
+      if(glazed) {
+        trim(top-.62,width,.061,.054,.5,lip*.5,rail);
+        trim(top-.62,width,.062,.052,.5,.126,rail);
+      }
     }
     if(!grad && !side && Math.abs(seed)%4===1) {
       // Tie a narrow rain leader to a solid pier, terminating at the
@@ -204,7 +210,9 @@
         // Opaque returns preserve the visual depth at oblique angles.
         const pier=framed ? .49:red ? .388:.132;
         for(const s of [0,1]) band(y+level*.5,pier,level,1.54,s,.724,lintel);
-        for(let j=1;j<9;j++) trim(y+.64,.037,.736,.054,j/9,z-.048,rail);
+        const posts=grad?9:Math.max(4,Math.round(width/.78));
+        for(let j=1;j<posts;j++) trim(y+.64,.037,.736,.054,j/posts,z-.048,rail);
+        if(!grad && !red) trim(y+.335,width-.04,.033,.043,.5,z-.036,rail);
         // A minority of occupied balconies have a rack and hanging textiles.
         const serial=Math.abs(seed*17+row*31);
         if(serial%5<=1) {
@@ -217,18 +225,8 @@
             const h=.73+((serial+j*13)%6)*.075;
             const at=.32+.166*j,shade=colors[(serial+j)%colors.length];
             const style=(serial*7+j)%4;
-            const out=.87+.038*Math.cos(serial+3*j);
-            trim(y+2.101,.022,.115,.033,at,.89,0x5a5d59);
-            if(style===0) {
-              trim(y+1.989,.41,.136,.076,at,out,shade);
-              for(const side of [-1,1]) trim(y+1.55,.17,.79,.071,at+side*.112/width,out,shade);
-            } else {
-              const coat=style!==1;
-              trim(y+2.05-h*.5,coat?.408:.468,h,.086,at,out,shade);
-              if(coat) for(const side of [-1,1])
-                trim(y+1.88,.09,.31,.072,at+side*.244/width,out,shade);
-              trim(y+2.029-h*.5,.037,h*.93,.018,at-.075/width,out+.041,shade);
-            }
+            trim(y+2.109,.016,.115,.023,at,.891,0x5a5d59);
+            hang(at,y+2.063,.891,h,style,serial+3*j,shade);
           }
         }
       }
@@ -296,7 +294,7 @@
 
   // One texture and one draw for entrance signs and blue number plates.
   // Pick adjacent south-facing stair bays, away from bridges.
-  function entrances(T,scene,doors,plates,box,detail) {
+  function entrances(T,scene,doors,plates,box,detail,panes) {
     const vertices=[],uvs=[],indices=[],names=[];
     const slots=doors.size+plates.size;
     for(const [label,bays] of doors) {
@@ -312,20 +310,30 @@
       function piece(offset,y,out,width,h,d,color,add=box) {
         add(x+nz*offset+nx*out,y,z-nx*offset+nz*out,width,h,d,yaw,color);
       }
+      // Use the same glass shader as the adjacent street windows. Save
+      // world-space transforms until the common frontage batch is built.
+      const pane=(x,y,z,w,h,d,yaw,tint)=>{
+        const m=new T.Matrix4().makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z);
+        panes.push([m,tint,3.72]);
+      };
       piece(0,1.57,.35,5.78,3.11,.59,0x22343e);
       // Keep the inset doors and the cantilever at the existing entrance;
       // the fascia needs real support when seen from below and from the side.
-      piece(0,1.55,.683,4.18,2.79,.09,0x263b41);
+      piece(0,2.789,.694,4.138,.234,.084,0x243e49,pane);
+      piece(0,2.922,.756,4.21,.055,.107,0x58656a,detail);
       piece(0,3.071,1.2,6.14,.164,1.93,0xa8acaa);
       piece(0,2.961,1.23,5.78,.053,1.84,0x506466,detail);
       piece(0,2.919,1.465,2.52,.027,.163,0xeee5cc,detail);
       for(let j=-2;j<=2;j++) piece(j*1.32,2.938,1.38,.064,.082,1.57,0x819095,detail);
-      piece(0,.145,.822,4.36,.134,.3,0x767973,detail);
+      piece(0,.114,.822,4.36,.19,.3,0x767973,detail);
+      piece(0,.236,.757,4.15,.072,.075,0x627277,detail);
       piece(0,1.07,.763,4.16,.068,.052,0x7b9096,detail);
       for(const side of [-1,1]) {
-        piece(side*1.29,1.47,.768,.057,2.49,.088,0x8b9e9f,detail);
         piece(side*2.31,1.57,.708,.428,2.58,.121,0x506971,detail);
-        piece(side*.635,1.38,.75,1.18,2.34,.037,side===1?0x2c4b55:0x38535b,detail);
+        piece(side*.64,1.44,.729,1.243,2.347,.043,0x2c4451,pane);
+        piece(side*1.618,1.44,.701,.616,2.347,.053,0x294350,pane);
+        piece(side*1.287,1.436,.725,.057,2.38,.093,0x64777a,detail);
+        piece(side*.643,.335,.765,1.24,.119,.041,0x697574,detail);
         for(const y of [1.1,1.7]) piece(side*.1,y,.824,.044,.045,.137,0x9e9e8d,detail);
       }
       for(const s of [-1,1]) {
@@ -347,8 +355,11 @@
     }
     if(typeof document==='undefined' || !slots) return;
     const sheet=document.createElement('canvas');
-    sheet.width=384;sheet.height=slots*60;
+    // Increase close-up sign clarity while staying within a 4k atlas.
+    const density=slots*120<=4096?2:1;
+    sheet.width=384*density;sheet.height=slots*60*density;
     const ctx=sheet.getContext('2d');
+    ctx.scale(density,density);
     ctx.fillStyle='#244749';
     ctx.fillRect(0,0,sheet.width,sheet.height);
     ctx.font='600 38px "Microsoft YaHei",sans-serif';
@@ -385,6 +396,42 @@
   function prepare(T,scene,root,geo) {
     const landings=new Map(),doors=new Map(),plates=new Map();
     const chunks=new Map(), close=new Map(), fronts=[], piers=[];
+    // Folded cloth shares one indexed surface per residential block. Keep
+    // it separate from the painted trim so a red shirt never gets mortar.
+    const laundry=new Map();
+    function drape(x,y,z,nx,nz,h,style,phase,tint) {
+      const key=Math.floor(x/135)+','+Math.floor(z/135);
+      if(!laundry.has(key)) laundry.set(key,{pos:[],rgb:[],faces:[]});
+      const {pos,rgb,faces}=laundry.get(key);
+      const color=new T.Color(tint);
+      const lean=.052*Math.cos(phase),twist=.23*Math.sin(1.3*phase);
+      // Profile rows give drop, centre and half-width in metres.
+      function strip(columns,rows) {
+        for(let j=0;j<rows.length;j++) {
+          const [drop,centre,r]=rows[j];
+          for(let i=0;i<=columns;i++) {
+            const u=i/columns*2-1,t=drop/h;
+            const s=centre+r*u,fold=Math.sin(phase+32*s+1.1*t);
+            const k=pos.length/3,dx=s+lean*t;
+            const dz=twist*s+(.012+.018*t)*fold+.038*t*t;
+            pos.push(x+nz*dx+nx*dz,y-drop+.018*t*fold,z-nx*dx+nz*dz);
+            const lit=(.87+.1*fold)*(.75+.27*t);
+            rgb.push(color.r*lit,color.g*lit,color.b*lit);
+            if(i && j) faces.push(k-columns-2,k-1,k,k-columns-2,k,k-columns-1);
+          }
+        }
+      }
+      if(style===0) {
+        strip(6,[[0,0,.178],[.183,0,.19]]);
+        for(const side of [-1,1]) strip(3,[[.167,.093*side,.094],[.55,.114*side,.082],[.94,.129*side,.074]]);
+      } else if(style===1) {
+        strip(8,[[0,0,.204],[.39,0,.217],[h,0,.231]]);
+      } else {
+        strip(8,[[0,0,.073],[.087,0,.211],[h*.64,0,.191],[h,0,.207]]);
+        for(const side of [-1,1]) strip(3,[[.079,.177*side,.034],[.2,.215*side,.064],
+          [style===2?.36:h*.83,.241*side,.049]]);
+      }
+    }
     // Keep small trim separate from the skyline. Dorm floors are split into
     // one quad per bay, while the ground floor runs the length of each wing.
     function detail(x,y,z,w,h,d,yaw,color) {
@@ -533,7 +580,9 @@
           // original camera bounds, wall geometry and entrance indices.
           const eastMid=(x+dx*.5-235.5)*.805-(z+dz*.5-435)*.593;
           if(south && !core && ((hallNo===18 && eastMid<-204.91) || (hallNo===9 && eastMid<-205.29))) continue;
-          residenceFace({band,trim,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
+          const hang=(at,y,out,h,style,phase,tint)=>
+            drape(x+dx*at+nx*out,y,z+dz*at+nz*out,nx,nz,h,style,phase,tint);
+          residenceFace({band,trim,hang,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
           continue;
         }
         if(profile) {
@@ -676,7 +725,8 @@
       }
       g.setAttribute('bayGrid',attr);
     });
-    entrances(T,scene,doors,plates,box,detail);
+    const entranceGlass=[];
+    entrances(T,scene,doors,plates,box,detail,entranceGlass);
     const links=crossings(T,landings,box,detail,fronts);
     const shape=new T.BoxGeometry(),paint=new T.MeshLambertMaterial();
     // Subtle brick and mortar on the deep balcony returns. The effect
@@ -729,6 +779,20 @@
       }
       scene.add(mesh);
     }
+    const cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+    for(const {pos,rgb,faces} of laundry.values()) {
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+      g.setIndex(faces);
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+      const mesh=new T.Mesh(g,cloth);
+      mesh.name='公寓阳台 · 晾晒织物';
+      mesh.castShadow=mesh.receiveShadow=true;
+      nearby.push(mesh);
+      scene.add(mesh);
+    }
     const probe=new T.Ray(),hit=new T.Vector3();
     function shotLimit(origin,direction,range) {
       for(const {x,z,nx,nz,ux,uz,bounds} of fronts) {
@@ -745,11 +809,12 @@
     function updateTrim(camera,quality) {
       const reach=quality==='low' ? 57 : quality==='high' ? 159 : 111;
       for (const mesh of nearby) {
-        const bounds=mesh.boundingSphere;
-        mesh.visible=bounds.center.distanceToSquared(camera.position)<(bounds.radius+reach+(mesh.visible?10:0))**2;
+        const bounds=mesh.boundingSphere||mesh.geometry.boundingSphere;
+        const limit=mesh.material===cloth?reach*.5:reach;
+        mesh.visible=bounds.center.distanceToSquared(camera.position)<(bounds.radius+limit+(mesh.visible?10:0))**2;
       }
     }
-    return {updateTrim,shotLimit,links};
+    return {updateTrim,shotLimit,links,entranceGlass};
   }
 
   // The reference flight places the flag on the central axis in front
