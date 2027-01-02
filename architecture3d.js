@@ -1158,19 +1158,27 @@
     float opening=mask.x*mask.y;
     vec2 reveal=1.-smoothstep(-aa-.022,aa-.022,edge);
     float pane=reveal.x*reveal.y;
-    vec2 facadeUV=vec2(dot(site.xz,normalize(vec2(n.z,-n.x))),site.y);
+    // Use the constant survey normal for the tangent. Reconstructing it
+    // from adjacent world positions amplifies tiny rounding errors by
+    // hundreds of metres when projecting the wall coursing near the eye.
+    vec3 tangentWall=vec3(n.z,0.,-n.x);
+    vec2 facadeUV=vec2(dot(site,tangentWall),site.y);
     float grain=texture2D(stoneMap,facadeUV*.191).r;
     vec3 cladding=mix(vec3(.65,.636,.583),vec3(.59,.62,.628),curtain);
     cladding=mix(cladding,vec3(.727,.761,.774),ribbon);
     cladding=mix(cladding,vec3(.28,.33,.365),booth);
     cladding=mix(cladding,vec3(.239,.288,.31),dining);
     vec2 brickUV=facadeUV*vec2(3.75,12.);
+    vec2 brickAA=max(fwidth(brickUV),vec2(.0001));
     brickUV.x+=mod(floor(brickUV.y),2.)*.5;
-    vec2 joint=abs(fract(brickUV)-.5);
-    float mortar=smoothstep(.427,.489,max(joint.x,joint.y))*(1.-smoothstep(.2,.78,fwidth(brickUV.y)));
-    float variation=mix(roomHash(floor(brickUV)),.5,smoothstep(.24,1.05,fwidth(brickUV.y)));
-    vec3 masonry=mix(vec3(.196,.057,.036),vec3(.413,.157,.082),variation*.45+grain*.55);
-    cladding=mix(cladding,mix(masonry,vec3(.48,.365,.29),mortar*.51),brick);
+    vec2 joint=.5-abs(fract(brickUV)-.5);
+    vec2 gap=vec2(.016,.051);
+    vec2 pointing=(1.-smoothstep(vec2(.0),gap*1.31+.58*brickAA,joint))*min(vec2(1.),gap*1.67/brickAA);
+    float mortar=max(pointing.x,pointing.y)*(1.-smoothstep(.35,.96,brickAA.y));
+    float variation=mix(roomHash(floor(brickUV)),.5,smoothstep(.32,1.06,max(brickAA.x,brickAA.y)));
+    vec3 masonry=mix(vec3(.192,.049,.031),vec3(.439,.147,.072),variation*.56+grain*.44);
+    masonry*=mix(vec3(.91,.839,.78),vec3(1.08,1.1,1.14),grain);
+    cladding=mix(cladding,mix(masonry,vec3(.337,.233,.173),mortar*.72),brick);
     cladding=mix(cladding,vec3(.77,.76,.69),endWall);
     cladding=mix(cladding,bayTone,bayPanel.z);
     cladding=mix(cladding,vec3(.195,.307,.309),plinth*.86);
@@ -1182,7 +1190,7 @@
     float lines=max(seam.x,seam.y)*(1.-brick*(1.-endWall));
     float age=texture2D(stoneMap,facadeUV*.031).r;
     float panelNoise=roomHash(floor(facadeUV*vec2(.79,1.62)));
-    cladding*=.76+.195*grain+.12*age+.088*panelNoise-.24*lines;
+    cladding*=.716+.247*grain+.135*age+.083*panelNoise-.36*lines;
     cladding*=1.-.16*smoothstep(.85,1.,f.y)-.075*(1.-smoothstep(.0,.09,f.y));
     cladding*=mix(vec3(1.),vec3(.78,.84,.94),curtain);
     cladding*=mix(.57,1.,smoothstep(.25,2.35,site.y));
@@ -1207,12 +1215,31 @@
     // the thin rim points towards the same sun as the balcony shadows.
     float splash=1.-smoothstep(.06,.49,site.y+.155*(mineral-.5)+.23*(runoff-.5));
     cladding*=mix(vec3(1.),vec3(.73,.69,.65),splash);
-    float lip=(fract(brickUV.y)-.5)*2.*mortar;
-    float relief=dot(n,solar)*solar.y*day*(1.-cloudCover);
-    cladding*=1.+brick*(1.-endWall)*lip*.47*max(0.,relief)*closeWall;
+    float fired=brick*(1.-endWall)*(1.-plinth*.94);
+    vec2 bevel=mix(seam*sign(fract(facadeUV*vec2(.79,1.62))-.5)*.36,
+      pointing*sign(fract(brickUV)-.5)*.64,fired);
+    float roughness=mix(.16,.29,fired);
+    vec2 pores=mat2(2.31,1.62,-1.62,2.31)*facadeUV+
+      .32*vec2(grain,age)+.026*vec2(mineral,runoff);
+    vec2 pitting=texture2D(stoneMap,pores).rg;
+    float weather=clamp(2.12*(.52-age)+1.39*(.53-runoff),0.,1.);
+    float porous=1.-smoothstep(.284,.409,pitting.x*.75+mineral*.25);
+    float dripLine=(.24+.76*weather)*smoothstep(.45,.63,runoff);
+    cladding*=1.-.16*dripLine*(.48+below)+closeWall*(.42*(pitting.y-.5)-.165*porous);
+    cladding+=vec3(.026,.021,.016)*weather*fired*(.39+mortar);
+    // The slopes on the lower and upper lips face opposite directions.
+    // Perturb the diffuse lighting only on the mineral surface, leaving
+    // the glass and the geometry that casts the shadow flat.
+    vec2 relief=(bevel+(vec2(pitting.x,mineral)-.5)*roughness)*closeWall*(1.-opening);
+    normal=normalize(normal+mat3(viewMatrix)*(tangentWall*relief.x+vec3(0.,relief.y,0.)));
     vec3 stone=mix(cladding,diffuseColor.rgb,.085);
     vec3 eye=normalize(cameraPosition-site);
-    vec3 ray=reflect(-eye,n);
+    // Each pane has a very slight bow and its own mounting angle. It
+    // bends reflected branches without displacing the mullions or blinds.
+    vec2 paneLocal=fract(vec2(grid.x*mix(2.,4.,curtain),grid.y))-.5;
+    vec2 ripple=paneLocal*(.008+.014*room)+.007*vec2(room-.5,roomHash(id.yx)-.5);
+    vec3 glazing=normalize(n+(tangentWall*ripple.x+vec3(0.,ripple.y,0.))*highDetail);
+    vec3 ray=reflect(-eye,glazing);
     vec2 slope=vec2(dot(eye.xz,vec2(n.z,-n.x)),eye.y)/max(.24,dot(n,eye));
     vec2 uv=rel-.038*slope;
     float variant=roomHash(id+vec2(123.,11.));
@@ -1294,13 +1321,19 @@
       float lamps=.39+.56*smoothstep(.18,.64,rowLight+.18*room);
       on=mix(lamps,.29,day);
     }
-    if (on>.006 && pane>.01 && highDetail>.08) {
+    // Skylight reaches some depth into unlit rooms. Use the same parallax
+    // as at night, with no self-lit fixtures in a daytime residence.
+    float ambientRoom=day*(1.-dining)*(1.-curtain)*(1.-stair)*(1.-booth)
+      *(1.-smoothstep(14.,37.,distance(site,cameraPosition)))*(1.-fresnel)*highDetail;
+    if (on+ambientRoom>.006 && pane>.01 && highDetail>.08) {
       vec2 windowPoint=.5+.5*uv/max(halfPane,vec2(.04));
       vec2 rayRoom=-slope*vec2(.89,1.09);
       vec3 lit=dining>.5 ? diningRoom(windowPoint,rayRoom,room,variant,day)
         :roomLight(windowPoint,rayRoom,room,variant,.5+.72*variant);
       indoors=mix(indoors,lit,highDetail);
     }
+    float wallLight=dot(indoors,vec3(.24,.67,.09));
+    vec3 bounce=vec3(.047,.063,.075)*min(.85,wallLight)*ambientRoom*(.29+.91*variant);
     // Most occupied residence rooms in the night views have cool white tubes.
     float whiteTube=housing*smoothstep(.13,.22,variant);
     float luminance=dot(indoors,vec3(.28,.59,.13));
@@ -1323,19 +1356,21 @@
     diffuseColor.rgb=mix(stone,metalTone,opening);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(glass,metalTone,metal),pane);
     float paneShade=roomHash(floor(vec2(grid.x*4.,grid.y))+archCell.z);
-    vec3 light=reflected*(.28+paneShade*.153+fresnel*.39+bayPanel.w)*day+indoors*on;
+    vec3 light=reflected*(.221+paneShade*.168+fresnel*.54+bayPanel.w)*day+indoors*on+bounce;
     // Recess the fabric behind the glass. Real jambs occlude the folds
     // when looking obliquely along a corridor or across a balcony.
     if(pane>.01 && highDetail>.01 && stair+curtain+booth+dining<.5) {
       vec2 interior=(uv-.047*slope)/max(halfPane,vec2(.035));
       float screen=roomHash(id.yx+vec2(8.43,51.));
-      float folds=interior.x*32.+variant*4.+.53*sin(10.*interior.x+room);
+      float folds=interior.x*(24.+16.*screen)+variant*4.+.76*sin(10.*interior.x+room)
+        +(.19+.65*room)*interior.y;
       float detail=1.-smoothstep(.62,3.8,fwidth(folds));
       float fabric=.77+detail*(.23*sin(folds)+.066*sin(2.*folds-.47));
-      float gap=abs(interior.x+.22*(room-.5));
-      float draw=smoothstep(.16,.22,screen)*smoothstep(.94-.87*screen,1.-.87*screen,gap);
+      float openingWidth=abs(interior.x+.32*(room-.5)+.035*sin(interior.y*4.+room*7.));
+      float draw=smoothstep(.16,.22,screen)*smoothstep(.94-.87*screen,1.-.87*screen,openingWidth);
       draw*=1.-smoothstep(.79,.88,interior.y);
-      vec3 cotton=mix(vec3(.145,.135,.113),vec3(.078,.111,.128),variant);
+      vec3 cotton=mix(vec3(.134,.123,.103),vec3(.061,.085,.103),variant);
+      cotton*=.56+.64*room;
       light=mix(light,light*.56+cotton*fabric*(day+.39*on),draw*highDetail);
       float header=smoothstep(.79,.98,interior.y);
       light*=1.-.42*header*highDetail;
@@ -1346,11 +1381,10 @@
     vec2 nearRim=1.-smoothstep(vec2(.0),vec2(.043,.061)+aa,rimUV);
     float edgeShade=max(nearRim.x,nearRim.y*(rel.y>0.?1.:.41));
     light*=1.-.38*edgeShade*highDetail;
-    if(housing+dining+gallery>.5 && day>.03) {
-      float grime=texture2D(stoneMap,facadeUV*vec2(.72,.18)).r;
-      float sillDust=exp(-max(0.,rimUV.y)*25.)*step(rel.y,0.);
-      light*=1.-.23*highDetail*(.58-grime+.81*sillDust);
-    }
+    float sillDust=exp(-max(0.,rimUV.y)*25.)*step(rel.y,0.);
+    float streaks=dripLine*(.38+.62*weather);
+    light*=1.-highDetail*(.113*streaks+.27*sillDust);
+    light+=day*highDetail*vec3(.018,.017,.014)*streaks*(.54+.87*sillDust);
     light=mix(light,reflected*.53*day+mix(vec3(.22,.202,.143),vec3(.21,.365,.49),housing)*(.7-.63*day),stair);
     light*=mix(1.,.85+.15*surround,curtain);
     light+=vec3(.037,.078,.097)*booth*day;
@@ -1431,9 +1465,9 @@
         winterSky:sky.winterSky,stemsXZ:{value:textures.stemsXZ},reflectedTwigs:{value:textures.reflectedTwigs},
         bayTone:{value:profile ? [16,8,0].map(shift=>((profile.tint>>shift)&255)**2/65025):[0,0,0]},
         stoneMap:{value:textures.stone},curtain:{value:Number(curtain)},brick:{value:Number(brick)}});
-      shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell;')+'\n'+
+      shader.vertexShader='varying vec3 site; '+(roof?'':'attribute vec3 bayGrid; varying vec3 archCell,wallFace;')+'\n'+
         shader.vertexShader.replace('#include <project_vertex>',
-          'site=(modelMatrix*vec4(transformed,1.)).xyz;'+(roof?'':'archCell=bayGrid;')+'\n#include <project_vertex>');
+          'site=(modelMatrix*vec4(transformed,1.)).xyz;'+(roof?'':'archCell=bayGrid;wallFace=mat3(modelMatrix)*normal;')+'\n#include <project_vertex>');
       shader.fragmentShader=`
         varying vec3 site;
         uniform sampler2D stoneMap;
@@ -1448,14 +1482,14 @@
           a+=dot(a,a.yzx+33.33);
           return fract((a.x+a.y)*a.z);
         }
-      `+(roof?'':'varying vec3 archCell;'+roomCode)+'\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      `+(roof?'':'varying vec3 archCell,wallFace;'+roomCode)+'\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n'+(roof?`
           vec2 uvRoof=mat2(.805,.593,-.593,.805)*site.xz;
           float rough=texture2D(stoneMap,uvRoof*.153).r;
           vec2 seam=abs(fract(uvRoof*vec2(.33,.17))-.5);
           float gap=smoothstep(.476,.5,max(seam.x,seam.y));
           diffuseColor.rgb=mix(vec3(.352,.363,.358)*(.87+.22*rough-.088*gap),diffuseColor.rgb,.135);
-        `:'vec3 n=normalize(cross(dFdx(site),dFdy(site)));\n'+wallCode));
+        `:'vec3 n=normalize(wallFace); if(dot(n,cameraPosition-site)<0.) n=-n;\n'+wallCode));
       if(!roof) window.PixelLandscape.streetLight(shader,sky);
     };
     return true;

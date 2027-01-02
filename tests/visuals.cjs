@@ -531,6 +531,17 @@ test('常绿树在近景和简化层之间保留树高、偏斜和树位，远�
     const {data,width}=layer.material.map.image;
     assert.equal(data[(width/2*(width+1))*4+3],255);
     assert.equal(data[3],0);
+    // Open intervals between adjacent sprays must survive a reduction
+    // to 16 pixels. A fully opaque fan looks like a single broad leaf.
+    let solid=0,empty=0;
+    for(let y=32;y<192;y+=16) for(let x=32;x<224;x+=16) {
+      let covered=0;
+      for(let i=0;i<16;i++) for(let j=0;j<16;j++)
+        covered+=data[((y+i)*width+x+j)*4+3]/255;
+      if(covered/256>.325) solid++;
+      else empty++;
+    }
+    assert.ok(solid>40 && empty>15);
   }
   update(eye,'low',false,200);
   assert.ok(!near.visible && far.count===2);
@@ -734,6 +745,21 @@ test('图书馆门厅的玻璃、幕墙连接件和弯曲叶片共用原有入�
   assert.equal(shader.uniforms.libraryDay,sky.day);
 });
 
+test('图书馆广场反光沿弧形门厅的柱间开口排列，留出两侧柱体',()=>{
+  const lobby=window.PixelAvenue.lobby;
+  const spans=window.PixelPaving3D.lobbyOpenings(T,lobby);
+  assert.equal(spans.length,lobby.columns.length-1);
+  assert.ok(spans.some(p=>p.w>.3) && spans.some(p=>Math.abs(p.w)<.01));
+  for(const [i,p] of spans.entries()) {
+    assert.ok(p.z>0);
+    for(const side of [-1,1]) {
+      const x=p.x+side*p.z;
+      assert.ok(Math.abs(x+side*.226-lobby.columns[i+(side>0?1:0)])<1e-5);
+      assert.ok(Math.abs(p.y+side*p.w+lobby.setback-lobby.front(x))<1e-5);
+    }
+  }
+});
+
 test('街边与庭院的树井按井宽铺草，升降画质后草根始终在土层上',()=>{
   const scene=new T.Scene(),eye=new T.Vector3(0,1.6,0);
   const sites=[{x:2,z:-3,base:.017,row:true},{x:5,z:-6,base:.031,row:true,yard:true}];
@@ -770,6 +796,54 @@ test('庭院与街道绿篱共用可平铺的叶簇纹理，远处按层级过�
     scene.getObjectByName(name).material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.sprig.value,map);
   }
+  const {data,width}=map.image;
+  assert.equal(data[3],0);
+  assert.equal(data[(width/2*(width+1))*4+3],255);
+  for(const name of ['校园 · 绿篱叶梢','华东路 · 近景叶片','主楼前 · 冬青叶片']) {
+    const layer=scene.getObjectByName(name);
+    assert.equal(layer.material.map,map);
+    const {uv,position}=layer.geometry.attributes;
+    assert.equal(uv.count,position.count);
+    assert.ok(uv.array.every(c=>c>=0 && c<=1));
+    assert.ok(layer.geometry.index.array.every(i=>i<position.count));
+  }
+});
+
+test('绿篱在转身和日照变化时保留投影，叶梢和枝干沿用同一处的颜色与位置',t=>{
+  mockCrownCanvas(t);
+  const cam=new T.PerspectiveCamera(55,1,.04,360),scene=new T.Scene();
+  cam.position.y=1.6;
+  const sun=new T.Vector3(0,.067,-1).normalize();
+  const refresh=window.PixelLandscape.grove(T,scene,[-10,10,92].map(z=>({
+    x:1,z,base:0,length:.5,kind:'hedge',inBed:true,hedgeAngle:z*.05
+  })),{crowns:new T.Texture(),stone:new T.Texture()},{sunDir:{value:sun}},{value:0},{value:0});
+  const core=scene.getObjectByName('主楼前 · 冬青树池');
+  const tips=scene.getObjectByName('主楼前 · 冬青叶片');
+  const run=(quality='high',aerial=false)=>{
+    refresh(cam.position,420,'winter',quality,aerial,cam);
+    const rows=mesh=>Array.from({length:mesh.count},(_,i)=>{
+      const m=new T.Matrix4(),c=new T.Color();
+      mesh.getMatrixAt(i,m);mesh.getColorAt(i,c);
+      return {z:m.elements[14],matrix:m.elements,rgb:c.toArray()};
+    });
+    const visible=rows(core);
+    if(tips.visible) for(const tip of rows(tips)) assert.deepEqual(tip,visible.find(e=>e.z===tip.z));
+    return visible.map(e=>e.z).sort((a,b)=>a-b);
+  };
+  assert.deepEqual(run(),[-10]);
+  const ver=core.instanceMatrix.version;
+  assert.deepEqual(run(),[-10]);
+  assert.equal(core.instanceMatrix.version,ver);
+  sun.z*=-1;
+  assert.deepEqual(run(),[-10,10]);
+  assert.deepEqual(run('low'),[-10]);
+  assert.ok(!tips.visible);
+  cam.rotation.y=Math.PI;
+  assert.deepEqual(run(),[10,92]);
+  assert.ok(tips.visible && tips.count===1);
+  assert.deepEqual(run('high',true),[-10,10,92]);
+  assert.ok(!tips.visible);
+  assert.deepEqual(run(),[10,92]);
 });
 
 test('玻璃倒影索引保留最近的落叶树、树形和离地高度，常绿树不占用枝干图',t=>{
