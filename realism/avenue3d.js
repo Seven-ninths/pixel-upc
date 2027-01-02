@@ -66,7 +66,7 @@
   // The photos constrain the outline and proportions, not survey points.
   // Fit the sweep between the two measured returns of the library podium.
   const lobby={
-    left:-44,right:-8,panes:24,rise:.145,landing:1.82,tread:.41,setback:1.34,
+    left:-44,right:-8,panes:24,rise:.145,landing:1.82,tread:.41,setback:1.34,columnRadius:.226,
     front(x) {
       const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
       return 555.12+5.36*ease((x+44)/18)+3.02*ease((x+17)/9);
@@ -167,7 +167,7 @@
     ribbon('吊顶',6.37,6.47,.02,3.5,0xe6e5df,.91);
     for(const x of columns) {
       const n=front(x)-lobby.setback;
-      beam('columns',v(x,deck,n),v(x,6.5,n),.226,0x9da2a4);
+      beam('columns',v(x,deck,n),v(x,6.5,n),lobby.columnRadius,0x9da2a4);
       for(const h of [deck+.058,6.39]) beam('columns',v(x,h-.057,n),v(x,h+.057,n),.234,metal);
     }
     for(let j=0;j<panes;j++) {

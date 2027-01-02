@@ -81,12 +81,12 @@
 
   async function loadScene(progress) {
     const modules = [
-      ['architecture3d.js?v=aa89d4e', window.PixelArchitecture], ['avenue3d.js?v=aa89d4e', window.PixelAvenue],
-      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=aa89d4e', window.PixelGrounds],
+      ['architecture3d.js?v=c4f33c0', window.PixelArchitecture], ['avenue3d.js?v=c4f33c0', window.PixelAvenue],
+      ['assets3d/district.js', window.PixelDistrict], ['grounds3d.js?v=c4f33c0', window.PixelGrounds],
       ['elevations3d.js', window.PixelElevations], ['terraces3d.js', window.PixelTerraces],
-      ['landscape3d.js?v=aa89d4e', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
-      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=aa89d4e', window.PixelPortrait], ['actors3d.js?v=aa89d4e', window.PixelActors3D],
-      ['world3d.js?v=aa89d4e', window.PixelWorld3D], ['paving3d.js?v=aa89d4e', window.PixelPaving3D],
+      ['landscape3d.js?v=c4f33c0', window.PixelLandscape], ['assets3d/landscape-data.js', window.CampusTextures],
+      ['assets3d/engine.js', window.PixelEngine], ['portrait3d.js?v=c4f33c0', window.PixelPortrait], ['actors3d.js?v=c4f33c0', window.PixelActors3D],
+      ['world3d.js?v=c4f33c0', window.PixelWorld3D], ['paving3d.js?v=c4f33c0', window.PixelPaving3D],
     ];
     progress(25, '正在读取唐岛湾校区模型…');
     const [buffer] = await Promise.all([
@@ -371,9 +371,9 @@
           const lowSun=clamp((.49-altitude)*2.45,0,1);
           // Warm direct light and cool scattered skylight separate the two sides of a facade.
           light.color.set(0xb9d1ff).lerp(new T.Color(0x849eda),1-day);
-          light.intensity=.62+day*(.67-.12*lowSun);
-          sun.color.set(0xfff1dc).lerp(new T.Color(0xffc28a),lowSun);
-          sun.intensity=.22+day*(4.62+.4*lowSun);
+          light.intensity=.62+day*(.63-.15*lowSun);
+          sun.color.set(0xfff2df).lerp(new T.Color(0xffc28a),lowSun);
+          sun.intensity=.22+day*(4.93+.36*lowSun);
           fog.color.lerp(new T.Color(0xd4e4ed),day*.62);
         }
         // Bounce in a shaded courtyard is cooler and weaker than the
@@ -612,7 +612,7 @@
             float w=1./((1.+distanceRatio*distanceRatio)*(1.+dot(q,q)*.71));
             sum+=vec2(tap.x,1.)*w;
           }
-          rgb*=1.-sum.x/sum.y*(.82+.18*day);
+          rgb*=1.-sum.x/sum.y*(.88+.20*day);
         }
         if(day<.97) {
           vec2 p=pixel*15.;
@@ -626,8 +626,12 @@
         rgb=max(rgb,vec3(0.));
         float clear=day*(1.-cloud);
         float l=dot(rgb,vec3(.2126,.7152,.0722));
-        rgb=mix(vec3(l),rgb,.96-.037*clear);
-        rgb*=1.+clear*.073;
+        rgb=mix(vec3(l),rgb,.958-.062*clear);
+        // Hold the deepest shadows open while adding contrast through
+        // the diffuse middle tones. Keep a soft rolloff for white paint.
+        float contrast=smoothstep(.04,.49,l);
+        rgb*=1.+clear*(.018+.148*contrast);
+        rgb+=vec3(.0021,.0024,.0031)*(1.-smoothstep(.0,.055,l));
         vec3 hot=max(rgb-.69,vec3(0.));
         rgb=min(rgb,vec3(.69))+.31*hot/(.31+hot);
         gl_FragColor=vec4(rgb,1.);

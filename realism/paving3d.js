@@ -1234,6 +1234,17 @@
     return frame;
   }
 
+  // Pack each opening as its centre and half span in the paving grid.
+  // Keeping the column returns out of this interval breaks up the pool
+  // of light as the observer walks around the curved entrance.
+  function lobbyOpenings(T,{columns,front,setback,columnRadius}) {
+    return columns.slice(1).map((x,i)=>{
+      const a=columns[i]+columnRadius,b=x-columnRadius;
+      const na=front(a)-setback,nb=front(b)-setback;
+      return new T.Vector4((a+b)/2,(na+nb)/2,(b-a)/2,(nb-na)/2);
+    });
+  }
+
   function build(T, scene, root, geo, world, textures, trees=[],sky,courts) {
     const gardenMap=textures.gardens=gardenMask(T,courts);
     const scale = world.geo.unitsPerMeter;
@@ -1333,12 +1344,15 @@
     const gate=geo.toMap(235.5,435);
     // Add small-scale detail to the original baked ground, including the
     // courtyards, without replacing its route markings and field lines.
+    const openings=lobbyOpenings(T,window.PixelAvenue.lobby);
     root.traverse(mesh => {
       if (!mesh.isMesh || !mesh.material.name.includes('校内道路')) return;
       const mat=mesh.material;
       mat.onBeforeCompile=shader=>{
         shader.uniforms.winterSky=sky.winterSky;
         shader.uniforms.libraryDay=sky.day;
+        shader.uniforms.lobbySpans={value:openings};
+        shader.uniforms.libraryRain=sky.wet;
         shader.uniforms.paverGrain={value:textures.stone};
         shader.uniforms.gardenMap={value:gardenMap};
         shader.uniforms.gateXZ={value:new T.Vector2(cos(235.5,435),sin(235.5,435))};
@@ -1349,7 +1363,11 @@
         shader.vertexShader = 'uniform mat3 mapUV; varying vec2 groundUV, contactUV;\n'+shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\ncontactUV=(mapUV*vec3(position.xz,1.)).xy; groundUV = mat2('+[c,s,-s,c].join(',')+') * position.xz;');
-        shader.fragmentShader = graniteWalk+'varying vec2 groundUV, contactUV; uniform sampler2D grain,tiles,contact,gardenMap; uniform vec2 gateXZ; uniform float winterSky,libraryDay;\n'+shader.fragmentShader.replace(
+        shader.fragmentShader = graniteWalk+`varying vec2 groundUV, contactUV;
+          uniform sampler2D grain,tiles,contact,gardenMap;
+          uniform vec2 gateXZ;
+          uniform float winterSky,libraryDay,libraryRain;
+          uniform vec4 lobbySpans[${openings.length}];\n`+shader.fragmentShader.replace(
           '#include <map_fragment>',`
           #include <map_fragment>
           vec3 rgb=diffuseColor.rgb;
@@ -1483,12 +1501,31 @@
             float nWall=555.12+5.36*smoothstep(-44.,-26.,uv.x)+3.02*smoothstep(-17.,-8.,uv.x);
             float dist=length(vec2(uv.x-clamp(uv.x,-43.,-8.),uv.y-nWall));
             float wash=1./(1.+.071*dist*dist);
-            vec2 mirror=uv+sight*(3.8/max(cameraPosition.y,.6));
-            float sheen=(1.-smoothstep(14.,30.,abs(mirror.x+26.)))*(1.-smoothstep(4.,24.,abs(mirror.y-nWall)));
-            float bars=.72+.28*sin(uv.x*1.41+.3*noiseValue);
+            // Project the visible width of each opening perpendicular to
+            // the reflected ray. Dry granite scatters the light over a
+            // larger angle than wet stone. Keep the overcast sky dark.
+            float sheen=0.;
+            if(dist<34.) {
+              vec2 sideways=vec2(dir.y,-dir.x);
+              float slope=max(.5,cameraPosition.y)/range;
+              float rough=mix(.136,.059,libraryRain)*(.78+.44*scatter);
+              for(int j=0;j<${openings.length};j++) {
+                vec4 bay=lobbySpans[j];
+                vec2 span=bay.xy-uv;
+                float along=dot(dir,span);
+                float halfSpan=abs(dot(sideways,bay.zw));
+                float blur=.25+rough*max(0.,along);
+                float spread=abs(dot(sideways,span));
+                float profile=1.-smoothstep(halfSpan-blur,halfSpan+blur,spread);
+                float height=along*slope;
+                float glass=smoothstep(.34,2.64,height)*(1.-smoothstep(5.2,9.6,height));
+                sheen+=glass*profile*min(1.,halfSpan/blur);
+              }
+              sheen*=1.-smoothstep(13.,34.,dist);
+            }
             float depth=1.-smoothstep(.0,1.1,abs(uv.y-nWall+2.64));
-            vec3 pool=vec3(.159,.132,.103)*smoothstep(471.,510.,uv.y)*(.29+.71*wash);
-            pool+=vec3(.98,.94,.886)*(wash*1.17*bars+sheen*(.15+.15*grit))*(1.-.52*depth);
+            vec3 pool=vec3(.13,.112,.095)*smoothstep(471.,510.,uv.y)*(.29+.71*wash);
+            pool+=vec3(.98,.965,.958)*(.77*wash+min(sheen,1.)*(.76+.65*libraryRain)*grit)*(1.-.52*depth);
             // Project the two rows of globe lights back along the view ray.
             for(int j=0;j<12;j++) {
               float n=(j<4?413.16:498.29)+13.5*mod(float(j),4.);
@@ -1811,5 +1848,5 @@
       verge(camera,quality,aerial,dt,weather,season);
     };
   }
-  window.PixelPaving3D = {build,avenueDetail,seatWall,streetFurniture,kerbStones,streetEdges,treeWells,understory,medians,vergeAt};
+  window.PixelPaving3D = {build,avenueDetail,seatWall,streetFurniture,kerbStones,streetEdges,treeWells,understory,medians,vergeAt,lobbyOpenings};
 })();
