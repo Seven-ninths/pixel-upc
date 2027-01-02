@@ -107,8 +107,10 @@
     const fog = scene.fog = new T.Fog(0xcddfdf, 80, 470);
     const light = new T.HemisphereLight(0xe9f6ff, 0xf5daba, 1.9);
     const sun = new T.DirectionalLight(0xfff6dd, 2);
+    textures.crownsXZ=window.PixelLandscape.canopyMap(T,shade?.trees||[],root);
+    textures.obstruction=window.PixelLandscape.skyObstruction(T,textures.crownsXZ);
     const skyColors = {
-      crownsXZ:{value:window.PixelLandscape.canopyMap(T,shade?.trees||[],root)},
+      crownsXZ:{value:textures.crownsXZ},obstruction:{value:textures.obstruction},aggregate:{value:textures.stone},
       clearSky: {value:textures.day}, eveningSky:{value:textures.sunset}, cloudCover:{value:0}, wet:{value:0},
       horizon: { value: fog.color }, rainTime: { value: -1 }, winterSky:{value:0},
       sunDir: { value: new T.Vector3() }, dusk: { value: 0 }, day: { value: 1 }
@@ -136,10 +138,11 @@
     const wind = { value: 0 }, strength = { value: 0 };
     if(shade?.stems) window.PixelLandscape.bark(shade.stems.material,textures);
     const trees = shade?.trees?.length
-      ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength) : null;
+      ? window.PixelLandscape.grove(T,scene,shade.trees,textures,skyColors,wind,strength,shade.stems) : null;
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     if (window.PixelAvenue.towerBase(root)) window.PixelAvenue.build(T,scene,world,skyColors,textures);
-    const {updateTrim,shotLimit,entranceGlass}=window.PixelArchitecture.prepare(T,scene,root,geo);
+    const {updateTrim,shotLimit,entranceGlass}=window.PixelArchitecture.prepare(T,scene,root,geo,skyColors);
+    textures.windowSpill=skyColors.windowSpill.value;
     const plaza=window.PixelArchitecture.plaza(T,scene,geo,world,wind,strength);
     const materials = new Map();
     root.traverse(node => {
@@ -360,23 +363,23 @@
         skyColors.sunDir.value.set(east,Math.max(.05,altitude),south).normalize();
         skyColors.cloudCover.value=overcast ? .85 : 0;
         fog.color.copy(night).lerp(overcast ? gray : pale,day).lerp(evening,dusk*day*.66);
-        light.intensity = .72+day*(.81-.46*dusk+.29*Number(overcast));
+        light.intensity = .62+day*(.91-.46*dusk+.29*Number(overcast));
         light.color.set(0x849eda).lerp(new T.Color(0xcbdffa),day).lerp(new T.Color(0xe7ad9a),dusk*.66);
-        sun.intensity = (.30+day*(2.48+.98*dusk))*(overcast ? .46 : 1);
+        sun.intensity = (.22+day*(2.85+.98*dusk))*(overcast ? .31 : 1);
         sun.color.set(0xffefd1).lerp(evening,dusk);
         if(winter && !overcast && day>0) {
           const lowSun=clamp((.49-altitude)*2.45,0,1);
           // Warm direct light and cool scattered skylight separate the two sides of a facade.
-          light.color.set(0xb4d0ff).lerp(night,1-day);
-          light.intensity=.72+day*(.69-.12*lowSun);
-          sun.color.set(0xffefd6).lerp(new T.Color(0xffbe7e),lowSun);
-          sun.intensity=.30+day*(3.91+.55*lowSun);
+          light.color.set(0xb9d1ff).lerp(new T.Color(0x849eda),1-day);
+          light.intensity=.62+day*(.67-.12*lowSun);
+          sun.color.set(0xfff1dc).lerp(new T.Color(0xffc28a),lowSun);
+          sun.intensity=.22+day*(4.62+.4*lowSun);
           fog.color.lerp(new T.Color(0xd4e4ed),day*.62);
         }
         // Bounce in a shaded courtyard is cooler and weaker than the
         // direct sun. Keep the lower hemisphere from lighting soffits
         // as brightly as the upper storey, even without the depth pass.
-        light.groundColor.set(0xa39b97).lerp(new T.Color(0xc2b6a4),day*.84);
+        light.groundColor.set(0x948b83).lerp(new T.Color(0xb4aaa0),day*.84);
         if (day < .05) sun.color.set(0x9bcaff);
         for (const mat of lamps) mat.emissive.set(0xffd480).multiplyScalar((1-day)*2.4);
         for (const mat of windows) mat.emissive.set(0xe19e52).multiplyScalar((1-day)*.023);
@@ -513,10 +516,13 @@
     const depth=new T.DepthTexture(1,1,T.UnsignedIntType);
     const frame=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4,depthTexture:depth});
     const occlusion=new T.WebGLRenderTarget(1,1,{format:T.RGFormat,type:T.HalfFloatType,depthBuffer:false});
+    const highlights=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+    const spill=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
     const quad=new T.PlaneGeometry(2,2);
     const ortho=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const uniforms={
       colour:{value:frame.texture},depthMap:{value:depth},shadeMap:{value:occlusion.texture},
+      brightMap:{value:highlights.texture},glowMap:{value:spill.texture},
       clipAB:{value:new T.Vector2()},extent:{value:new T.Vector2()},
       pixel:{value:new T.Vector2()},day:sky.day,cloud:sky.cloudCover
     };
@@ -526,6 +532,7 @@
         fragmentShader:`
           varying vec2 st;
           uniform sampler2D colour,depthMap,shadeMap;
+          uniform sampler2D brightMap,glowMap;
           uniform vec2 clipAB,extent,pixel;
           uniform float day,cloud;
           float depthAt(vec2 uv) {
@@ -567,6 +574,29 @@
         float ao=min(.64,sum*.227)*(1.-smoothstep(37.,72.,d));
         gl_FragColor=vec4(ao,d,0.,1.);
       }`);
+    // Source the optical spread from visible lights in linear HDR. This
+    // keeps the glow behind walls when a lamp disappears from view. Only
+    // two small buffers run at night, with no second scene render.
+    const bright=pass(`
+      vec3 luminous(vec2 delta) {
+        vec3 c=max(texture2D(colour,st+pixel*delta).rgb,vec3(0.));
+        float peak=max(c.r,max(c.g,c.b));
+        return min(c,vec3(3.8))*smoothstep(.28,1.22,peak);
+      }
+      void main() {
+        vec3 c=luminous(vec2(-1.,1.))+luminous(vec2(1.,1.))
+          +luminous(vec2(-1.,-1.))+luminous(vec2(1.,-1.));
+        gl_FragColor=vec4(.25*c,1.);
+      }`);
+    const spread=pass(`
+      void main() {
+        vec3 c=vec3(0.);
+        for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++) {
+          vec2 d=vec2(float(i),float(j));
+          c+=texture2D(brightMap,st+pixel*7.*d).rgb*(3.-abs(d.x))*(3.-abs(d.y));
+        }
+        gl_FragColor=vec4(c/81.,1.);
+      }`);
     const resolve=pass(`
       void main() {
         vec3 rgb=texture2D(colour,st).rgb;
@@ -584,6 +614,13 @@
           }
           rgb*=1.-sum.x/sum.y*(.82+.18*day);
         }
+        if(day<.97) {
+          vec2 p=pixel*15.;
+          vec3 glow=texture2D(glowMap,st).rgb*4.+texture2D(glowMap,st+p).rgb+
+            texture2D(glowMap,st-p).rgb+texture2D(glowMap,st+vec2(-p.x,p.y)).rgb+
+            texture2D(glowMap,st+vec2(p.x,-p.y)).rgb;
+          rgb+=glow*(.021+.014*cloud)*(1.-smoothstep(.0,.97,day));
+        }
         // A soft shoulder retains sunlit limestone and white paint
         // without dimming the dark glass or crushing winter shadows.
         rgb=max(rgb,vec3(0.));
@@ -599,7 +636,7 @@
     function draw(scene,camera) {
       const {width:w,height:h}=renderer.domElement;
       if(w<2||h<2||w*h>2700000) {
-        if(frame.width>1) {frame.setSize(1,1);occlusion.setSize(1,1);}
+        if(frame.width>1) {frame.setSize(1,1);occlusion.setSize(1,1);highlights.setSize(1,1);spill.setSize(1,1);}
         return false;
       }
       frame.setSize(w,h);
@@ -612,12 +649,22 @@
       renderer.render(scene,camera);
       renderer.setRenderTarget(occlusion);
       renderer.render(sample,ortho);
+      if(sky.day.value<.97) {
+        highlights.setSize(Math.ceil(w/4),Math.ceil(h/4));
+        spill.setSize(Math.ceil(w/12),Math.ceil(h/12));
+        renderer.setRenderTarget(highlights);
+        renderer.render(bright,ortho);
+        renderer.setRenderTarget(spill);
+        renderer.render(spread,ortho);
+      }
       renderer.setRenderTarget(null);
       renderer.render(resolve,ortho);
       return true;
     }
     function dispose() {
       frame.dispose();occlusion.dispose();quad.dispose();
+      highlights.dispose();spill.dispose();
+      bright.material.dispose();spread.material.dispose();
       sample.material.dispose();resolve.material.dispose();
     }
     return {draw,dispose};

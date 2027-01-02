@@ -1507,6 +1507,7 @@
           }
           #include <opaque_fragment>
 `);
+        window.PixelLandscape.streetLight(shader,sky,true);
       };
     });
     function layer(key,tint,texture,rise) {
@@ -1769,6 +1770,7 @@
               outgoingLight+=vec3(.94,.77,.58)*glint*(.028+.21*film)*day*pores;
               #include <opaque_fragment>
             `);
+          window.PixelLandscape.streetLight(shader,sky,true);
         };
       }
       if (style.texture===brick) {
@@ -1789,6 +1791,7 @@
             if(walkPavers>.5) diffuseColor.rgb=pavingBond(en,occlusion,false,false);
             diffuseColor.rgb=graniteWalk(en,diffuseColor.rgb,occlusion)*(1.-.23*wet);
             `);
+          window.PixelLandscape.streetLight(shader,sky,true);
         };
       }
       surface.receiveShadow = true;

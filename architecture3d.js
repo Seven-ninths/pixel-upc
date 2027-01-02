@@ -15,7 +15,7 @@
     training:{pitch:3.7,glass:.92,height:.91,tint:0x81939e},
     lab:{pitch:3.96,glass:.973,height:.938,tint:0x6f889e},
   };
-  function teachingFace(kind,profile,band,trim,width,bays,top,bottom,rows) {
+  function teachingFace(kind,profile,band,trim,width,bays,top,bottom,rows,unit) {
     const delta=top-bottom,level=delta/rows,span=width/bays;
     const south=kind==='southteach',wing=kind==='eng_abc';
     const labs=kind==='lab' || kind==='training',gallery=kind==='foundation',screen=kind==='eng_e';
@@ -97,8 +97,7 @@
           trim(y,.054,h,.12,pos,.071,frame);
         }
         if(gallery && (row || bottom>5) && j%2===0) {
-          trim(y+.47,.83,.58,.5,pos+.43/bays,.32,0xd5d8ce);
-          trim(y+.47,.51,.42,.04,pos+.43/bays,.59,frame);
+          unit(y+.47,.83,.58,.5,pos+.43/bays,.32,0xd5d8ce);
         }
       }
     }
@@ -144,7 +143,7 @@
 
   // Model each opening in the red frame as a recessed loggia. The upper
   // wall quads are already split into actual room widths, not whole slabs.
-  function residenceFace({band,trim,hang,core,grad,terrace,rows,width,top,bottom,level,seed,south,side,graphite,street}) {
+  function residenceFace({band,trim,hang,unit,core,grad,terrace,rows,width,top,bottom,level,seed,south,side,graphite,street}) {
     const pale=0xe5e2d7,rail=0x35545b,trimGreen=0x397866,brick=0xc66643;
     const delta=top-bottom,mid=bottom+delta*.5;
     if(core) {
@@ -210,8 +209,7 @@
         }
         if(street) {
           band(y+level*.5,width*.27,level,1.41,.14,.7,0xbb6a4c);
-          trim(y+.63,.7,.47,.52,.16,1.41,0xe2e2dc);
-          trim(y+.63,.46,.36,.04,.16,1.68,0x78898a);
+          unit(y+.63,.7,.47,.52,.16,1.41,0xe2e2dc);
         }
         // Opaque returns preserve the visual depth at oblique angles.
         const pier=framed ? .49:red ? .388:.132;
@@ -251,9 +249,7 @@
         for(const sign of [-1,1]) trim(y+level*.525,.074,level*.59,.221,.5+sign*(pane+.062)*.5/width,.087,rail);
         if(!side) trim(y+level*.525,.064,level*.59,.144,.5,.063,rail);
         if(!side && (Math.abs(seed)+row)%3===0) {
-          trim(y+.48,.76,.552,.443,.79,.284,0xd8d7cb);
-          trim(y+.48,.424,.39,.03,.77,.52,0x657076);
-          for(let j=0;j<4;j++) trim(y+.33+j*.099,.45,.027,.018,.77,.54,0xa1abad);
+          unit(y+.48,.76,.552,.443,.79,.284,0xd8d7cb);
         }
       }
     }
@@ -442,16 +438,100 @@
     return mesh;
   }
 
-  function prepare(T,scene,root,geo) {
+  // Soft pools from the lowest rows of glazing. Store cool and warm light
+  // separately, in the same two-metre cells as the roof field. Only the
+  // component spilling out in front of each wall reaches the pavement.
+  function windowSpill(T) {
+    const n=1024,pixels=new Uint8Array(n*n*2);
+    const map=new T.DataTexture(pixels,n,n,T.RGFormat);
+    map.magFilter=map.minFilter=T.LinearFilter;
+    map.needsUpdate=true;
+    // Match the material's bay and floor seed, including negative bay ids.
+    const fract=x=>x-Math.floor(x);
+    function occupancy(id,row) {
+      const x=fract(id*.1031),y=fract(row*.103),z=fract(id*.0973);
+      const d=x*(y+33.33)+y*(z+33.33)+z*(x+33.33);
+      return fract((x+y+2*d)*(z+d));
+    }
+    function row(x,z,nx,nz,width,height,id,level,dining,residence) {
+      const light=occupancy(id,level);
+      if(!dining && light<.38) return;
+      const power=(dining?1.28:residence?.87:.62)*(.65+.35*light)*Math.min(1,width/3.2)*Math.min(1,3.6/height);
+      const reach=height*.8+10;
+      const left=Math.max(0,Math.floor((x-reach+n)/2)),right=Math.min(n-1,(x+reach+n)/2);
+      const top=Math.max(0,Math.floor((z-reach+n)/2)),bottom=Math.min(n-1,(z+reach+n)/2);
+      for(let j=top;j<=bottom;j++) for(let i=left;i<=right;i++) {
+        const a=i*2+1-n-x,b=j*2+1-n-z;
+        const out=a*nx+b*nz;
+        if(out<0) continue;
+        const across=Math.max(0,Math.abs(a*nz-b*nx)-width*.33);
+        const fan=1.6+.42*height+.21*out;
+        const d=out-.59*height;
+        const weight=1/(1+across*across/(fan*fan)+d*d/(9+height*height*.48));
+        const energy=Math.round(136*power*Math.max(0,weight-.13));
+        const k=2*(j*n+i)+(residence?0:1);
+        pixels[k]=Math.min(255,pixels[k]+energy);
+      }
+    }
+    return {map,row};
+  }
+
+  // The metal face and wire guard sit in front of a recessed fan. Filter
+  // the rings into a single grey disc as their spacing becomes subpixel.
+  function compressorFinish(T,sky) {
+    const mat=new T.MeshLambertMaterial();
+    mat.onBeforeCompile=shader=>{
+      const fields='varying vec3 unitLocal,unitFace,unitEye;\n';
+      shader.vertexShader=fields+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        unitLocal=position;
+        unitFace=normal;
+        vec3 eye=cameraPosition-(instanceMatrix*vec4(position,1.)).xyz;
+        unitEye=eye*mat3(normalize(instanceMatrix[0].xyz),normalize(instanceMatrix[1].xyz),normalize(instanceMatrix[2].xyz));
+      `);
+      shader.fragmentShader=fields+shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 p=unitLocal.xy;
+        float px=max(.001,length(fwidth(p)));
+        vec2 fan=vec2((p.x+.126)*1.43,p.y);
+        float r=length(fan),width=max(fwidth(r),.002);
+        float fade=1.-smoothstep(.018,.089,px);
+        float lid=1.-smoothstep(.004,.013+px,abs(p.y-.437));
+        diffuseColor.rgb*=(.824+.29*p.y)*(1.-.47*lid*fade);
+        if(unitFace.z>.5) {
+          vec2 rotor=fan-.055*unitEye.xy/max(.32*length(unitEye),unitEye.z);
+          float blades=smoothstep(.11,.21,cos(3.*atan(rotor.y,rotor.x)-6.*length(rotor)));
+          float hub=1.-smoothstep(.066,.09+px,r);
+          float mesh=1.-smoothstep(.14,.22+width*24.,abs(fract(24.*r)-.5));
+          float bars=1.-smoothstep(.003,.011+px,min(abs(fan.x),abs(fan.y)));
+          float grille=mix(.29,max(hub,max(mesh,bars)),1.-smoothstep(.008,.041,width));
+          float rim=1.-smoothstep(.009,.022+width,abs(r-.414));
+          float vent=1.-smoothstep(.39-width,.408+width,r);
+          float hatch=1.-smoothstep(.003,.008+px,abs(p.x-.214));
+          diffuseColor.rgb*=1.-fade*(.42*hatch+.43*rim);
+          vec3 cavity=vec3(.043,.051,.052)*(.54+.66*blades*fade);
+          diffuseColor.rgb=mix(diffuseColor.rgb,mix(cavity,diffuseColor.rgb*.72,grille),vent);
+        } else if(abs(unitFace.x)>.5) {
+          float slat=smoothstep(.27,.38,abs(fract(p.y*14.)-.5));
+          if(abs(p.y)<.366 && abs(unitLocal.z)<.36) diffuseColor.rgb*=.67+fade*(slat-.39)*.68;
+        }
+      `);
+      window.PixelLandscape.streetLight(shader,sky);
+    };
+    return mat;
+  }
+
+  function prepare(T,scene,root,geo,sky) {
+    const spill=sky?.obstruction?windowSpill(T):null;
+    if(spill) sky.windowSpill={value:spill.map};
     const landings=new Map(),doors=new Map(),plates=new Map();
     const chunks=new Map(), close=new Map(), fronts=[], piers=[];
     // Folded cloth shares one indexed surface per residential block. Keep
     // it separate from the painted trim so a red shirt never gets mortar.
-    const laundry=new Map();
+    const laundry=new Map(),units=new Map();
     // Keep small trim separate from the skyline. Dorm floors are split into
     // one quad per bay, while the ground floor runs the length of each wing.
-    function detail(x,y,z,w,h,d,yaw,color) {
-      const key=Math.floor(x/68)+','+Math.floor(z/68);
+    function detail(x,y,z,w,h,d,yaw,color,key=Math.floor(x/68)+','+Math.floor(z/68)) {
       if (!close.has(key)) close.set(key,[]);
       close.get(key).push([x,y,z,w,h,d,yaw,color]);
     }
@@ -525,8 +605,28 @@
         const nx=g.attributes.normal.getX(i),nz=g.attributes.normal.getZ(i);
         const band=(y,w,h,d,along,out,color)=>box(x+dx*along+nx*out,y,z+dz*along+nz*out,w,h,d,yaw,color);
         const trim=(y,w,h,d,along,out,tint)=>detail(x+dx*along+nx*out,y,z+dz*along+nz*out,w,h,d,yaw,tint);
+        const unit=(y,w,h,d,along,out,tint)=>{
+          const px=x+dx*along+nx*out,pz=z+dz*along+nz*out;
+          const tile=Math.floor(px/68)+','+Math.floor(pz/68);
+          if(!units.has(tile)) units.set(tile,[]);
+          units.get(tile).push([px,y,pz,w,h,d,Math.atan2(nx,nz),tint]);
+          // Both feet return to the wall, including on the balcony pier.
+          for(const side of [-1,1]) detail(px+side*.33*w*dx/width-.047*nx,y-.5*h-.019,pz+side*.33*w*dz/width-.047*nz,
+            .051,.043,d+.113,yaw,0x778086,tile);
+        };
         const level=(top-bottom)/floors;
         const span=width/bays;
+        // The library has its own calibrated pools at the curved lobby.
+        if(spill && !curtain && !booth && bottom<7.) {
+          for(let r=0;r<Math.min(floors,2);r++) {
+            const h=bottom+level*(r+.525);
+            if(h>8.5) break;
+            for(let j=0;j<bays;j++) {
+              const t=(j+.5)/bays;
+              spill.row(x+dx*t,z+dz*t,nx,nz,span,h,j+key,r,/dining_/.test(name),dorm);
+            }
+          }
+        }
         const lintel=0xbbb8ae, steel=0x36414a, edge=0xd2cdc1;
         const east=nx*.805-nz*.593;
         const side=Math.abs(east)>.8;
@@ -602,11 +702,11 @@
             if(!laundry.has(tile)) laundry.set(tile,{pos:[],rgb:[],faces:[]});
             drape(T,laundry.get(tile),u,y,v,nx,nz,h,style,phase,tint);
           };
-          residenceFace({band,trim,hang,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
+          residenceFace({band,trim,hang,unit,core,grad,terrace,rows:floors,width,top,bottom,level,seed:key,south,side,graphite,street});
           continue;
         }
         if(profile) {
-          teachingFace(kind,profile,band,trim,width,bays,top,bottom,floors);
+          teachingFace(kind,profile,band,trim,width,bays,top,bottom,floors,unit);
           if(kind==='foundation' && node.parent.name==='基础实验楼群D区' && south && width>60 && floors>1) {
             // Paired white returns and inset green sun screens seen across
             // the library walk. Align with the existing upper gallery bays.
@@ -800,22 +900,26 @@
           diffuseColor.rgb*=1.+.106*lipShade-.15*max(0.,-trimPoint.z);
           diffuseColor.rgb*=1.-.58*soffit.x*smoothstep(.06,.88,soffit.y);
         `);
+      window.PixelLandscape.streetLight(shader,sky);
     };
     const matrix=new T.Matrix4(),color=new T.Color();
     const nearby=[];
-    for (const groups of [chunks,close]) for (const items of groups.values()) {
-      const mesh=new T.InstancedMesh(shape,paint,items.length);
-      mesh.name=groups===close ? '近景窗套、栏杆与空调' : '窗檐、压顶与屋面设备';
+    const enamel=compressorFinish(T,sky),supports=new Map();
+    for (const groups of [chunks,close,units]) for (const [tile,items] of groups) {
+      const mesh=new T.InstancedMesh(shape,groups===units?enamel:paint,items.length);
+      mesh.name=groups===units?'窗外机组 · 金属网罩与风扇':groups===close?'近景窗套、栏杆与空调':'窗檐、压顶与屋面设备';
       mesh.castShadow=mesh.receiveShadow=true;
       items.forEach(([x,y,z,w,h,d,yaw,tint],i)=>{
         mesh.setMatrixAt(i,matrix.makeRotationY(yaw).scale(new T.Vector3(w,h,d)).setPosition(x,y,z));
         mesh.setColorAt(i,color.set(tint));
       });
-      if (groups===close) {
+      if(groups===units) supports.get(tile).add(mesh);
+      else if (groups===close) {
         mesh.computeBoundingSphere();
         nearby.push(mesh);
+        supports.set(tile,mesh);
       }
-      scene.add(mesh);
+      if(groups!==units) scene.add(mesh);
     }
     const cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     for(const block of laundry.values()) {
@@ -1352,8 +1456,9 @@
           float gap=smoothstep(.476,.5,max(seam.x,seam.y));
           diffuseColor.rgb=mix(vec3(.352,.363,.358)*(.87+.22*rough-.088*gap),diffuseColor.rgb,.135);
         `:'vec3 n=normalize(cross(dFdx(site),dFdy(site)));\n'+wallCode));
+      if(!roof) window.PixelLandscape.streetLight(shader,sky);
     };
     return true;
   }
-  window.PixelArchitecture={prepare,apply,plaza,drape,textileMesh};
+  window.PixelArchitecture={prepare,apply,plaza,drape,textileMesh,windowSpill};
 })();

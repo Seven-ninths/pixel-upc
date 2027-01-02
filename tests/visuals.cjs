@@ -661,11 +661,52 @@ test('接触阴影只绘制一次主场景，按实际像素更新，能力不�
   canvas.width=900;canvas.height=500;
   assert.ok(fx.draw(scene,camera));
   assert.equal(sample.target.width,450);
+  sky.day.value=0;
+  calls.length=0;
+  assert.ok(fx.draw(scene,camera));
+  assert.equal(calls.filter(c=>c.object===scene).length,1);
+  assert.equal(calls.length,5);
+  const [,,bright,spill,last]=calls;
+  assert.equal(bright.target.width,225);
+  assert.equal(spill.target.width,75);
+  assert.equal(spill.target.height,42);
+  assert.equal(spill.object.material.uniforms.brightMap.value,bright.target.texture);
+  assert.equal(last.object.material.uniforms.glowMap.value,spill.target.texture);
+  assert.equal(last.target,null);
+  sky.day.value=1;
+  calls.length=0;
+  assert.ok(fx.draw(scene,camera));
+  assert.equal(calls.length,3);
   const released=new Set();
-  for(const obj of [world.target,sample.target,sample.object.material,resolve.object.material,resolve.object.geometry])
+  for(const obj of [world.target,sample.target,sample.object.material,resolve.object.material,resolve.object.geometry,
+    bright.target,spill.target,bright.object.material,spill.object.material])
     obj.addEventListener('dispose',()=>released.add(obj));
   fx.dispose();
-  assert.equal(released.size,5);
+  assert.equal(released.size,9);
+});
+
+test('楼间天光按屋顶仰角衰减，开阔地、树冠和高于檐口处不额外遮光',()=>{
+  const size=128,heights=new Uint8Array(2*size*size);
+  const field=new T.DataTexture(heights,size,size,T.RGFormat);
+  const index=2*(32*64+32);
+  for(let i=0;i<heights.length;i+=2) heights[i]=255;
+  const bake=()=>window.PixelLandscape.skyObstruction(T,field);
+  const open=bake();
+  assert.equal(open.image.data[index],0);
+  function row(end,h) {
+    for(let x=end-11;x<end;x++) for(let z=20;z<108;z++)
+      heights[2*(x+z*size)+1]=h*2;
+  }
+  row(60,10);
+  const single=bake();
+  assert.ok(single.image.data[index]>0);
+  assert.equal(single.image.data[index+1],0);
+  row(80,22);
+  const lane=bake();
+  assert.ok(lane.image.data[index]>single.image.data[index]);
+  assert.ok(lane.image.data[index+1]>0 && lane.image.data[index+1]<lane.image.data[index]);
+  assert.equal(lane.image.data[0],0);
+  for(const t of [open,single,lane,field]) t.dispose();
 });
 
 test('图书馆门厅的玻璃、幕墙连接件和弯曲叶片共用原有入口与实例批次',()=>{
@@ -919,4 +960,59 @@ test('不同身高行人每个步态周期的世界位移和移动速度相符�
     window.PixelMotion.gait=gait;
     cast.dispose();
   }
+});
+
+test('行道树切换远近和航拍时保留种植位置，视线外的投影树干可以重新出现',t=>{
+  mockCrownCanvas(t);
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(61,1,.08,940);
+  const stems=new T.InstancedMesh(new T.CylinderGeometry(.084,.18,1,7,1,true),
+    new T.MeshLambertMaterial(),4);
+  const trees=[-7,9,172,-214].map((z,i)=>{
+    const matrix=new T.Matrix4().makeScale(1,3,1).setPosition(.12,1.5,z);
+    matrix.elements[6]=.17;
+    stems.setMatrixAt(i,matrix);
+    return {x:.12,z,length:3,base:0,winterBare:true};
+  });
+  scene.add(stems);
+  const sun=new T.Vector3(0,.55,1).normalize();
+  const update=window.PixelLandscape.grove(T,scene,trees,{crowns:new T.Texture(),stone:new T.Texture()},
+    {sunDir:{value:sun}},{value:0},{value:0},stems);
+  cam.position.set(0,1.61,0);
+  const near=scene.getObjectByName('行道树 · 近景树皮');
+  assert.ok(near.geometry.index.count>stems.geometry.index.count);
+  assert.ok(near.geometry.attributes.normal.array.every(Number.isFinite));
+  const check=(quality,aerial=false)=>{
+    update(cam.position,430,'winter',quality,aerial,cam);
+    return [near,stems].map(batch=>Array.from({length:batch.count},(_,i)=>{
+      const m=new T.Matrix4();
+      batch.getMatrixAt(i,m);
+      assert.ok(Math.abs(m.elements[6]-.17)<1e-6);
+      return m.elements[14];
+    }));
+  };
+  assert.deepEqual(check('low'),[[-7],[-214]]);
+  assert.deepEqual(check('high'),[[-7,9],[-214]]);
+  const rev=stems.instanceMatrix.version;
+  check('high');
+  assert.equal(stems.instanceMatrix.version,rev);
+  cam.rotation.y=Math.PI;
+  assert.deepEqual(check('low'),[[9],[172]]);
+  assert.deepEqual(check('high',true),[[],[-7,9,172,-214]]);
+  assert.deepEqual(check('low'),[[9],[172]]);
+  cam.position.z=169;
+  assert.deepEqual(check('high'),[[172],[]]);
+});
+
+test('低层亮窗只朝建筑外侧投光，冷暖通道可分开采样',()=>{
+  const {map,row}=window.PixelArchitecture.windowSpill(T);
+  const at=(x,z,c)=>map.image.data[2*((x+1023)/2+1024*(z+1023)/2)+c];
+  row(1,0,0,1,3.6,2,0,0,true,false);
+  assert.ok(at(1,1,1)>at(1,9,1));
+  assert.equal(at(1,1,0),0);
+  assert.equal(at(1,-1,1),0);
+  for(let i=0;i<8;i++) row(-36,1,-1,0,3.6,2,i,0,false,true);
+  assert.ok(at(-37,1,0)>0);
+  assert.equal(at(-37,1,1),0);
+  assert.equal(at(-35,1,0),0);
+  map.dispose();
 });

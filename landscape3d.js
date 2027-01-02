@@ -181,6 +181,122 @@
     return map;
   }
 
+  // Estimate how much skylight the buildings obscure near street level and
+  // on the upper floors. Integrate the highest roof angle on each spoke.
+  // Canopy height (R) changes by season, roof height (G) stays fixed.
+  function skyObstruction(T,field) {
+    const {width,data}=field.image,n=width/2;
+    const result=new Uint8Array(2*n*n);
+    const steps=[6,12,21,34,52],directions=16,offsets=[];
+    for(let i=0;i<directions;i++) for(const metres of steps) {
+      const a=(i+.25)*Math.PI*2/directions;
+      offsets.push(Math.round(.5*metres*Math.cos(a))+width*Math.round(.5*metres*Math.sin(a)));
+    }
+    const margin=Math.ceil(steps.at(-1)/4);
+    for(let z=margin;z<n-margin;z++) for(let x=margin;x<n-margin;x++) {
+      const start=2*(x+z*width),out=2*(x+z*n);
+      let low=0,high=0;
+      for(let i=0;i<offsets.length;i+=steps.length) {
+        let lo=0,hi=0;
+        for(let j=0;j<steps.length;j++) {
+          const p=2*(start+offsets[i+j])+1;
+          const h=(data[p]+data[p+2]+data[p+2*width]+data[p+2*width+2])*.125;
+          if(h<=1) continue;
+          lo=Math.max(lo,(h-1)/steps[j]);
+          hi=Math.max(hi,(h-12)/steps[j]);
+        }
+        low+=lo*lo/(1+lo*lo);
+        high+=hi*hi/(1+hi*hi);
+      }
+      result[out]=Math.round(255*low/directions);
+      result[out+1]=Math.round(255*high/directions);
+    }
+    const map=new T.DataTexture(result,n,n,T.RGFormat);
+    map.minFilter=map.magFilter=T.LinearFilter;
+    map.needsUpdate=true;
+    return map;
+  }
+
+  // Shared by masonry, balcony returns, roads and footpaths. Modulate only
+  // the sky contribution, leaving lamps, lit windows and direct sun intact.
+  function streetLight(shader,sky,ground=false) {
+    if(!sky?.obstruction) return;
+    Object.assign(shader.uniforms,{blockedSky:sky.obstruction,solarRay:sky.sunDir,skyDay:sky.day,
+      skyCloud:sky.cloudCover,roofHeights:sky.crownsXZ,aggregateMap:sky.aggregate,wetGround:sky.wet,
+      windowGlow:sky.windowSpill});
+    shader.vertexShader='varying vec3 skySite;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      vec4 loc=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+        loc=instanceMatrix*loc;
+      #endif
+      skySite=(modelMatrix*loc).xyz;
+      #include <project_vertex>`);
+    shader.fragmentShader=`
+      varying vec3 skySite;
+      uniform sampler2D blockedSky,roofHeights,aggregateMap,windowGlow;
+      uniform vec3 solarRay;
+      uniform float skyDay,skyCloud,wetGround;
+    `+shader.fragmentShader.replace('#include <aomap_fragment>',`
+      #include <aomap_fragment>
+      vec2 coverUV=skySite.xz;
+      ${ground?'':'coverUV+=normalize(cross(dFdx(skySite),dFdy(skySite))).xz*3.;'}
+      vec2 skyMass=texture2D(blockedSky,coverUV/2048.+.5).rg;
+      float blocked=mix(skyMass.x,skyMass.y,smoothstep(.8,12.,skySite.y))
+        *(1.-smoothstep(12.,34.,skySite.y));
+      float exposureLoss=blocked*(.68+.07*skyDay);
+      reflectedLight.indirectDiffuse*=1.-vec3(.91,.86,.75)*exposureLoss;
+      ${ground?`
+        if(skyDay<.999) {
+          vec2 light=texture2D(windowGlow,skySite.xz/2048.+.5).rg;
+          vec3 pools=light.x*vec3(.195,.282,.41)+light.y*vec3(.477,.377,.252);
+          reflectedLight.indirectDiffuse+=pools*diffuseColor.rgb*(1.-skyDay)*(1.-smoothstep(.25,2.4,skySite.y));
+        }
+        // Continue the shade of buildings outside the moving shadow map.
+        // Low quality uses the roof field throughout, without a depth pass.
+        float farShade=skyDay*(1.-skyCloud)*smoothstep(.03,.15,solarRay.y);
+        #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+          vec2 shadowEdge=abs(vDirectionalShadowCoord[0].xy/vDirectionalShadowCoord[0].w-.5);
+          farShade*=smoothstep(.45,.5,max(shadowEdge.x,shadowEdge.y));
+        #endif
+        if(farShade>.001 && blocked>.002) {
+          float shade=0.;
+          for(int i=0;i<8;i++) {
+            float t=3.+float(i)*(4.1+.55*float(i));
+            vec3 at=skySite+t*solarRay;
+            float roof=textureLod(roofHeights,at.xz/2048.+.5,0.).g*127.5;
+            shade=max(shade,smoothstep(1.,5.,roof)*smoothstep(-1.5,2.4,roof-at.y));
+          }
+          reflectedLight.directDiffuse*=1.-.89*shade*farShade*smoothstep(.002,.039,blocked);
+        }
+        // Metre-space granite crystals and aggregate. Use the transverse
+        // footprint as well as the receding axis so oblique slabs retain
+        // their grain. No screen-space noise as the player turns.
+        vec3 toEye=cameraPosition-skySite;
+        float dist2=dot(toEye,toEye);
+        vec2 grainSite=mat2(.813,-.582,.582,.813)*skySite.xz;
+        vec2 dx=dFdx(grainSite),dy=dFdy(grainSite);
+        if(dist2<625.) {
+          vec3 eyeDir=toEye*inversesqrt(max(.001,dist2));
+          float falloff=1.-smoothstep(42.,625.,dist2);
+          float chips=textureGrad(aggregateMap,grainSite*1.42,dx*1.08,dy*1.08).r;
+          float fines=textureGrad(aggregateMap,grainSite*4.39,dx*3.45,dy*3.45).r;
+          float grit=clamp((chips-.5)*.49+(fines-.5)*.92,-.41,.51);
+          float sunlit=dot(reflectedLight.directDiffuse,vec3(.31,.58,.11));
+          float sheen=pow(max(0.,dot(reflect(-eyeDir,vec3(0.,1.,0.)),solarRay)),14.);
+          float polish=smoothstep(.036,.13,min(diffuseColor.r,diffuseColor.b));
+          float grazing=pow(clamp(1.-eyeDir.y,0.,1.),4.);
+          float facet=clamp(1.+grit*2.3,.12,2.);
+          reflectedLight.directDiffuse*=1.+grit*falloff;
+          reflectedLight.indirectDiffuse*=1.+grit*falloff*.77;
+          reflectedLight.directDiffuse+=vec3(1.,.89,.72)*sunlit*sheen*facet*falloff*polish*
+            (.27+.65*wetGround)*(1.-skyCloud)*skyDay;
+          reflectedLight.indirectDiffuse+=vec3(.013,.022,.037)*grazing*falloff*facet*polish*
+            (1.-blocked)*skyDay*(.69+1.7*wetGround);
+        }
+      `:''}
+    `);
+  }
+
   // The campus and the coast contain thousands of stems. Query only
   // intersecting tiles when the camera advances, then apply the exact
   // distance check in each pass. The output list is reused per index.
@@ -836,7 +952,73 @@
     };
   }
 
-  function grove(T, scene, trees, textures, sky, wind, strength) {
+  // Close stems have a fluted base and a slight bend below the first fork.
+  // The centre of the top and bottom rings must stay on the planting axis.
+  function stemBatches(T,scene,far) {
+    const pos=[],idx=[],sides=14;
+    const rings=[0,.085,.18,.32,.53,.69,.81,.92,1];
+    for(const t of rings) {
+      const start=pos.length/3;
+      const bulge=.014*Math.sin(t*7.4)*Math.sin(Math.PI*t);
+      for(let i=0;i<sides;i++) {
+        const a=i*2*Math.PI/sides,flute=Math.cos(4*a+1.3*t);
+        const r=(.18-.096*t)*(1.+flute*(.029+.058*(1.-t)**5)
+          +.032*Math.sin(3*a-5*t)+.051*Math.cos(7*a+2*t)*Math.sin(Math.PI*t));
+        pos.push(r*Math.cos(a)+bulge,t-.5,r*Math.sin(a)+.021*Math.sin(2*Math.PI*t));
+        if(start) {
+          const j=start+i,k=start+(i+1)%sides;
+          idx.push(j-sides,j,k,k,k-sides,j-sides);
+        }
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // Store the original matrices once. The camera can switch detail levels
+    // or turn back without reading last frame's packed instance buffer.
+    const sources=[],bounds=new T.Sphere();
+    far.geometry.computeBoundingSphere();
+    for(let i=0;i<far.count;i++) {
+      const m=new T.Matrix4();
+      far.getMatrixAt(i,m);
+      bounds.copy(far.geometry.boundingSphere).applyMatrix4(m);
+      sources.push({matrix:m,center:bounds.center.clone(),radius:bounds.radius+.15});
+    }
+    const near=new T.InstancedMesh(g,far.material,sources.length);
+    near.name='行道树 · 近景树皮';
+    scene.add(near);
+    for(const layer of [near,far]) {
+      layer.castShadow=layer.receiveShadow=true;
+      layer.frustumCulled=false;
+      layer.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    }
+    let revision,lastLimit;
+    return (eye,quality,aerial,view)=>{
+      const limit=aerial?0:quality==='low'?10:quality==='high'?29:21;
+      if(revision===view.revision && lastLimit===limit) return;
+      revision=view.revision;lastLimit=limit;
+      near.count=far.count=0;
+      for(const item of sources) {
+        const p=item.center,d2=eye.distanceToSquared(p);
+        // Nearby trunks can cast into view from behind the observer.
+        if(!aerial && !(d2<120*120?view.caster(item):view.intersects(p.x,p.y,p.z,item.radius))) continue;
+        const layer=d2<limit*limit?near:far;
+        layer.setMatrixAt(layer.count++,item.matrix);
+      }
+      for(const layer of [near,far]) {
+        layer.visible=!!layer.count;
+        layer.instanceMatrix.clearUpdateRanges();
+        if(layer.visible) {
+          layer.instanceMatrix.addUpdateRange(0,layer.count*16);
+          layer.instanceMatrix.needsUpdate=true;
+        }
+      }
+    };
+  }
+
+  function grove(T, scene, trees, textures, sky, wind, strength, stems) {
+    const updateStems=stems && stemBatches(T,scene,stems);
     const view=foliageView(T);
     const evergreens=trees.filter(t=>t.conifer);
     const updatePines=evergreens.length?coniferCrowns(T,scene,evergreens):null;
@@ -1044,6 +1226,7 @@
     }
     return (anchor,reach,season,quality,aerial,camera) => {
       view.update(aerial?null:camera,quality==='low'?null:sky.sunDir?.value);
+      updateStems?.(anchor,quality,aerial,view);
       const winter=season==='winter';
       sky.crownsXZ?.value?.setDormant?.(winter);
       updateLimbs(anchor,quality,aerial,winter);
@@ -1196,7 +1379,10 @@
     function fork(p,az,len,tilt,r,order) {
       const chain=[p],segments=order===0?3:order===1?3:5;
       const turn=(rand()-.5)*(order===2?1.48:1.54);
-      const bow=order===2?.255+.265*Math.sin(3*az+variant):.14;
+      // The street planes spread sideways below their crown. At the ends
+      // of limbs, alternate short horizontal spurs with upright new shoots.
+      const bow=order===2?.284+.274*Math.sin(3*az+variant):.127+.134*Math.cos(5*az);
+      const splay=order===2?(ornamental?.02:.17):.34*Math.sin(7.4*az+len*19.);
       // Successive bends turn upwards. Laterals start at actual knots.
       for(let j=0;j<segments;j++) {
         const t=j/(segments-1);
@@ -1204,7 +1390,7 @@
         // Elbows splay out above head height, then the tips bend up.
         const lift=spreading && order===2 ? (j===0?-.29:.24*Math.sin(3.5*t)) : 0;
         // Plane tree scaffolds arch outwards and turn up at the end.
-        let a=tilt*(1-.56*t)+.72*(rand()-.5)+lift+bow*Math.sin(3.7*t);
+        let a=tilt*(1-.56*t)+.57*(rand()-.5)+lift+bow*Math.sin(3.7*t)+splay*(1.-.48*t);
         if(order===2 && j===1) a+=.12;
         if(chain[j].y<(ornamental?.41:.77)) a=Math.min(a,.62);
         a=Math.min(a,order===2?1.67:1.47);
@@ -1225,7 +1411,10 @@
           soft.push(mid,to);
         }
         tube(soft,r,r*.31,6,wood);
-      } else tube(chain,r,order===0?.00107:r*.31,3,twig);
+      } else {
+        for(let j=1;j<segments;j++) chain[j].lerp(chain[j-1].clone().lerp(chain[j+1],.5),.28);
+        tube(chain,r,order===0?.00093:r*.31,3,twig);
+      }
       // Short shoots spring off the older wood rather than all growing
       // from the tips. Reuse existing joints in both shadow and colour.
       if(order===2) for(let j=1;j<=4;j++) {
@@ -1241,7 +1430,7 @@
         // Lateral twigs at the last fork break up the unnaturally straight
         // tips. A shorter shoot bends away from the terminal bud.
         const a=chain[1],h=az+1.2+rand();
-        const b=a.clone().add(new T.Vector3(Math.cos(h),.75+rand(),Math.sin(h)).multiplyScalar(len*.36));
+        const b=a.clone().add(new T.Vector3(Math.cos(h),.54+rand(),Math.sin(h)).multiplyScalar(len*(.37+.115*Math.sin(az*19.))));
         tube([a,b],.0019,.00086,3,twig);
         if(rand()<.64) {
           const tip=chain[2],q=h-2.6;
@@ -1249,6 +1438,12 @@
           tube([tip,spur],.00158,.00075,3,twig);
         }
         const bud=Math.sin(az*23+len*171+variant);
+        if(bud<-.45) {
+          const tip=chain[3],dir=tip.clone().sub(chain[2]);
+          dir.applyAxisAngle(new T.Vector3(0,1,0),.75+.49*bud);
+          dir.y+=len*.12;
+          tube([tip,tip.clone().addScaledVector(dir,.54)],.00122,.00061,3,twig);
+        }
         if(bud>(variant===1?.58:.84) && variant!==2 && !ornamental) {
           dryLeaf(a,h,.025+.013*bud);
           if(bud>.86) dryLeaf(b,az,.032);
@@ -1303,7 +1498,7 @@
     far.name=near.name+' · 远景';
     outline.name=near.name+' · 轮廓';
     const matrices=trees.map(({x,z,base,length,leanX=0,leanZ=0,orchard})=>{
-      const w=length*(.93+.36*rand())*(orchard?.68:1)*(ornamental?.97:spreading?1.09:1.06-.074*variant);
+      const w=length*(.91+.45*rand())*(orchard?.68:1)*(ornamental?.97:spreading?1.11:1.12-.074*variant);
       const cross=w*(1.+.185*Math.sin(.89*x+1.73*z));
       const m=new T.Matrix4().makeRotationY(6.28*rand()).scale(new T.Vector3(w,length,cross)).setPosition(x,base,z);
       m.elements[4]=length*leanX;m.elements[6]=length*leanZ;
@@ -1774,8 +1969,12 @@
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.107,.094,.08),.53)*max(.08,shade);
         // Irregular pale bark scales show above the rough lime line.
         float patchValue=texture2D(woodGrain,st*vec2(.74,.39)+.09*fleck).r;
-        float peel=smoothstep(.49,.59,patchValue+.24*(fleck-.48)+.22*(splits-.5));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.325,.244)*(.33+fleck),.74*peel);
+        float peel=smoothstep(.453,.635,patchValue+.29*(fleck-.48)+.21*(splits-.5));
+        float nearBark=1.-smoothstep(5.,22.,length(cameraPosition-barkSite));
+        float barkDust=texture2D(woodGrain,(st+section*.32)*vec2(4.9,2.63)).r;
+        float scaly=peel*(.64+.23*barkDust);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.346,.313,.252)*(.33+fleck),scaly);
+        diffuseColor.rgb*=1.+nearBark*(.61*(barkDust-.5)+.41*(fissures-.5));
         diffuseColor.rgb=mix(diffuseColor.rgb,ochre,autumn);
         float lime=whitewash*(1.-smoothstep(1.108,1.13,barkSite.y+.117*(fleck-.5)+.035*(fissures-.5)+.066*sin(barkSite.x+barkSite.z)));
         float chips=smoothstep(.309,.518,.73*ridges+.27*splits+.52*(fissures-.48));
@@ -1785,7 +1984,7 @@
         float soil=1.-smoothstep(.017,.19,height);
         float lip=1.-smoothstep(.038,.132,abs(height-1.115));
         float deposit=lime*(.23+.77*chips)*(1.-.89*soil-.13*lip);
-        vec3 paint=vec3(.844,.831,.781)*(.59+.51*fleck+.21*ridges);
+        vec3 paint=vec3(.844,.831,.781)*(.53+.51*fleck+.21*ridges+.105*barkDust);
         diffuseColor.rgb=mix(diffuseColor.rgb,paint,deposit);
         diffuseColor.rgb*=mix(vec3(.42,.31,.24),vec3(1.),smoothstep(.008,.34,height));
         `);
@@ -2204,5 +2403,5 @@
     }
     return {water,update,focus:wheel.position};
   }
-  window.PixelLandscape={ load,sunlight,skyShader,treeTiles,coniferCrowns,grove,litter,facade,waterfront,bayLayout,canopyMap,bark };
+  window.PixelLandscape={ load,sunlight,skyShader,treeTiles,coniferCrowns,grove,litter,facade,waterfront,bayLayout,canopyMap,skyObstruction,streetLight,bark };
 })();
