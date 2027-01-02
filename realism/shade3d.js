@@ -92,7 +92,7 @@
     trees.push(...courts.plants);
     const illuminate=window.PixelAvenue.paths(T,world,scene,lamps,courts.forecourtBeds);
     lamps.push(...window.PixelFrontages.lights(T,world));
-    const stems=new T.InstancedMesh(new T.CylinderGeometry(.084,.18,1,9),
+    const stems=new T.InstancedMesh(new T.CylinderGeometry(.084,.18,1,7,1,true),
       new T.MeshLambertMaterial({color:0x50382a}),trees.length-shore);
     const stem=new T.Matrix4();
     stems.count=0;

@@ -1201,16 +1201,28 @@
     sites.forEach(({x,n},i)=>{
       const at=(u,y,v=0)=>new T.Vector3(x-.78+u,y,-n+1.53+v);
       rod(at(0,.17),at(0,5.69),.058);
-      for(const [a,b,r] of [[.18,.59,.14],[.58,.67,.11],[5.02,5.23,.11],[5.23,5.5,.082]])
+      // The lamp standards sit on stepped plinths behind the granite lip.
+      for(const [a,b,r] of [[.015,.123,.19],[.12,.192,.165],[.18,.59,.14],[.58,.67,.11],
+        [.65,.72,.091],[2.31,2.428,.073],[4.15,4.27,.073],[4.986,5.061,.132],
+        [5.02,5.23,.11],[5.211,5.284,.135],[5.23,5.5,.082],[5.504,5.71,.069],[5.69,5.76,.114]])
         rod(at(0,a),at(0,b),r);
       for(let j=0;j<6;j++) {
         const a=j*Math.PI/3;
         let last=at(0,5.27);
-        for(let k=1;k<=6;k++) {
-          const t=k/6,r=.52*t,q=at(Math.cos(a)*r,5.27-.21*Math.sin(t*3.14)+.24*t*t,Math.sin(a)*r);
+        const arm=(r,y)=>at(Math.cos(a)*r,y,Math.sin(a)*r);
+        for(let k=1;k<=9;k++) {
+          const t=k/9,r=.528*Math.sin(t*1.57),q=arm(r,5.27-.223*Math.sin(t*Math.PI)+.24*t*t);
           rod(last,q,.022);last=q;
         }
-        bulbs.push(new T.Matrix4().makeScale(.13,.174,.13).setPosition(last.addScaledVector(up,.15)));
+        // Short scrolls and a collar connect the arms to the glass shades.
+        let scroll=arm(.119,5.36);
+        for(let k=1;k<=8;k++) {
+          const t=k/8,q=arm(.119+.201*t+.109*Math.sin(Math.PI*t),5.36-.247*t+.049*Math.sin(t*6.28));
+          rod(scroll,q,.014);scroll=q;
+        }
+        rod(arm(.528,5.421),arm(.528,5.489),.041);
+        rod(arm(.528,5.48),arm(.528,5.529),.074);
+        bulbs.push(new T.Matrix4().makeScale(.126,.166,.126).setPosition(last.addScaledVector(up,.151)));
       }
       bulbs.push(new T.Matrix4().makeScale(.19,.25,.19).setPosition(at(0,5.87)));
       for(const y of [2.37,4.21]) rod(at(.05,y),at(-.88,y),.017);
@@ -1223,9 +1235,9 @@
       mesh.castShadow=true;mesh.receiveShadow=true;
       frame.add(mesh);
     }
-    batch(new T.CylinderGeometry(.91,1,1,9),new T.MeshLambertMaterial({color:0xeeeae1}),posts);
-    const glass=new T.MeshLambertMaterial({color:0xfff9ed});
-    batch(new T.SphereGeometry(1,10,7),glass,bulbs);
+    batch(new T.CylinderGeometry(.94,1,1,9),new T.MeshPhongMaterial({color:0xe3e1db,specular:0x373535,shininess:24}),posts);
+    const glass=new T.MeshPhongMaterial({color:0xfff9ed,specular:0x747870,shininess:37});
+    batch(new T.SphereGeometry(1,16,12),glass,bulbs);
     flags.forEach((list,i)=>{
       const canvas=document.createElement('canvas');
       canvas.width=256;canvas.height=640;
@@ -1238,7 +1250,9 @@
       ctx.fillStyle='#fffbef';ctx.textAlign='center';
       ctx.font='bold 19px "Microsoft YaHei",sans-serif';
       ctx.fillText('中国石油大学',128,57);
-      ctx.fillRect(28,83,200,2);
+      ctx.fillRect(28,83,47,2);ctx.fillRect(181,83,47,2);
+      ctx.font='17px "Microsoft YaHei",sans-serif';
+      ctx.fillText('价值追求',128,90);
       ctx.font='bold 42px "Microsoft YaHei",sans-serif';
       ['关爱学生','尊重学者','崇尚学术'].forEach((words,col)=>
         [...words].forEach((letter,j)=>ctx.fillText(letter,63+col*65,162+col*76+j*54)));
@@ -1250,7 +1264,13 @@
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
           'diffuseColor*=texture2D(map,vec2(gl_FrontFacing?vMapUv.x:1.-vMapUv.x,vMapUv.y));');
       };
-      batch(new T.PlaneGeometry(.765,1.82),material,list);
+      const fabric=new T.PlaneGeometry(.765,1.82,10,10),pos=fabric.attributes.position;
+      for(let j=0;j<pos.count;j++) {
+        const x=pos.getX(j),y=pos.getY(j);
+        pos.setZ(j,(.021*Math.sin(x*14.+y*2.3)+.046)*(1.-(y/.91)**2));
+      }
+      fabric.computeVertexNormals();
+      batch(fabric,material,list);
     });
     return night=>glass.emissive.set(0xffe9c7).multiplyScalar(night*2.7);
   }
